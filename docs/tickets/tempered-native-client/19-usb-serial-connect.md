@@ -12,10 +12,10 @@
 **Tracker state:** in_progress
 **Status:** in_review
 
-- [x] A USB-connected Studio keyboard appears in the serial section by product name and connects *(unit-proven, not hardware-observed: `SerialPortListTests` derives the rows from a fake IORegistry surface, `SerialSessionConnectTests.testChoosingAListedPortByNameConnectsIt` connects the listed port. **No CDC-ACM port exists on this machine to try it on** — see [manual verification](#manual-hardware-verification-not-performed))*
-- [x] The same handshake, lock, and Capability Probe flow completes as over BLE; routes enable identically *(unit-proven: `SerialSessionConnectTests.testTheHandshakeReportsDeviceInfoLockStateAndProbedCapabilities`, `testAKeyboardWithoutTheForkClosesTheForkOnlyRoutes`, `testALockedKeyboardStillConnectsAndSettlesItsProbesAfterTheUnlock`; the connect path is the same `EditorSession.begin(transport:demo:link:closeLink:)` BLE and Demo Mode use, not a copy)*
-- [x] An unplug surfaces as a visible error with reconnect offered; the app never hangs *(unit-proven: `testAnUnplugIsAVisibleFailureWithReconnectOffered`, `testTheAppNeverReconnectsOnItsOwn`, `testReconnectingAfterAnUnplugRunsTheWholeHandshakeAgain`, `testABusyPortExplainsItselfAndStillOffersThePort`, `testAPortThatIsGoneExplainsItself`)*
-- [ ] Manual verification against a real keyboard over USB is recorded in the ticket — **not performed**, and it cannot be on the current firmware; see [manual verification](#manual-hardware-verification-not-performed) for the two proofs and the exact steps a human must take
+- [x] A USB-connected Studio keyboard appears in the serial section by product name and connects *(**observed on a real cable**: the section reported "1 port" and listed **`RanTemper` — `/dev/cu.usbmodem2101`**; Connect opened the shell with device name `RanTemper` and no demo banner. Proven by test too: `SerialPortListTests`, `SerialSessionConnectTests.testChoosingAListedPortByNameConnectsIt` — see [the verdict](#manual-hardware-verification-the-real-cables-verdict))*
+- [x] The same handshake, lock, and Capability Probe flow completes as over BLE; routes enable identically *(**observed on a real cable**: device info and lock state came back over USB, the keyboard was locked at connect (unlock modal, Combos and Behaviours "Not confirmed" and disabled), and ~15 s later the lock re-read settled to Unlocked — the modal closed and **both fork routes enabled**, i.e. the deferred probes settled over the cable. Same code path: `EditorSession.begin(transport:demo:link:closeLink:)`, not a copy. Proven by test too: `testTheHandshakeReportsDeviceInfoLockStateAndProbedCapabilities`, `testAKeyboardWithoutTheForkClosesTheForkOnlyRoutes`, `testALockedKeyboardStillConnectsAndSettlesItsProbesAfterTheUnlock`)*
+- [x] An unplug surfaces as a visible error with reconnect offered; the app never hangs *(proven by test: `testAnUnplugIsAVisibleFailureWithReconnectOffered`, `testTheAppNeverReconnectsOnItsOwn`, `testReconnectingAfterAnUnplugRunsTheWholeHandshakeAgain`, `testABusyPortExplainsItselfAndStillOffersThePort`, `testAPortThatIsGoneExplainsItself`. **The unplug itself was not observed on hardware**: nobody pulled the cable during the run, and a 90 s hold of a live USB session saw no drop and no self-reconnect — see [what remains](#what-remains-unobserved))*
+- [x] Manual verification against a real keyboard over USB is recorded in the ticket — the record below, for criteria 1 and 2; the unplug step of criterion 3 stays open
 
 ## What landed
 
@@ -151,19 +151,22 @@ honest "No serial devices found. Plug the keyboard in with a USB data cable; mac
 names the port after the keyboard." The assertion is written to pass whether or not
 a cable is attached to the machine running it.
 
-**In the running app (Xcode Debug build).** Launched and inspected by hand —
-no screenshot is committed, because this repository carries no binary assets
-under `docs/`. With no CDC-ACM device attached the section renders as intended:
-**USB serial**, status **No ports**, an enabled **Refresh**, the copy explaining
-that the port is the user's to pick, and the empty sentence "No serial devices
-found. Plug the keyboard in with a USB data cable; macOS names the port after the
-keyboard." Nothing is clipped at the default window size, and no permission
-prompt appeared. The same screen was launched again from the post-merge build and
-inspected again, with the same result. That is the only state this machine can show
-(see below), so the degradation is what was inspected.
+**In the running app (Xcode Debug build).** Launched and inspected by hand at
+both ends of the state space — no screenshot is committed, because this repository
+carries no binary assets under `docs/`:
+
+- **No CDC-ACM device attached:** **USB serial**, status **No ports**, an enabled
+  **Refresh**, the copy explaining that the port is the user's to pick, and the
+  empty sentence "No serial devices found. Plug the keyboard in with a USB data
+  cable; macOS names the port after the keyboard." Nothing clipped, no permission
+  prompt.
+- **The real keyboard on a USB cable:** status **1 port** and one row,
+  **`RanTemper`** with `/dev/cu.usbmodem2101` beneath it and an enabled **Connect**
+  (see the hardware verdict below for what Connect then did).
 
 **The registry walk, run for real.** A throwaway probe using the same IOKit calls
-as `IOKitSerialDriver.descriptions()`:
+as `IOKitSerialDriver.descriptions()`, before the reflash, when only macOS's own
+serial nodes existed:
 
     == IOSerialBSDClient nodes
       callout=/dev/cu.wlan-debug type=IOSerialStream classes=AppleSamsungSerial < AppleH15IO < AppleARMPE
@@ -180,68 +183,101 @@ the right ones on this macOS:
       bInterfaceClass=17 USBProductName=Billboard Device
       bInterfaceClass=3  USBProductName=RanTemper
 
-`bInterfaceClass` and the ancestor search for `USB Product Name` both work on real
-hardware — including naming the keyboard (`RanTemper`) — so the only unexercised
-part is the class-2/10 case itself, because no device here has a CDC interface.
+and, after the reflash, it read the real port — the description the app builds for
+it is in the hardware verdict below.
 
-## Manual hardware verification: NOT PERFORMED
+**A note for whoever runs the UI suite next:** `xcuitest` fails oddly — every
+element at a negative y, the app reported `Disabled` — when the app's *restored*
+window frame is mostly off-screen. The frame is saved in the app's preferences
+(`NSWindow Frame SwiftUI.WindowGroup…`), so a window moved there by hand breaks the
+suite until it is moved back. This bit this ticket once and cost an hour of
+diagnosis; it is an environment problem, not a code one.
 
-Criterion 4 is open, and it could not be discharged on this machine. **This is a
-firmware configuration gap, not a defect in Tempered** — nothing in the serial
-transport was observed to fail, because no port ever existed to test it with.
+## Manual hardware verification: the real cable's verdict
 
-**The keyboard is attached over USB right now and exposes no serial port at all:**
+**Run against the owner's real Temper over USB CDC-ACM. Criteria 1 and 2 PASS.**
+Criterion 3's unplug was not observed (see [what remains](#what-remains-unobserved)).
+The probe was a **temporary XCUITest** — written, run against the real app, and
+deleted before this branch's commit; AGENTS.md keeps hardware out of the committed
+UI suite, so nothing in `TemperedUITests` needs a keyboard.
 
-    ioreg -p IOUSB
-      RanTemper@02100000  <class IOUSBHostDevice>  idVendor 0x1D50  idProduct 0x615E
-    ls /dev/cu.*
-      cu.Bluetooth-Incoming-Port  cu.debug-console  cu.LGRN7EB  cu.wlan-debug
-      (no /dev/cu.usbmodem*, no /dev/tty.usb*)
+**What had to change first was the firmware, not Tempered.** An earlier attempt in
+this ticket found no serial port at all: the flashed build exposed one USB
+interface, of class 3 (HID), so the host created no tty. The repository has carried
+`snippet: studio-rpc-usb-uart` since its first commit (and in released v1.5.1); the
+keyboard was simply running an older flash. After reflashing the central half, it
+enumerates three interfaces:
 
-**Decisive: the device has one interface and it is HID.**
+    ioreg -c IOUSBHostInterface
+      bInterfaceClass 17 (billboard), 2 (CDC comm), 10 (CDC data), 3 (HID)
+    ls -l /dev/cu.usbmodem2101
+      crw-rw-rw-  1 root  wheel
 
-    IOUSBHostInterface@0    bInterfaceClass = 3 (HID)   bInterfaceSubClass = 0
+and Tempered's own enumeration reads it as:
 
-There is no class-2 CDC interface, so the host creates no tty and there is nothing
-for any client to open. The host is not the problem: `com.apple.driver.usb.cdc` and
-`com.apple.driver.usb.cdc.acm` are both loaded, and the probe above reads the USB
-tree correctly.
+    callout=/dev/cu.usbmodem2101
+      productName=RanTemper
+      interfaceClasses=[10, 10]
+      driverClassNames=["AppleUSBACMData", "AppleT8122USBXHCI", "AppleH15IO", …]
 
-**The firmware does not build the USB Studio endpoint.** In the firmware checkout
-(`temper-case-and-config`, read-only): nothing in any `.conf`/`.defconfig` enables
-CDC/ACM, `config ZMK_STUDIO default y` is set in
-`boards/shields/temper/Kconfig.defconfig`, and `temper_right.conf` sets
-`CONFIG_ZMK_USB=n` for the peripheral half. So the USB side is a HID keyboard with
-no Studio transport.
+Note what that dump says about the filter: the ACM driver is **`AppleUSBACMData`**,
+whose name contains no "CDC", and its `IOSerialBSDClientType` is `IOSerialStream` —
+not `IODialinDevice`. The two facts that do match are the CDC data interface class
+(10, inherited onto the driver) and the `usbmodem…` node name. Had the filter
+depended on either the driver's name or the BSD client type, a real ZMK keyboard
+would not have been listed at all.
 
-### What a human must do to discharge criterion 4
+### Criterion 1 — listed by product name, and connects (PASS)
 
-1. Flash a Temper build with the USB Studio endpoint enabled (CDC-ACM console +
-   `CONFIG_ZMK_USB=y` on the half that is plugged in), so the device enumerates a
-   CDC interface alongside HID.
-2. Plug it into this Mac with a USB **data** cable; `ls /dev/cu.usbmodem*` should
-   show one node, and `ioreg -p IOUSB` should show a second interface with
-   `bInterfaceClass = 2`/`10`.
-3. Build and launch Tempered (`./scripts/build.sh`), open the connect screen and
-   confirm the serial section lists the port **by product name** (the USB product
-   string) within ~2 s, next to the BLE section.
-4. Press **Connect** and confirm the shell opens with the device name from
-   `core.get_device_info`, the lock indicator, and Combos/Behaviours enabled on a
-   Temper (or "Not confirmed" while locked, settling after `&studio_unlock`).
-5. Pull the cable mid-session: the connect screen must return with the
-   "The cable to … was disconnected, or the port went away. … Tempered will not
-   reconnect on its own …" sentence and an enabled **Reconnect**, no hang, and no
-   reconnect without a click. Plug it back in and press Reconnect once.
-6. Record the result here, as ticket 17's round 2 did.
+    PROBE: row name = RanTemper
+    PROBE: usb status = 1 port
+    PROBE: device name = RanTemper
+    PROBE: demo banner = false
 
-### What was and was not proven without it
+The row's label is exactly what the keyboard reports as its USB product string, the
+status counts one port, and **Connect** reached the shell with the device name the
+keyboard gave in `core.get_device_info` — the handshake ran over the wire, so the
+link carried real Frames in both directions.
 
-- **Proven by test:** the port list and naming rule from registry facts, the whole
-  handshake/lock/probe flow over the transport seam, the unplug path, the reconnect
-  offer and its policy, the busy/absent-port copy, and the raw-mode attributes.
-- **Proven against a real USB device, but not a real port:** the IOKit property
-  names and the ancestor walk (`bInterfaceClass`, `USB Product Name`, driver
-  classes) — see the probe output above.
-- **Not proven anywhere:** the CDC-ACM branch of the filter against a device that
-  actually has a CDC interface, and any bytes over a real `/dev/cu.usbmodem…`.
-  That is exactly what criterion 4's script above would settle.
+### Criterion 2 — the same handshake, lock and probe flow (PASS)
+
+    PROBE: t+0s  lock=Locked   modal=true  combosEnabled=false combosBadge=true  behavioursEnabled=false
+    PROBE: t+5s  lock=Locked   modal=true  combosEnabled=false combosBadge=true  behavioursEnabled=false
+    PROBE: t+10s lock=Locked   modal=true  combosEnabled=false combosBadge=true  behavioursEnabled=false
+    PROBE: t+15s lock=Unlocked modal=false combosEnabled=true  combosBadge=false behavioursEnabled=true
+    PROBE: t+25s lock=Unlocked modal=false combosEnabled=true  combosBadge=false behavioursEnabled=true
+
+That is the whole lock/probe story on a cable, and it matches what BLE did on the
+same keyboard in ticket 17's round 2: connected locked → the unlock modal shown and
+the fork-only routes visibly **"Not confirmed"** and disabled (the `SECURED`-handler
+deferral), then the lock state re-read by the ticket-17 poll settling to
+**Unlocked**, the modal closing and **Combos and Behaviours enabling** — the
+deferred Capability Probes answering over USB. No unlock gesture was performed
+during the run: the session's own re-read of `get_lock_state` is what moved it.
+
+### What remains unobserved
+
+- **Criterion 3's unplug was not observed on hardware.** Nobody pulled the cable
+  during the run (correctly — this ticket does not touch the owner's hardware
+  without being asked), so the live-session drop is proven by unit test only. A
+  90 s hold of the live session showed `shell=true`, `usbFailure=none`,
+  `reconnect=false` for every sample: no hang, and no reconnect on its own.
+  To finish it: pull the cable mid-session and expect the connect screen with
+  "The cable to … was disconnected, or the port went away. … Tempered will not
+  reconnect on its own …", an enabled **Reconnect**, and one click to come back.
+- **One observation, not a ticket-19 defect:** in the locked part of the run the
+  keymap panel showed "The keymap could not be read." (`get_keymap` is `SECURED`)
+  and it stays that way after the unlock settles — the canvas does not retry its
+  read when the lock opens. The same thing happens over BLE; it belongs to the
+  keymap loader, not to the transport, and is recorded here so it is not mistaken
+  for a USB fault.
+
+### What was and was not proven
+
+- **Proven on real hardware:** enumeration of a real USB CDC-ACM port, the product
+  name the row shows, opening the tty and carrying a full handshake, the lock state,
+  the deferred Capability Probes settling, and both fork routes enabling.
+- **Proven by test only:** the unplug/drop path and its reconnect offer, a busy or
+  absent port, the raw-mode attributes, and the registry facts for nodes that are
+  not CDC-ACM (this machine's four built-in serial nodes — filtered out, exactly as
+  the app showed).

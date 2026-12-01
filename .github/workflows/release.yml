@@ -28,7 +28,8 @@ name: Release
 # two steps that have to assert or sign with it, so it appears three times. The
 # three notarization ones are read once each by the fail-closed check and again
 # by the step that writes the key and proves App Store Connect accepts it.
-##   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12
+#
+#   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12
 #   APPLE_CERTIFICATE_PASSWORD   the password that .p12 was exported with
 #   APPLE_SIGNING_IDENTITY       "Developer ID Application: Name (TEAMID)"
 #   KEYCHAIN_PASSWORD            any throwaway password for the temp keychain

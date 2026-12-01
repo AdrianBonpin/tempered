@@ -83,6 +83,21 @@ struct DemoDeviceOption: Identifiable, Equatable, Sendable {
 /// Step 5 is the wiring that makes a **locked** keyboard usable at all: without
 /// it the connection succeeds but every fork-only route stays at `.notConfirmed`
 /// for the session's whole life.
+///
+/// ## Two ways the unlock is noticed, one way it is applied
+///
+/// The unsolicited `core.lock_state_changed` announcement is the fast path, and
+/// it stays the fast path: it is applied the moment it lands. It is not the only
+/// path, because on real hardware it did not arrive — a live session sat on the
+/// non-dismissable modal for four minutes after the keyboard was unlocked, while
+/// a fresh handshake reported `Unlocked` (ticket 17 follow-up 1).
+///
+/// So while the session is locked it also **asks**: a bounded re-read of
+/// `core.get_lock_state` — one of the three unsecured RPCs, so a locked keyboard
+/// answers it — on an injected interval (`resynchroniseLockState`). It stops on
+/// unlock, on a dropped link and when the session ends, and it never runs while
+/// the session is unlocked. Both paths converge on `applyLockState`, which is the
+/// only place that decides what a lock state means.
 @MainActor
 @Observable
 final class EditorSession {
@@ -186,8 +201,35 @@ final class EditorSession {
     /// dies. One per session.
     private var sessionObserver: Task<Void, Never>?
 
-    init(discovery: BLEKeyboardDiscovery = BLEKeyboardDiscovery()) {
+    /// The clock the lock-state re-read waits on.
+    ///
+    /// Injected for the same reason `StudioClient` injects its deadline clock: a
+    /// poll that can only be proved by waiting a real second is a poll nobody
+    /// proves, and a test that sleeps is either slow or flaky.
+    private let lockResyncClock: any DeadlineScheduling
+
+    /// How long to wait between lock-state re-reads while the keyboard is locked.
+    ///
+    /// One second: short enough that the modal closes while the user is still
+    /// looking at it, long enough that a locked session is not a busy loop. The
+    /// frame is a few bytes on a link that is already up, and the poll exists only
+    /// while the keyboard is locked, which is the one state in which the user is
+    /// being asked to do something.
+    private let lockResyncInterval: Duration
+
+    /// The re-read that is waiting, if one is. `nil` means nothing is polled —
+    /// the session is unlocked, or it is over, or a re-read is running right now
+    /// and will re-arm itself.
+    private var lockResync: DeadlineCancellation?
+
+    init(
+        discovery: BLEKeyboardDiscovery = BLEKeyboardDiscovery(),
+        lockResyncClock: any DeadlineScheduling = SystemDeadlineScheduler(),
+        lockResyncInterval: Duration = .seconds(1)
+    ) {
         self.discovery = discovery
+        self.lockResyncClock = lockResyncClock
+        self.lockResyncInterval = lockResyncInterval
     }
 
     /// The live client, for a route's own loaders.
@@ -267,12 +309,13 @@ final class EditorSession {
     /// The re-read afterwards is deliberate redundancy: the announcement is the
     /// path the app relies on, and a lock state that never arrived must not leave
     /// the non-dismissable modal stuck over a session that is in fact editable.
+    /// It goes through `resynchroniseLockState()` rather than re-reading here, so
+    /// the demo gesture and the hardware poll are one routine: a demo and a real
+    /// keyboard cannot end up disagreeing about what an unlock means.
     func runSyntheticUnlock() async {
         guard let synthetic else { return }
         await synthetic.simulateUnlockGesture()
-        if let client, let state = try? await client.getLockState() {
-            applyLockState(state)
-        }
+        await resynchroniseLockState()
     }
 
     // MARK: - Bluetooth LE
@@ -334,6 +377,10 @@ final class EditorSession {
             bluetoothKeyboard = keyboard
             phase = .connected
             observeSession(of: client)
+            // A keyboard that was locked at connect is polled from here on, so
+            // the user's `studio_unlock` is noticed even if the keyboard never
+            // announces it.
+            armLockResync()
         } catch {
             tearDownLink()
             phase = .failed(Self.describe(error))
@@ -359,6 +406,8 @@ final class EditorSession {
     /// callers that end a session — a deliberate leave, and a link that died —
     /// cannot disagree about what has to be let go.
     private func tearDownLink() {
+        // Nothing is re-read on a session that is over, or on a link that is gone.
+        disarmLockResync()
         closeLink?()
         closeLink = nil
         synthetic?.disconnect()
@@ -391,13 +440,80 @@ final class EditorSession {
         }
     }
 
+    /// Applies the keyboard's lock state — from an announcement, from a re-read,
+    /// from the handshake, or from a refusal that named the lock. The one place
+    /// that decides what a lock state means.
     private func applyLockState(_ state: StudioLockState) {
         lockState = state
+        // …and the one place that decides whether the state is re-read: a locked
+        // keyboard is, an unlocked one is not. A keyboard that locks itself
+        // mid-session therefore starts being polled, with no extra wiring.
+        if state == .unlocked {
+            disarmLockResync()
+        } else {
+            armLockResync()
+        }
         guard state == .unlocked else { return }
         // Not awaited here: this runs inside the lock-state stream, and probing
         // is a conversation of its own whose replies arrive on the client's
         // pump. Blocking the stream on it would delay every later lock change.
         Task { await self.settleDeferredProbes() }
+    }
+
+    // MARK: - Noticing an unlock the keyboard never announced
+
+    /// Re-reads the keyboard's lock state and applies it exactly as an
+    /// announcement is applied.
+    ///
+    /// The announcement is the fast path and stays it. This is the fallback for
+    /// the case found on the owner's keyboard (ticket 17 follow-up 1): the
+    /// keyboard was unlocked, a fresh handshake straight afterwards reported
+    /// `Unlocked`, and the live session never moved — the non-dismissable modal
+    /// stood for 240 seconds and the deferred Capability Probes never settled,
+    /// because nothing re-read `get_lock_state` on a live session.
+    ///
+    /// `core.get_lock_state` is one of the three unsecured RPCs, so asking a
+    /// locked keyboard is legal and answers. That is what makes a poll
+    /// spec-compliant rather than a workaround.
+    ///
+    /// - Only while locked. Nothing is asked of an unlocked session: there is
+    ///   nothing to learn and no modal to close.
+    /// - The answer goes through `applyLockState`, so an unlock closes the modal
+    ///   *and* settles the deferred probes through the same path the notification
+    ///   uses.
+    /// - A read that fails changes nothing. The session keeps failing closed on
+    ///   "unknown means locked", and the poll continues: it never infers
+    ///   `unlocked` from silence.
+    func resynchroniseLockState() async {
+        // Whatever was waiting is superseded by this read; the arming at the end
+        // decides what happens next.
+        disarmLockResync()
+        guard phase == .connected, isLocked, let client else { return }
+        if let state = try? await client.getLockState() {
+            applyLockState(state)
+        }
+        // Re-armed on the same terms it was disarmed by: still locked (or still
+        // unknown, which fails closed) and still live. An unlock has already
+        // disarmed it from `applyLockState`, so this is a no-op by then.
+        armLockResync()
+    }
+
+    /// Arms one re-read, if a session is live, the keyboard is locked and nothing
+    /// is already waiting.
+    private func armLockResync() {
+        guard lockResync == nil, phase == .connected, client != nil, isLocked else { return }
+        lockResync = lockResyncClock.arm(timeout: lockResyncInterval) { [weak self] in
+            guard let self else { return }
+            await self.resynchroniseLockState()
+        }
+    }
+
+    /// Stops the re-read: on unlock, when the link dies, and when the session
+    /// ends. Cancelling an already-fired wait is harmless, which is why every
+    /// stop path can call it unconditionally.
+    private func disarmLockResync() {
+        lockResync?.cancel()
+        lockResync = nil
     }
 
     /// Settles the Capability Probes a **locked** keyboard deferred.

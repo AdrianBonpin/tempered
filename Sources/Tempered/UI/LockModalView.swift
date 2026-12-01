@@ -108,9 +108,10 @@ struct LockModalView: View {
 
             Text(
                 """
-                Tempered re-checks the lock whenever the keyboard announces a change, and refuses \
-                the next write itself if the state is unknown — so nothing is sent to a keyboard \
-                that would reject it.
+                Tempered re-checks the lock as soon as the keyboard announces a change, and — while the \
+                keyboard is locked — asks it again about once a second. Either way the answer is the \
+                keyboard's, never Tempered's guess, and a write is refused locally whenever the lock \
+                state is unknown, so nothing is sent to a keyboard that would reject it.
                 """
             )
             .temperMicro()

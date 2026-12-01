@@ -11,6 +11,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 require_tool xcodebuild xcodegen
 require_project
 
+describe_local_build
 echo "==> xcodebuild test (TemperedUITests only)"
 xcodebuild_run test -only-testing:TemperedUITests
 echo "==> UI tests passed"

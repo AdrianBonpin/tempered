@@ -5,6 +5,12 @@ Tempered.xcodeproj/
 *.xcworkspace/
 
 # Build output
+# DerivedData is NOT built inside the checkout: scripts/_common.sh puts it in
+# ~/Library/Caches/Tempered/DerivedData-<checkout>-<hash>, outside the repo, so
+# that an app built from a checkout in ~/Documents is not launched out of a
+# macOS-protected folder. The entries below are the old per-checkout location
+# (.build/DerivedData, still present in older worktrees), plain swiftpm/build
+# output, and Xcode's own directories.
 .build/
 build/
 DerivedData/

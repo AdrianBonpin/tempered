@@ -190,20 +190,60 @@ actor StudioClient {
     // MARK: - Capability probing
 
     /// Runs the connect-time Capability Probe (ADR 0002): ask for the fork-only
-    /// surface and read `RPC_NOT_FOUND` as "unsupported".
+    /// surface and read the answer.
     ///
     /// No version is consulted anywhere — support is what the keyboard just
-    /// proved. Probes are reads, so this works while the keyboard is locked.
-    /// Idempotent: asking twice costs two reads and yields the same answer.
+    /// proved. **The rule is one sentence: `RPC_NOT_FOUND` ⇒ unsupported;
+    /// `UNLOCK_REQUIRED` ⇒ unprobed, re-probe after unlock; anything else ⇒
+    /// propagate.**
     ///
-    /// A probe that fails for any reason other than `RPC_NOT_FOUND` propagates:
-    /// "the keyboard is busy" is not "the keyboard lacks combos", and recording
-    /// unsupported on a transient failure would disable a route for the session.
+    /// The deferral is not a corner case. Every keymap and combos handler is
+    /// tagged `ZMK_STUDIO_RPC_HANDLER_SECURED` — `combos.get_combos` and
+    /// `behaviors.get_custom_behaviors` included — and a locked keyboard answers
+    /// `UNLOCK_REQUIRED` for a secured tag before the handler runs
+    /// (`app/src/studio/rpc.c`, the revision `config/west.yml` pins). So a probe
+    /// of a locked Temper learns nothing about the fork surface. That is neither
+    /// "unsupported" nor a transient failure: this call does not throw, it
+    /// records the capability as `.unprobed`, lists it in
+    /// `ProbedCapabilities.deferredUntilUnlock`, and leaves
+    /// `probeDeferredCapabilities()` to settle it once the keyboard is unlocked.
+    ///
+    /// A probe that fails for any other reason propagates: "the keyboard is busy"
+    /// is not "the keyboard lacks combos", and recording a verdict on a transient
+    /// failure would disable a route for the session.
+    ///
+    /// Idempotent: asking twice costs the reads again and yields the same answer.
     @discardableResult
     func probeCapabilities() async throws -> ProbedCapabilities {
         var probed = ProbedCapabilities()
-        probed.combos = try await probeSupport(of: .combos)
-        probed.customBehaviors = try await probeSupport(of: .customBehaviors)
+        for capability in StudioCapability.allCases {
+            probed.record(try await probeSupport(of: capability), for: capability)
+        }
+        capabilities = probed
+        return probed
+    }
+
+    /// Settles the probes a locked keyboard deferred, after the unlock gesture.
+    ///
+    /// The connect sequence a real keyboard allows is: unsecured reads
+    /// (`core.get_device_info`, `core.get_lock_state`) → if locked, ask the user
+    /// for the `studio_unlock` gesture → **then** probe. A session that probed
+    /// first (or a keyboard that locked itself) records the fork surface as
+    /// `.unprobed` and calls this when `lock_state_changed(.unlocked)` arrives.
+    ///
+    /// Asks only for what is still waiting, so a settled capability is never
+    /// re-read; a no-op — returning what is already known — when nothing is
+    /// deferred or before the first round. A refusal that arrives again keeps the
+    /// capability deferred; anything else that fails propagates, exactly as
+    /// `probeCapabilities()` does.
+    @discardableResult
+    func probeDeferredCapabilities() async throws -> ProbedCapabilities {
+        guard var probed = capabilities, probed.awaitsUnlock else {
+            return capabilities ?? ProbedCapabilities()
+        }
+        for capability in probed.deferredUntilUnlock {
+            probed.record(try await probeSupport(of: capability), for: capability)
+        }
         capabilities = probed
         return probed
     }
@@ -213,12 +253,28 @@ actor StudioClient {
         capabilities
     }
 
+    /// One capability's verdict, applying the probe rule above.
+    ///
+    /// `UNLOCK_REQUIRED` is the deferral: the keyboard refused to answer, so the
+    /// rule's "unprobed, re-probe after unlock" applies and `.unprobed` carries
+    /// it. Every other error is rethrown — a probe that failed must be visible,
+    /// never recorded as a verdict.
     private func probeSupport(of capability: StudioCapability) async throws -> ProbedCapabilities.Support {
         do {
             _ = try await request(capability.probeRequest)
             return .supported
-        } catch let error as StudioError where error == .rpcNotFound {
-            return .unsupported
+        } catch let error as StudioError {
+            switch error {
+            case .rpcNotFound:
+                // The only "unsupported" the protocol has.
+                return .unsupported
+            case .unlockRequired:
+                // Secured handler, locked keyboard: nothing was learned about the
+                // surface itself. `request` has already recorded the lock state.
+                return .unprobed
+            default:
+                throw error
+            }
         }
     }
 

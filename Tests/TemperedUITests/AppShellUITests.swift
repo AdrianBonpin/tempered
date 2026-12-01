@@ -24,6 +24,23 @@ final class AppShellUITests: XCTestCase {
         (element.value as? String) ?? element.label
     }
 
+    /// Waits for the serial section to stop being undecided: either it lists a
+    /// port, or it says none were found. Written this way so the assertion does not
+    /// depend on whether a USB cable happens to be plugged into the machine running
+    /// the test — the state machine is what is under test, not the hardware.
+    private func waitForSerialListing(in app: XCUIApplication, timeout: TimeInterval = 30) -> Bool {
+        let portRows = app.staticTexts.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "connect.transport.usb.port.")
+        )
+        let empty = app.staticTexts["connect.transport.usb.empty"]
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if portRows.count > 0 || empty.exists { return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return false
+    }
+
     // MARK: - Criterion 1: first run is the connect screen
 
     @MainActor
@@ -60,10 +77,32 @@ final class AppShellUITests: XCTestCase {
             "with no scan run, the section says so instead of pretending to have found nothing"
         )
 
+        // USB serial is live since ticket 19: it looks for a cable the moment the
+        // screen appears (no permission to ask for), says what it lists, and then
+        // reports an answer — either a port, or that there is none.
         let usbStatus = app.staticTexts["connect.transport.usb.status"]
         XCTAssertTrue(usbStatus.exists, "the USB serial transport section should be present")
-        XCTAssertEqual(string(usbStatus), "Not available yet")
-        XCTAssertFalse(app.buttons["connect.transport.usb.connect"].isEnabled)
+        XCTAssertTrue(
+            string(app.staticTexts["connect.transport.usb.copy"]).contains("CDC-ACM"),
+            "the section must say what it lists"
+        )
+        let refresh = app.buttons["connect.transport.usb.refresh"]
+        XCTAssertTrue(refresh.exists, "the serial section must offer a Refresh")
+        XCTAssertTrue(refresh.isEnabled, "listing serial ports needs no permission")
+        XCTAssertTrue(
+            waitForSerialListing(in: app),
+            "the serial section must reach an answer — a port, or that there is none — rather than sit on a placeholder"
+        )
+        let serialPortRows = app.staticTexts.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "connect.transport.usb.port.")
+        )
+        if serialPortRows.count == 0 {
+            XCTAssertEqual(
+                string(app.staticTexts["connect.transport.usb.empty"]),
+                "No serial devices found. Plug the keyboard in with a USB data cable; macOS names the port after the keyboard.",
+                "with no cable attached, the section says so instead of pretending"
+            )
+        }
 
         // Nothing is connected, so there is no shell and no banner yet.
         XCTAssertFalse(app.staticTexts["demo.banner"].exists)

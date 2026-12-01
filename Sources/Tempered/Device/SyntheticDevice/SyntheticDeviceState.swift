@@ -28,16 +28,18 @@ import SwiftProtobuf
 ///   can still be created — the Reserved Layers, which are declared with no
 ///   bindings and are not reported as layers. A created layer claims the lowest
 ///   free slot, and removing one frees its slot again.
-/// - **Known divergence: the lock gate covers writes, not reads.** In the
-///   firmware every keymap, combos and behaviour-detail handler is
+/// - **The lock gate has two settings, and the persona picks one.** In the
+///   firmware every keymap and combos handler — and
+///   `behaviors.get_behavior_details` / `get_custom_behaviors` — is
 ///   `ZMK_STUDIO_RPC_HANDLER_SECURED`, and a secured handler answers
-///   `UNLOCK_REQUIRED` whenever the lock state is not unlocked
-///   (`app/src/studio/rpc.c`) — so a locked Temper refuses even `get_keymap` and
-///   `get_combos`. This device gates writes and answers reads, which is ticket
-///   07's simplification and what the client's Capability Probe is built on
-///   (`StudioCapability.probeRequest`: "a locked keyboard still answers them").
-///   Making it faithful changes what a probe means on a locked keyboard, so it
-///   is a change of its own rather than a quiet edit here.
+///   `UNLOCK_REQUIRED` whenever the lock state is not unlocked, *before* the
+///   handler runs (`app/src/studio/rpc.c`). So a locked Temper refuses even
+///   `get_keymap` and `get_combos`, and it refuses a secured tag before it can
+///   answer `RPC_NOT_FOUND` for it. `SyntheticDevicePersona.LockGate.writesOnly`
+///   is ticket 07's simplification — reads always answer — and stays the default
+///   so its tests keep meaning what they meant. `.securedHandlers` reproduces the
+///   firmware's rule exactly (see `isSecured`), which is what makes the locked
+///   connect sequence provable (`SyntheticDevicePersona.faithfulLockedTemper`).
 struct SyntheticDeviceState: Sendable {
     /// How this device behaves: firmware family and starting lock state.
     let persona: SyntheticDevicePersona
@@ -144,7 +146,7 @@ struct SyntheticDeviceState: Sendable {
         // The device's own lock gate. Not the client's
         // `requiresUnlockedSession`: a peer that quoted the client's rule could
         // never show the client being wrong about which tags write.
-        if Self.isWrite(request), lockState != .unlocked {
+        if lockState != .unlocked, refusesWhileLocked(request) {
             return [StudioReply.error(.unlockRequired, requestID: requestID)]
         }
 
@@ -998,9 +1000,77 @@ struct SyntheticDeviceState: Sendable {
     }
 }
 
-// MARK: - Which requests write
+// MARK: - Which requests a locked keyboard refuses
 
 extension SyntheticDeviceState {
+    /// Whether this persona's lock gate refuses `request` while the keyboard is
+    /// locked.
+    ///
+    /// The one place the persona's `LockGate` is read, so the two rules cannot
+    /// drift apart: `.writesOnly` asks `isWrite`, `.securedHandlers` asks
+    /// `isSecured`.
+    func refusesWhileLocked(_ request: Zmk_Studio_Request) -> Bool {
+        switch persona.lockGate {
+        case .writesOnly: Self.isWrite(request)
+        case .securedHandlers: Self.isSecured(request)
+        }
+    }
+
+    /// Which requests the firmware tags `ZMK_STUDIO_RPC_HANDLER_SECURED`, and so
+    /// refuse with `UNLOCK_REQUIRED` while the keyboard is locked — **read from
+    /// the firmware's handler table, not from which calls happen to write**
+    /// (`app/src/studio/rpc.c` at the revision `config/west.yml` pins, where the
+    /// lock check runs before dispatch, so it also pre-empts `RPC_NOT_FOUND`).
+    ///
+    /// Three tags are unsecured: `core.get_device_info`, `core.get_lock_state`,
+    /// and `behaviors.list_all_behaviors` — the only unsecured behaviours tag.
+    /// Everything else is secured, `core.lock` and `core.reset_settings`
+    /// included; that is why locking an already-locked keyboard answers
+    /// `UNLOCK_REQUIRED` rather than the no-op acknowledgement, which is odd and
+    /// faithful.
+    ///
+    /// A tag this device does not know is **not** secured: the firmware has no
+    /// handler entry to read a flag from, so it answers `RPC_NOT_FOUND` whatever
+    /// the lock says (the same reasoning as `isWrite`).
+    static func isSecured(_ request: Zmk_Studio_Request) -> Bool {
+        switch request.subsystem {
+        case .core(let core):
+            switch core.requestType {
+            case .getDeviceInfo?, .getLockState?: false
+            case .lock?, .resetSettings?: true
+            case nil: false
+            }
+
+        case .keymap(let keymap):
+            switch keymap.requestType {
+            case .getKeymap?, .getPhysicalLayouts?, .checkUnsavedChanges?,
+                 .setLayerBinding?, .saveChanges?, .discardChanges?,
+                 .setActivePhysicalLayout?, .moveLayer?, .addLayer?,
+                 .removeLayer?, .restoreLayer?, .setLayerProps?: true
+            case nil: false
+            }
+
+        case .behaviors(let behaviors):
+            switch behaviors.requestType {
+            case .listAllBehaviors?: false
+            case .getBehaviorDetails?, .getCustomBehaviors?, .setCustomBehavior?,
+                 .addCustomBehavior?, .removeCustomBehavior?, .checkUnsavedChanges?,
+                 .saveChanges?, .discardChanges?: true
+            case nil: false
+            }
+
+        case .combos(let combos):
+            switch combos.requestType {
+            case .getCombos?, .setCombo?, .addCombo?, .removeCombo?,
+                 .checkUnsavedChanges?, .saveChanges?, .discardChanges?: true
+            case nil: false
+            }
+
+        case nil:
+            false
+        }
+    }
+
     /// Which requests change what the device holds, and so need an unlocked
     /// session.
     ///
@@ -1009,6 +1079,11 @@ extension SyntheticDeviceState {
     /// locking a keyboard must never require it to be unlocked first, and a tag
     /// the device does not know is not a write either — it answers
     /// `RPC_NOT_FOUND` whatever the lock says.
+    ///
+    /// This is the `.writesOnly` gate, and it is deliberately *not* the
+    /// firmware's own rule: the firmware's handler table tags `core.lock` and
+    /// every keymap read as secured too. That rule is `isSecured`, and
+    /// `refusesWhileLocked` is what picks between them.
     static func isWrite(_ request: Zmk_Studio_Request) -> Bool {
         switch request.subsystem {
         case .core(let core):

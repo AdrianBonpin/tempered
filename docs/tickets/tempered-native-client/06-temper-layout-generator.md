@@ -9,8 +9,8 @@
 **Seams:** None of the six — the staleness check is the test. Catches drift between the firmware repo's declared layout and the bundled data. Misses rendering (the canvas ticket owns that).
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/8
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The committed script reads the firmware repo's declared Physical Layout and emits bundle data in the protocol's layout shape
 - [ ] The generated data matches the source geometry: key positions, sizes, rotations for the 36-key split

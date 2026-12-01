@@ -19,6 +19,13 @@ extension StudioClient {
     ///
     /// The reply's `available_layers` is the keyboard's headroom: how many layers
     /// can still be created, which on a Temper is its Reserved Layers.
+    ///
+    /// On real firmware this handler is `ZMK_STUDIO_RPC_HANDLER_SECURED`, so a
+    /// **locked** keyboard answers `UNLOCK_REQUIRED` and this throws
+    /// `.unlockRequired` — the keymap cannot be loaded before the unlock, which
+    /// is why the app unlocks first and loads second. The client neither swallows
+    /// that error nor retries it: a refusal is the keyboard's answer, and the
+    /// caller has to act on it.
     func getKeymap() async throws -> Zmk_Keymap_Keymap {
         let reply = try await request(.with { $0.keymap = .with { $0.getKeymap = true } })
         guard case .keymap(let keymap) = reply.subsystem,
@@ -31,6 +38,9 @@ extension StudioClient {
 
     /// `keymap.get_physical_layouts` — the geometry the canvas draws against, and
     /// which of the layouts is active.
+    ///
+    /// Secured, like every keymap handler: refused with `.unlockRequired` while
+    /// the keyboard is locked.
     func getPhysicalLayouts() async throws -> Zmk_Keymap_PhysicalLayouts {
         let reply = try await request(.with { $0.keymap = .with { $0.getPhysicalLayouts = true } })
         guard case .keymap(let keymap) = reply.subsystem,
@@ -42,6 +52,10 @@ extension StudioClient {
     }
 
     /// `behaviors.list_all_behaviors` — the ids to ask about next.
+    ///
+    /// The one unsecured behaviours tag in the firmware, so this — unlike
+    /// `getBehaviorDetails` — answers on a locked keyboard, which is what lets the
+    /// Behaviour Picker be populated before the unlock.
     func listAllBehaviors() async throws -> [UInt32] {
         let reply = try await request(
             .with { $0.behaviors = .with { $0.listAllBehaviors = true } }
@@ -56,6 +70,8 @@ extension StudioClient {
 
     /// `behaviors.get_behavior_details` — a behaviour's display name and the
     /// parameter metadata the Behaviour Picker is generated from.
+    ///
+    /// Secured, so a locked keyboard answers `.unlockRequired`.
     func getBehaviorDetails(id: UInt32) async throws -> Zmk_Behaviors_GetBehaviorDetailsResponse {
         let reply = try await request(
             .with {

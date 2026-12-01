@@ -28,6 +28,11 @@ final class SyntheticDeviceHarness {
     /// state, then the capability probes. Not ceremony — the client fails closed
     /// on writes until it has been told the lock state, so an edit before this
     /// is refused locally (which is the behaviour ticket 05 pinned).
+    ///
+    /// Against a locked device whose gate is the firmware's
+    /// (`.faithfulLockedTemper`) this handshake succeeds and leaves the fork
+    /// capabilities deferred: call `probeDeferredCapabilities()` after
+    /// `simulateUnlockGesture()` to settle them.
     @discardableResult
     func connect() async throws -> Zmk_Core_GetDeviceInfoResponse {
         let info = try await client.getDeviceInfo()

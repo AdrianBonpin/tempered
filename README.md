@@ -131,8 +131,9 @@ keyboard does not do that". See
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
   The Xcode project is generated, never committed; see
   [ADR 0001](docs/adr/0001-xcodegen-managed-project.md).
-- `protoc` and `protoc-gen-swift` (SwiftProtobuf 1.41.0) only if you are
-  regenerating the committed protocol messages.
+- `protoc` and the pinned `protoc-gen-swift` (SwiftProtobuf 1.41.0's plugin) only
+  if you are regenerating the committed protocol messages — see
+  [Message codegen](#message-codegen).
 
 ## Build from source
 
@@ -275,6 +276,28 @@ Errors map to visible outcomes: `RPC_NOT_FOUND` disables a route,
 `UNLOCK_REQUIRED` sends the user to the unlock instruction rather than a dead
 end.
 
+### Message codegen
+
+The Swift message types in `Sources/Tempered/Protocol/Generated/` are generated
+and committed, never hand-edited. They come from the pinned protos in
+`proto/zmk/` — a verbatim copy of
+`danielsvane/zmk-studio-messages@d06625ce` (the revision the firmware builds),
+carrying upstream's `core`, `behaviors` and `keymap` messages plus the fork's
+`combos` and custom-behaviour extensions. The protos are vendored so
+regeneration needs no network and so the pin is a commit rather than a branch
+tip that can move; [proto/README.md](proto/README.md) records the provenance and
+how to verify the copy.
+
+```sh
+./scripts/proto-codegen.sh           # regenerate (needs protoc + protoc-gen-swift 1.41.0)
+./scripts/proto-codegen.sh --check   # fail if the committed output is stale
+```
+
+The runtime and the generator are pinned together: `project.yml` resolves
+SwiftProtobuf at exactly `1.41.0`, and the script refuses any other
+`protoc-gen-swift`. Regeneration is byte-stable, so a diff after running it is a
+real change — a moved pin or a toolchain mismatch — not noise.
+
 ## Design language and information architecture
 
 Both are inherited deliberately, and both are recorded in the spec.
@@ -309,7 +332,10 @@ picker populated from firmware metadata.
 │   ├── superpowers/specs/        # the governing spec
 │   └── tickets/tempered-native-client/   # implementation tickets
 ├── project.yml                   # XcodeGen source of truth (ADR 0001)
-└── scripts/                      # committed codegen and helper scripts
+├── proto/zmk/                    # pinned ZMK Studio protos, vendored (proto/README.md)
+├── scripts/                      # committed codegen and helper scripts
+├── Sources/Tempered/             # the app
+└── Tests/                        # unit tests and XCUITest UI tests
 ```
 
 `Tempered.xcodeproj` and build products are generated artefacts and are not

@@ -44,6 +44,11 @@ settings:
     # resolves the identity and passes it as TEMPERED_LOCAL_SIGN_IDENTITY; the
     # "-" default keeps a plain `xcodebuild` (and CI on a machine with no
     # certificate) ad-hoc and working.
+    #
+    # Releases are unaffected: scripts/release.sh passes CODE_SIGN_IDENTITY
+    # on the xcodebuild command line and re-signs the artifact itself, so the
+    # local-development default below never reaches a published build.
+    # scripts/verify-release.sh fails anything that is not Developer ID.
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "$(TEMPERED_LOCAL_SIGN_IDENTITY)"
     TEMPERED_LOCAL_SIGN_IDENTITY: "-"
@@ -62,12 +67,20 @@ targets:
         PRODUCT_NAME: Tempered
         PRODUCT_BUNDLE_IDENTIFIER: com.adrianbonpin.tempered
         GENERATE_INFOPLIST_FILE: YES
+        # The minimal verified entitlement set, and why it is empty, is
+        # documented inside the file (spec open question 4). It applies to the
+        # app only: the test bundles ship nowhere.
+        CODE_SIGN_ENTITLEMENTS: Signing/Tempered.entitlements
         INFOPLIST_KEY_CFBundleDisplayName: Tempered
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_PREVIEWS: YES
         SWIFT_EMIT_LOC_STRINGS: NO
+        # Release builds are hardened-runtime from the start; release.sh also
+        # re-signs explicitly with --options runtime --timestamp, and
+        # scripts/verify-release.sh asserts the flag is on the artifact.
+        ENABLE_HARDENED_RUNTIME: YES
 
   TemperedTests:
     type: bundle.unit-test

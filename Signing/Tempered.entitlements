@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Tempered's entitlement set: deliberately empty. This dict must stay empty.
+
+  This file answers the spec's open question 4 ("Entitlements beyond the
+  minimal hardened-runtime set: verify, do not copy gridline's WKWebView set").
+  It is applied to every configuration, and scripts/verify-release.sh asserts
+  that a released artifact carries no entitlement keys at all, so adding one
+  here is a visible, reviewable decision rather than an accident.
+
+  The minimal *verified* set is the empty set. What that means, entitlement by
+  entitlement, and why each candidate is absent:
+
+  * Hardened runtime is not an entitlement. It is an option on the signature
+    itself (ENABLE_HARDENED_RUNTIME in project.yml, plus codesign's runtime
+    option in scripts/release.sh). scripts/verify-release.sh asserts it from
+    the CodeDirectory flags line of "codesign -dv -v -v -v -v". Nothing to
+    declare here. (Note for editors: an XML comment may not contain a double
+    hyphen, so command lines in this comment are spelled out in prose.)
+
+  * App Sandbox (com.apple.security.app-sandbox) is NOT used. Tempered is
+    distributed directly as a Developer ID signed, notarized DMG, not through
+    the App Store, so the sandbox is not required. Turning it on would require
+    inventing exceptions this app has not been designed around: the BLE and
+    USB (CDC-ACM) transports, and Export/Import to a user-chosen path. It
+    would narrow the app's behaviour for no security gain that notarization
+    and the hardened runtime do not already provide. Every sandbox-only
+    entitlement (network.client, network.server, files.user-selected.read-write,
+    device.usb, device.bluetooth) is therefore absent because the sandbox
+    itself is absent.
+
+  * cs.allow-jit, cs.allow-unsigned-executable-memory and
+    cs.allow-dyld-environment-variables are needed only by a JIT or an
+    interpreter. Tempered is ahead-of-time-compiled Swift and ships no such
+    engine, so it asks for none of them.
+
+  * cs.disable-library-validation is needed only to load code signed by a
+    different team, or unsigned code. Tempered links the system frameworks and
+    nothing else and loads no plugins, so it asks for nothing.
+
+  * The WKWebView set gridline carries (network.client, sandbox temp-directory
+    exceptions, and friends) is absent because there is no WebView: "Native
+    macOS only. SwiftUI/AppKit. No WebView, no web UI, no embedded browser for
+    any surface" is a non-negotiable in AGENTS.md and in the spec. Copying that
+    set would grant capabilities this app cannot use.
+
+  If a future feature genuinely needs an entitlement, add it here AND to the
+  documented allow list in scripts/verify-release.sh, in the same review, and
+  say in the commit message what the app does that requires it.
+-->
+<plist version="1.0">
+<dict/>
+</plist>

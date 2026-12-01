@@ -199,4 +199,54 @@ final class KeymapCanvasUITests: XCTestCase {
         app.buttons["keymap.zoom.reset"].click()
         waitForValue(readout, "100%", timeout: 5)
     }
+
+    // MARK: - Ticket 11: the binding in plain English
+
+    /// Selecting a key says what its binding *means*, beside the short keycap
+    /// label: the sentence is derived from the device's own behaviour metadata
+    /// (`BindingPhrase`), so a layer-tap reads as a hold and a tap, and a plain
+    /// key press reads as the key it presses.
+    ///
+    /// The expected sentences are written out by hand — they are what the
+    /// Synthetic Temper's keymap and behaviour table add up to, not what the
+    /// implementation computes.
+    @MainActor
+    func testSelectingAKeyShowsItsBindingInPlainEnglish() throws {
+        let app = startDemoWithCanvas()
+
+        XCTAssertFalse(
+            app.staticTexts["keymap.selection.phrase"].exists,
+            "nothing is selected yet, so there is no sentence to show"
+        )
+
+        // Key 30 is `&lt 1 ESCAPE` on the base layer: the CTL layer is held, the
+        // key tapped.
+        app.buttons["keymap.key.30"].click()
+        XCTAssertTrue(
+            app.staticTexts["keymap.selection.phrase"].waitForExistence(timeout: 10),
+            "selecting a key names its binding in the footer"
+        )
+        waitForValue(
+            app.staticTexts["keymap.selection.phrase"],
+            "Layer Tap: Hold = CTL, Tap = Escape"
+        )
+
+        // The Behaviour Picker reads the same sentence back, from the same
+        // metadata its parameter editors are generated from.
+        XCTAssertEqual(
+            string(app.staticTexts["picker.phrase"]),
+            "Layer Tap: Hold = CTL, Tap = Escape"
+        )
+
+        // A plain key press reads as the key, by its HID usage name.
+        app.buttons["keymap.key.0"].click()
+        waitForValue(app.staticTexts["keymap.selection.phrase"], "Q")
+
+        // And a mod-tap says which modifier is held and which key is tapped.
+        app.buttons["keymap.key.10"].click()
+        waitForValue(
+            app.staticTexts["keymap.selection.phrase"],
+            "Mod Tap: Hold = Left GUI, Tap = A"
+        )
+    }
 }

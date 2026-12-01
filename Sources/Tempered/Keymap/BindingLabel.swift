@@ -211,94 +211,183 @@ struct BehaviourDescriptor: Equatable, Sendable {
 /// consumer) from being read as a modifier, and it is only needed for the bare
 /// spelling — a page-prefixed value says which page it is on.
 ///
-/// The names are the short forms a keymap is written in — `BSPC`, `LGUI`,
-/// `VOL+` — because the keycap label is the one place in the app where a
-/// monospaced face carries meaning rather than style, and long names do not fit
-/// inside a key.
+/// Each usage has **two** spellings, and both come from the same table row:
+///
+/// | spelling | reader | `0x2C` |
+/// | --- | --- | --- |
+/// | `short` | a keycap label | `SPC` |
+/// | `plain` | a plain-English sentence (ticket 11) | `Space` |
+///
+/// The short forms are what a keymap is written in — `BSPC`, `LGUI`, `VOL+` —
+/// because inside a key a monospaced face carries meaning rather than style and a
+/// long name does not fit. The plain forms are the words a sentence uses —
+/// "Space", "Left GUI", "Volume Up" — and they are a *second column of the same
+/// table*, not a second decoder: page, id and the hex fallback all stay here, so
+/// a page-prefixed `0x7002C`, a bare `0x2C` and an unknown `0x9F` read identically
+/// in both spellings.
 enum HIDUsageName {
+    /// One usage's two names.
+    ///
+    /// A row, not two tables: a usage that has a short name has a long one, and
+    /// the two cannot drift apart into `SPC` on a keycap and something else
+    /// entirely in the sentence beside it.
+    struct Spelling: Equatable, Sendable {
+        /// The keycap form: `SPC`, `LGUI`, `VOL+`.
+        let short: String
+
+        /// The plain-English form: `Space`, `Left GUI`, `Volume Up`.
+        let plain: String
+    }
+
     /// The short name for a usage, or its hex value when the table does not know
     /// it. Never invents a name: an unrecognised usage the device sent is shown
     /// as the number it is — the whole value, page prefix included, because that
     /// is what the device sent.
     static func short(_ usage: UInt32) -> String {
-        if let name = name(of: usage) {
-            return name
+        if let spelling = spelling(of: usage) {
+            return spelling.short
         }
         return String(format: "0x%02X", usage)
+    }
+
+    /// The plain-English name for a usage, with the same page decoding and the
+    /// same honest fallback as `short`: an unknown usage is its hex value, never
+    /// an empty string and never a guess.
+    static func plain(_ usage: UInt32) -> String {
+        spelling(of: usage)?.plain ?? short(usage)
     }
 
     /// Whether the table names this usage at all — for tests, and for anything
     /// that wants to distinguish "named" from "shown as hex".
     static func isNamed(_ usage: UInt32) -> Bool {
-        name(of: usage) != nil
+        spelling(of: usage) != nil
     }
 
-    /// The table entry for `usage`, in whichever spelling the device sent it.
+    /// The table row for `usage`, in whichever spelling the device sent it.
     ///
     /// A page this client has no names for yields nothing rather than a masked
     /// guess: naming `0x10009` from the keyboard page's tables would name a key
     /// the device never sent.
-    private static func name(of usage: UInt32) -> String? {
+    private static func spelling(of usage: UInt32) -> Spelling? {
         let id = HIDUsage.id(of: usage)
         switch HIDUsage.page(of: usage) {
         case 0:
             // Bare: the id alone, split by the metadata's own page maxima.
-            return keyboardPage[id] ?? consumerPage[id]
+            return keyboardSpellings[id] ?? consumerSpellings[id]
         case HIDUsage.keyboardPage:
-            return keyboardPage[id]
+            return keyboardSpellings[id]
         case HIDUsage.consumerPage:
-            return consumerPage[id]
+            return consumerSpellings[id]
         default:
             return nil
         }
     }
 
+    /// One spelling for both readers — a letter or a digit is written the same in
+    /// a keycap and in a sentence.
+    private static func same(_ name: String) -> Spelling {
+        Spelling(short: name, plain: name)
+    }
+
+    /// HID Usage Tables, keyboard/keypad page (0x07), as the keycap writes them.
+    static var keyboardPage: [UInt32: String] {
+        keyboardSpellings.mapValues(\.short)
+    }
+
+    /// HID Usage Tables, consumer page (0x0C), as the keycap writes them.
+    static var consumerPage: [UInt32: String] {
+        consumerSpellings.mapValues(\.short)
+    }
+
     /// HID Usage Tables, keyboard/keypad page (0x07). Only the entries a ZMK
     /// keymap can bind, which is the whole of what `dt-bindings/zmk/keys.h`
     /// names.
-    static let keyboardPage: [UInt32: String] = [
+    ///
+    /// Not `private` because `BehaviourParameterEditor` offers these usages by
+    /// name; the keycap-facing dictionaries above are derived from this table so
+    /// nothing can list one set of keys and name them from another.
+    static let keyboardSpellings: [UInt32: Spelling] = [
         // Letters.
-        0x04: "A", 0x05: "B", 0x06: "C", 0x07: "D", 0x08: "E", 0x09: "F",
-        0x0A: "G", 0x0B: "H", 0x0C: "I", 0x0D: "J", 0x0E: "K", 0x0F: "L",
-        0x10: "M", 0x11: "N", 0x12: "O", 0x13: "P", 0x14: "Q", 0x15: "R",
-        0x16: "S", 0x17: "T", 0x18: "U", 0x19: "V", 0x1A: "W", 0x1B: "X",
-        0x1C: "Y", 0x1D: "Z",
+        0x04: same("A"), 0x05: same("B"), 0x06: same("C"), 0x07: same("D"),
+        0x08: same("E"), 0x09: same("F"), 0x0A: same("G"), 0x0B: same("H"),
+        0x0C: same("I"), 0x0D: same("J"), 0x0E: same("K"), 0x0F: same("L"),
+        0x10: same("M"), 0x11: same("N"), 0x12: same("O"), 0x13: same("P"),
+        0x14: same("Q"), 0x15: same("R"), 0x16: same("S"), 0x17: same("T"),
+        0x18: same("U"), 0x19: same("V"), 0x1A: same("W"), 0x1B: same("X"),
+        0x1C: same("Y"), 0x1D: same("Z"),
 
         // Digits, in keyboard order.
-        0x1E: "1", 0x1F: "2", 0x20: "3", 0x21: "4", 0x22: "5",
-        0x23: "6", 0x24: "7", 0x25: "8", 0x26: "9", 0x27: "0",
+        0x1E: same("1"), 0x1F: same("2"), 0x20: same("3"), 0x21: same("4"),
+        0x22: same("5"), 0x23: same("6"), 0x24: same("7"), 0x25: same("8"),
+        0x26: same("9"), 0x27: same("0"),
 
         // Whitespace and editing.
-        0x28: "ENT", 0x29: "ESC", 0x2A: "BSPC", 0x2B: "TAB", 0x2C: "SPC",
-        0x49: "INS", 0x4A: "HOME", 0x4B: "PGUP", 0x4C: "DEL", 0x4D: "END",
-        0x4E: "PGDN",
+        0x28: .init(short: "ENT", plain: "Enter"),
+        0x29: .init(short: "ESC", plain: "Escape"),
+        0x2A: .init(short: "BSPC", plain: "Backspace"),
+        0x2B: .init(short: "TAB", plain: "Tab"),
+        0x2C: .init(short: "SPC", plain: "Space"),
+        0x49: .init(short: "INS", plain: "Insert"),
+        0x4A: .init(short: "HOME", plain: "Home"),
+        0x4B: .init(short: "PGUP", plain: "Page Up"),
+        0x4C: .init(short: "DEL", plain: "Delete"),
+        0x4D: .init(short: "END", plain: "End"),
+        0x4E: .init(short: "PGDN", plain: "Page Down"),
 
-        // Punctuation.
-        0x2D: "-", 0x2E: "=", 0x2F: "[", 0x30: "]", 0x31: "\\", 0x32: "#",
-        0x33: ";", 0x34: "'", 0x35: "`", 0x36: ",", 0x37: ".", 0x38: "/",
+        // Punctuation, named as HID Usage Tables names it rather than as a glyph:
+        // a sentence that contained a bare `[` would read as a typo.
+        0x2D: .init(short: "-", plain: "Minus"),
+        0x2E: .init(short: "=", plain: "Equals"),
+        0x2F: .init(short: "[", plain: "Left Bracket"),
+        0x30: .init(short: "]", plain: "Right Bracket"),
+        0x31: .init(short: "\\", plain: "Backslash"),
+        0x32: .init(short: "#", plain: "Number Sign"),
+        0x33: .init(short: ";", plain: "Semicolon"),
+        0x34: .init(short: "'", plain: "Apostrophe"),
+        0x35: .init(short: "`", plain: "Grave Accent"),
+        0x36: .init(short: ",", plain: "Comma"),
+        0x37: .init(short: ".", plain: "Period"),
+        0x38: .init(short: "/", plain: "Slash"),
 
         // The one lock key a keymap binds.
-        0x39: "CAPS",
+        0x39: .init(short: "CAPS", plain: "Caps Lock"),
 
         // Function row and its neighbours.
-        0x3A: "F1", 0x3B: "F2", 0x3C: "F3", 0x3D: "F4", 0x3E: "F5",
-        0x3F: "F6", 0x40: "F7", 0x41: "F8", 0x42: "F9", 0x43: "F10",
-        0x44: "F11", 0x45: "F12", 0x46: "PRTSC", 0x47: "SLCK", 0x48: "PAUSE",
+        0x3A: same("F1"), 0x3B: same("F2"), 0x3C: same("F3"), 0x3D: same("F4"),
+        0x3E: same("F5"), 0x3F: same("F6"), 0x40: same("F7"), 0x41: same("F8"),
+        0x42: same("F9"), 0x43: same("F10"), 0x44: same("F11"), 0x45: same("F12"),
+        0x46: .init(short: "PRTSC", plain: "Print Screen"),
+        0x47: .init(short: "SLCK", plain: "Scroll Lock"),
+        0x48: .init(short: "PAUSE", plain: "Pause"),
 
         // Navigation.
-        0x4F: "RIGHT", 0x50: "LEFT", 0x51: "DOWN", 0x52: "UP",
+        0x4F: .init(short: "RIGHT", plain: "Right Arrow"),
+        0x50: .init(short: "LEFT", plain: "Left Arrow"),
+        0x51: .init(short: "DOWN", plain: "Down Arrow"),
+        0x52: .init(short: "UP", plain: "Up Arrow"),
 
         // Modifiers — the keyboard page's last entries, and its end (0xE7).
-        0xE0: "LCTRL", 0xE1: "LSHFT", 0xE2: "LALT", 0xE3: "LGUI",
-        0xE4: "RCTRL", 0xE5: "RSHFT", 0xE6: "RALT", 0xE7: "RGUI",
+        0xE0: .init(short: "LCTRL", plain: "Left Control"),
+        0xE1: .init(short: "LSHFT", plain: "Left Shift"),
+        0xE2: .init(short: "LALT", plain: "Left Alt"),
+        0xE3: .init(short: "LGUI", plain: "Left GUI"),
+        0xE4: .init(short: "RCTRL", plain: "Right Control"),
+        0xE5: .init(short: "RSHFT", plain: "Right Shift"),
+        0xE6: .init(short: "RALT", plain: "Right Alt"),
+        0xE7: .init(short: "RGUI", plain: "Right GUI"),
     ]
 
     /// HID Usage Tables, consumer page (0x0C), which ZMK binds for media and
     /// brightness.
-    static let consumerPage: [UInt32: String] = [
-        0x6F: "BRI+", 0x70: "BRI-",
-        0xB5: "NEXT", 0xB6: "PREV", 0xB7: "STOP",
-        0xCD: "PLAY",
-        0xE2: "MUTE", 0xE9: "VOL+", 0xEA: "VOL-",
+    static let consumerSpellings: [UInt32: Spelling] = [
+        0x6F: .init(short: "BRI+", plain: "Brightness Up"),
+        0x70: .init(short: "BRI-", plain: "Brightness Down"),
+        0xB5: .init(short: "NEXT", plain: "Next Track"),
+        0xB6: .init(short: "PREV", plain: "Previous Track"),
+        0xB7: .init(short: "STOP", plain: "Stop"),
+        0xCD: .init(short: "PLAY", plain: "Play/Pause"),
+        0xE2: .init(short: "MUTE", plain: "Mute"),
+        0xE9: .init(short: "VOL+", plain: "Volume Up"),
+        0xEA: .init(short: "VOL-", plain: "Volume Down"),
     ]
 }

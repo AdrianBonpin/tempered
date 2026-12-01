@@ -176,6 +176,22 @@ struct KeymapRouteView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .accessibilityIdentifier("keymap.selection")
+
+            // The same selection in plain English, beside the label rather than
+            // inside it: a keycap has room for `LT CTL` and this sentence has
+            // room to say what that means. Derived from the device's own
+            // behaviour metadata (`BindingPhrase`), never from a table of ids.
+            if let phrase = model.selectedPhrase {
+                Text("·")
+                    .temperMicro()
+
+                Text(phrase)
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.text))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityIdentifier("keymap.selection.phrase")
+            }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 8)

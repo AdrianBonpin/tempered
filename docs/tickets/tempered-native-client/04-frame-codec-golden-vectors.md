@@ -9,7 +9,7 @@
 **Seams:** Frame codec (spec seam 1). Catches stuffing round-trips, escape edge cases, chunked reassembly, hostile-byte robustness. Misses transport policy (MTU chunking decisions, indication confirmation) — later tickets own those.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/7
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] Golden vectors derived from the documented grammar round-trip byte-exactly through encode/decode

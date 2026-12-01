@@ -9,8 +9,8 @@
 **Seams:** Synthetic Device (seam 3) supplies layout and keymap data. Catches geometry correctness including the rotation-origin edge. Misses non-Temper layouts — verify a second layout by hand when other hardware is available.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/13
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] Demo Mode shows the Temper's keys at correct positions, sizes, and rotations
 - [ ] Rotated keys with explicit origins rotate about the declared origin, not the key center

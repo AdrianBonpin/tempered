@@ -9,8 +9,8 @@
 **Seams:** Synthetic Device (seam 3) + device-model validation (seam 4). Catches schema-driven form generation, per-kind slot counting, and range validation. Misses hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/14
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] Creating a hold-tap renders a form from the reported schema: tapping term, quick tap, prior-idle with its −1 floor, flavor, and the boolean switches
 - [ ] Creating a sticky-key renders its schema fields: release-after, quick release, lazy, ignore modifiers

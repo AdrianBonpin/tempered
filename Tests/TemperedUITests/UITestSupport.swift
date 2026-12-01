@@ -1,0 +1,146 @@
+import AppKit
+import XCTest
+
+/// The plumbing the UI suite shares: the one launch that opens Demo Mode, and
+/// waits that cost what the app costs rather than what XCTest's poll interval
+/// costs.
+///
+/// Nothing here asserts a behaviour. The assertions stay in the test that owns
+/// them, on the accessibility identifiers of the elements they name.
+enum UITestSupport {
+    /// The app's UI test affordance (`UITestLaunch` in `Sources/Tempered/App`):
+    /// `--ui-test-demo <persona-id>` asks the app to open Demo Mode on launch.
+    ///
+    /// It is not a second connect path — the app calls the same
+    /// `EditorSession.startDemo` the connect screen's button calls, so the
+    /// handshake and the Capability Probe are the real ones. It exists so a test
+    /// that only cares about the *editor* does not pay for the connect screen's
+    /// render, its element query and its click once per test method.
+    ///
+    /// No test may use it to prove the connect screen: that screen is the first
+    /// screen of every ordinary `launch()`, which is what
+    /// `LaunchUITests`/`AppShellUITests` assert by launching with no arguments.
+    static let demoArgument = "--ui-test-demo"
+
+    /// How often a wait re-reads the element. XCTest's own `waitForExistence`
+    /// re-evaluates about once a second, so every such wait costs a second even
+    /// when the element was already there — and a flow makes a dozen of them.
+    /// Reading `exists` directly, four times a second, converges in at most
+    /// 0.25 s while keeping the caller's generous ceiling: a loaded machine that
+    /// needs four seconds for a snapshot still gets its four seconds.
+    static let pollInterval: TimeInterval = 0.25
+
+    /// Why the app's window placement is a *diagnostic* and not a guess.
+    ///
+    /// macOS restores the window frame the app saved last time — correct
+    /// behaviour for a Mac app, and a trap for XCUITest: a restored frame that
+    /// lands off the display makes every element sit at a negative coordinate and
+    /// the app report itself unavailable, which surfaces as a mysterious "app is
+    /// either unresponsive or taking too long to snapshot" (or a wait that times
+    /// out on a button that is plainly on screen) rather than as "the window is in
+    /// the wrong place". It is environment, not code, and it is worth naming in
+    /// one sentence instead of costing an afternoon.
+    static let windowFrameKey =
+        "NSWindow Frame SwiftUI.WindowGroup<Tempered.RootView>-1-AppWindow-1"
+
+    /// `nil` when the app's window is on screen, or a sentence to fail with when
+    /// it is not.
+    ///
+    /// Deliberately conservative: no display information means no verdict (a
+    /// headless runner is not a broken window), and half the window has to be on
+    /// one display. That is loose enough never to fire on a legitimately placed
+    /// window and tight enough to catch a restored frame that landed elsewhere.
+    @MainActor
+    static func windowPlacementNote(_ app: XCUIApplication) -> String? {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return nil }
+        let window = app.windows.firstMatch
+        guard window.exists else {
+            return "Tempered has no window: the app did not finish launching."
+        }
+        let frame = window.frame
+        let area = frame.width * frame.height
+        guard area > 0 else {
+            return "Tempered's window has an empty frame (\(frame))."
+        }
+        let onScreen = screens.reduce(CGFloat(0)) { best, screen in
+            let overlap = screen.frame.intersection(frame)
+            guard !overlap.isNull else { return best }
+            return max(best, overlap.width * overlap.height)
+        }
+        guard onScreen < area / 2 else { return nil }
+        return """
+        Tempered's window is not on screen: frame \(frame), displays \(screens.map(\.frame)). \
+        macOS restores the frame the app saved last time, and a frame that lands off the \
+        display makes XCUITest see every element at a negative coordinate and the app busy — \
+        which reads as a timeout rather than as a misplaced window. Reset it with: \
+        defaults delete com.adrianbonpin.tempered \"\(windowFrameKey)\" — then re-run.
+        """
+    }
+}
+
+extension XCUIApplication {
+    /// Launches the app so that it opens Demo Mode against `persona` on launch.
+    ///
+    /// `persona` is a `DemoDeviceOption.id` — `temper`, `locked-temper` or
+    /// `stock-zmk` — the same ids the connect screen's rows carry in
+    /// `connect.persona.<id>`. A test that needs the connect screen uses
+    /// `launch()` with no arguments instead.
+    ///
+    /// The window placement is checked as the app comes up, so a restored frame
+    /// that landed off the display fails in one sentence instead of as a timeout
+    /// in whichever assertion happens to be first (`UITestSupport.windowPlacementNote`).
+    @MainActor
+    static func demo(_ persona: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += [UITestSupport.demoArgument, persona]
+        app.launch()
+        if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
+        return app
+    }
+}
+
+extension XCTestCase {
+    /// Waits, by polling, for `element` to exist. Returns whether it did.
+    ///
+    /// Same generous ceiling as `waitForExistence`, up to four times faster to
+    /// notice a change, and no slower to give up.
+    @discardableResult
+    func waitUntilExists(_ element: XCUIElement, timeout: TimeInterval = 30) -> Bool {
+        waitUntil(timeout: timeout) { element.exists }
+    }
+
+    /// Waits, by polling, for `element` to stop existing — the shape of "the
+    /// modal closed" and "the editor went away".
+    @discardableResult
+    func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = 30) -> Bool {
+        waitUntil(timeout: timeout) { !element.exists }
+    }
+
+    /// Waits, by polling, for a static text's accessibility **value** to become
+    /// `expected`.
+    @discardableResult
+    func waitUntilValue(_ element: XCUIElement, is expected: String, timeout: TimeInterval = 30) -> Bool {
+        waitUntil(timeout: timeout) { (element.value as? String) == expected }
+    }
+
+    /// Waits, by polling, for a button's label to become `expected`.
+    @discardableResult
+    func waitUntilLabel(_ element: XCUIElement, is expected: String, timeout: TimeInterval = 30) -> Bool {
+        waitUntil(timeout: timeout) { element.label == expected }
+    }
+
+    /// The poll loop every wait above goes through.
+    ///
+    /// The run loop is pumped between reads rather than slept on: a synchronised
+    /// `Thread.sleep` would stop this process from servicing the automation
+    /// session the next `exists` needs.
+    private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            if condition() { return true }
+            if Date() >= deadline { return false }
+            RunLoop.current.run(until: Date().addingTimeInterval(UITestSupport.pollInterval))
+        }
+    }
+}

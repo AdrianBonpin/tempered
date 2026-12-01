@@ -13,6 +13,12 @@ import XCTest
 /// to `KeyGeometryTests`, where the corners are pinned to hand-worked numbers
 /// from the devicetree rather than to whatever the window server reports.
 ///
+/// Two test methods, not five, because there are two things to prove and one
+/// screen to prove them on: the canvas *draws* the device's layout (every keycap,
+/// every spoken label, the layer strip), and the canvas *responds* to the two
+/// controls over it (a layer click redraws, zoom keeps every key). Splitting
+/// those further bought five app launches and no extra assertion.
+///
 /// Requires a GUI login session (Aqua); there is no headless substitute for
 /// XCUITest on macOS.
 final class KeymapCanvasUITests: XCTestCase {
@@ -27,21 +33,24 @@ final class KeymapCanvasUITests: XCTestCase {
         (element.value as? String) ?? element.label
     }
 
-    /// Launches the app and starts Demo Mode against the Temper, then waits for
-    /// the canvas.
+    /// Launches straight into Demo Mode against the Temper and waits for the
+    /// canvas.
+    ///
+    /// `UITestSupport.demoArgument` is the app's own UI test affordance: the same
+    /// `startDemo` the connect screen's button calls, so the session, the probe
+    /// and the keymap read are the real ones. The connect screen itself is
+    /// asserted by `AppShellUITests`, on an ordinary launch.
+    @MainActor
     private func startDemoWithCanvas() -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.demo("temper")
 
-        let startDemo = app.buttons["connect.demo.start"]
-        XCTAssertTrue(startDemo.waitForExistence(timeout: 30), "the connect screen should offer Demo Mode")
-        startDemo.click()
-
-        XCTAssertTrue(app.staticTexts["demo.banner"].waitForExistence(timeout: 30))
         XCTAssertTrue(
-            app.buttons["keymap.key.0"].waitForExistence(timeout: 30),
+            waitUntilExists(app.buttons["keymap.key.0"], timeout: 30),
             "the Keymap route should draw the keyboard's keys once the session is live"
         )
+        // The banner is above the routes, so it cannot lag the canvas; asserting
+        // it here is the cheap read that a screenshot cannot do for us.
+        XCTAssertTrue(app.staticTexts["demo.banner"].exists, "Demo Mode always shows its banner")
         return app
     }
 
@@ -56,32 +65,18 @@ final class KeymapCanvasUITests: XCTestCase {
         app.descendants(matching: .any)["keymap.canvas.layer.\(layer)"]
     }
 
-    /// Waits for a static text's value to become `expected`.
-    private func waitForValue(_ element: XCUIElement, _ expected: String, timeout: TimeInterval = 10) {
-        let matched = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", expected),
-            object: element
-        )
-        wait(for: [matched], timeout: timeout)
+    /// Every keycap, in position order, from one query.
+    private func keycaps(_ app: XCUIApplication) -> XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'keymap.key.'"))
     }
 
     // MARK: - Criterion 1: the Temper's keys, from the device's own layout
 
     @MainActor
-    func testTheCanvasDrawsTheTempersThirtySixKeycaps() throws {
+    func testTheCanvasDrawsTheDeviceLayoutAndItsLayerStrip() throws {
         let app = startDemoWithCanvas()
 
-        let keycaps = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'keymap.key.'"))
-        XCTAssertEqual(keycaps.count, 36, "the Temper reports 36 key positions, so the canvas draws 36 keycaps")
-
-        // The four rotated thumb keys are drawn too — a canvas that dropped the
-        // keys it found hard would still have 32 and pass a looser count.
-        for position in [0, 30, 31, 32, 33, 34, 35] {
-            XCTAssertTrue(
-                app.buttons["keymap.key.\(position)"].exists,
-                "key \(position) should be on the canvas"
-            )
-        }
+        XCTAssertEqual(keycaps(app).count, 36, "the Temper reports 36 key positions, so the canvas draws 36 keycaps")
         XCTAssertFalse(app.buttons["keymap.key.36"].exists, "there is no 37th key position")
 
         // The facts under the canvas come from the device: the layout's name, its
@@ -89,56 +84,62 @@ final class KeymapCanvasUITests: XCTestCase {
         XCTAssertEqual(string(app.staticTexts["keymap.layout-name"]), "Default Layout")
         XCTAssertEqual(string(app.staticTexts["keymap.active-layer"]), "KEY")
         XCTAssertEqual(string(app.staticTexts["keymap.selection"]), "Click a key to select it.")
-    }
 
-    /// Every keycap carries an identifier and a spoken label — the basics ticket
-    /// 22's rotors will build on. The labels are the device's binding, not a
-    /// guess: `&kp Q` on the base layer, `&mt LEFT_GUI A` on the home row.
-    @MainActor
-    func testEveryKeycapHasAnAccessibilityIdentifierAndLabel() throws {
-        let app = startDemoWithCanvas()
+        // Criterion 2: every keycap carries an identifier and a spoken label — the
+        // basics ticket 22's rotors will build on. The labels are the device's
+        // binding, not a guess: `&kp Q` on the base layer, `&mt LEFT_GUI A` on the
+        // home row. Including the four rotated thumb keys at 30–35: a canvas that
+        // dropped the keys it found hard would fail here.
+        //
+        // Read from one query rather than 36 lookups: `allElementsBoundByIndex`
+        // returns the keycaps in the accessibility tree's order, which is not
+        // position order, so they are collected by identifier before being
+        // checked. Each keycap costs two reads (its identifier and its label),
+        // which is the floor: the assertions are about all thirty-six.
+        let all = keycaps(app).allElementsBoundByIndex
+        var labelsByIdentifier: [String: String] = [:]
+        for keycap in all { labelsByIdentifier[keycap.identifier] = keycap.label }
 
+        // The identifiers, exactly: a renamed or missing keycap fails here, and
+        // names itself.
+        let expectedIdentifiers = Set((0..<36).map { "keymap.key.\($0)" })
+        XCTAssertEqual(
+            Set(labelsByIdentifier.keys), expectedIdentifiers,
+            "the canvas publishes exactly keymap.key.0 … keymap.key.35"
+        )
         for position in 0..<36 {
-            let keycap = app.buttons["keymap.key.\(position)"]
-            XCTAssertTrue(keycap.exists, "key \(position) must have the identifier keymap.key.\(position)")
-            XCTAssertFalse(keycap.label.isEmpty, "key \(position) must have an accessibility label")
+            guard let label = labelsByIdentifier["keymap.key.\(position)"] else { continue }
+            XCTAssertFalse(label.isEmpty, "key \(position) must have an accessibility label")
             XCTAssertTrue(
-                keycap.label.hasPrefix("Key \(position), "),
-                "key \(position)'s label should name its position: got \(keycap.label)"
+                label.hasPrefix("Key \(position), "),
+                "key \(position)'s label should name its position: got \(label)"
             )
         }
-
         XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, Q, KP, Key Press")
         XCTAssertEqual(app.buttons["keymap.key.10"].label, "Key 10, A, MT LGUI, Mod Tap")
         XCTAssertEqual(app.buttons["keymap.key.30"].label, "Key 30, ESC, LT CTL, Layer Tap")
-    }
 
-    // MARK: - Criterion 4: the layer strip, by display name
-
-    @MainActor
-    func testTheLayerStripListsTheBoundLayersByDisplayName() throws {
-        let app = startDemoWithCanvas()
-
+        // Criterion 4: the layer strip, by display name, and the keyboard's
+        // remaining headroom in the keyboard's own number.
         let expected = ["KEY", "CTL", "NAV", "NUM", "FUN", "FPS", "FRG"]
         for (index, name) in expected.enumerated() {
             let chip = app.buttons["keymap.layer.\(index)"]
-            XCTAssertTrue(chip.waitForExistence(timeout: 10), "layer \(index) should be in the strip")
+            XCTAssertTrue(waitUntilExists(chip, timeout: 10), "layer \(index) should be in the strip")
             XCTAssertEqual(chip.label, name, "the strip lists the display name the device reported")
         }
         XCTAssertFalse(app.buttons["keymap.layer.7"].exists, "the four Reserved Layers are not bound layers")
-
-        // The keyboard's remaining headroom, in the keyboard's own number.
         XCTAssertEqual(string(app.staticTexts["keymap.layers.available"]), "4 free")
     }
 
     // MARK: - Criterion 4: selecting a layer redraws its bindings
+    // MARK: - Criterion 3: zoom, without losing the layout
 
     @MainActor
-    func testSelectingALayerRedrawsItsBindings() throws {
+    func testSelectingALayerRedrawsAndZoomKeepsEveryKey() throws {
         let app = startDemoWithCanvas()
 
         // The base layer first: key 0 is `&kp Q`, key 10 is `&mt LEFT_GUI A`.
-        XCTAssertTrue(canvas(app, layer: 0).waitForExistence(timeout: 10), "the canvas names the layer it is drawing")
+        XCTAssertTrue(waitUntilExists(canvas(app, layer: 0), timeout: 10), "the canvas names the layer it is drawing")
         XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, Q, KP, Key Press")
         XCTAssertEqual(app.buttons["keymap.key.10"].label, "Key 10, A, MT LGUI, Mod Tap")
 
@@ -146,57 +147,48 @@ final class KeymapCanvasUITests: XCTestCase {
         app.buttons["keymap.layer.2"].click()
 
         XCTAssertTrue(
-            canvas(app, layer: 2).waitForExistence(timeout: 10),
+            waitUntilExists(canvas(app, layer: 2), timeout: 10),
             "the canvas's identifier must encode the layer it is drawing"
         )
         XCTAssertFalse(canvas(app, layer: 0).exists, "only one layer is on screen at a time")
-        waitForValue(app.staticTexts["keymap.active-layer"], "NAV")
+        XCTAssertTrue(waitUntilValue(app.staticTexts["keymap.active-layer"], is: "NAV"))
         XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, STUDIO UNLOCK, Studio Unlock")
         XCTAssertEqual(app.buttons["keymap.key.5"].label, "Key 5, NONE, None")
         XCTAssertEqual(app.buttons["keymap.key.10"].label, "Key 10, LGUI, KP, Key Press")
         XCTAssertEqual(
-            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'keymap.key.'")).count, 36,
+            keycaps(app).count, 36,
             "a redraw keeps every key position, whatever the layer binds"
         )
 
         // Back to the base layer: the same key says the base layer's binding again.
         app.buttons["keymap.layer.0"].click()
-        XCTAssertTrue(canvas(app, layer: 0).waitForExistence(timeout: 10))
-        waitForValue(app.staticTexts["keymap.active-layer"], "KEY")
+        XCTAssertTrue(waitUntilExists(canvas(app, layer: 0), timeout: 10))
+        XCTAssertTrue(waitUntilValue(app.staticTexts["keymap.active-layer"], is: "KEY"))
         XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, Q, KP, Key Press")
-    }
 
-    // MARK: - Criterion 3: zoom, without losing the layout
-
-    @MainActor
-    func testZoomControlsScaleTheCanvasAndKeepEveryKey() throws {
-        let app = startDemoWithCanvas()
-
+        // Criterion 3: zoom scales the canvas and loses nothing.
         let readout = app.staticTexts["keymap.zoom.readout"]
         XCTAssertEqual(string(readout), "100%", "a freshly opened canvas is fitted to the window")
 
         let before = app.buttons["keymap.key.0"].frame
 
         app.buttons["keymap.zoom.in"].click()
-        waitForValue(readout, "125%")
+        XCTAssertTrue(waitUntilValue(readout, is: "125%"))
 
         let after = app.buttons["keymap.key.0"].frame
         XCTAssertGreaterThan(
             after.width, before.width,
             "zooming in must draw the keys bigger (was \(before.width), now \(after.width))"
         )
-        XCTAssertEqual(
-            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'keymap.key.'")).count, 36,
-            "zoom must not lose keys off the canvas"
-        )
+        XCTAssertEqual(keycaps(app).count, 36, "zoom must not lose keys off the canvas")
 
         app.buttons["keymap.zoom.out"].click()
-        waitForValue(readout, "100%")
+        XCTAssertTrue(waitUntilValue(readout, is: "100%"))
 
         app.buttons["keymap.zoom.in"].click()
         app.buttons["keymap.zoom.in"].click()
-        waitForValue(readout, "156%")
+        XCTAssertTrue(waitUntilValue(readout, is: "156%"))
         app.buttons["keymap.zoom.reset"].click()
-        waitForValue(readout, "100%", timeout: 5)
+        XCTAssertTrue(waitUntilValue(readout, is: "100%", timeout: 10))
     }
 }

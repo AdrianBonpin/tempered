@@ -161,6 +161,19 @@ Consequences worth remembering:
 - XCUITest targets Demo Mode, not hardware: connect-to-demo, quick-assign +
   auto-advance, combo add/edit, the unsaved-changes flow, export/import
   round-trip. Never add a UI test that requires a real keyboard.
+- App launch dominates the suite's cost, so a test that needs nothing from the
+  connect screen launches with `XCUIApplication.demo("temper")` — the app's
+  `--ui-test-demo <persona-id>` argument (`Sources/Tempered/App/UITestLaunch.swift`),
+  which starts the same `EditorSession.startDemo` the connect screen's button
+  starts. It is inert without the argument, so a test that asserts the connect
+  screen uses a plain `launch()` and no arguments. Waits go through
+  `UITestSupport`'s poll helpers rather than `waitForExistence`, which costs a
+  second even when the element is already there.
+- A run that times out waiting for an element that is plainly on screen is
+  usually the window frame, not the code: macOS restores the frame Tempered saved
+  last time, and one that lands off the display makes XCUITest see every element
+  at a negative coordinate. `UITestSupport.windowPlacementNote` says so in one
+  sentence; `defaults delete com.adrianbonpin.tempered` resets it.
 - Unit tests have no such constraint and should be the default coverage.
 
 ## Branching and merging

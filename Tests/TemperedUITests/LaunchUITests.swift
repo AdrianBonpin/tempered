@@ -16,11 +16,11 @@ final class LaunchUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(
-            app.windows.firstMatch.waitForExistence(timeout: 30),
+            waitUntilExists(app.windows.firstMatch, timeout: 30),
             "Tempered should open a native window"
         )
         XCTAssertTrue(
-            app.staticTexts["app.title"].waitForExistence(timeout: 10),
+            waitUntilExists(app.staticTexts["app.title"], timeout: 10),
             "The window should show the app name"
         )
         XCTAssertTrue(

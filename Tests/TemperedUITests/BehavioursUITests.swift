@@ -13,6 +13,14 @@ import XCTest
 /// Screenshots are attached with `.keepAlways`, so a reviewer — or the ticket's
 /// "check the screenshot yourself" step — can open the result bundle and see the
 /// form the test asserted on.
+///
+/// Two methods, not three: the hold-tap's whole round trip is one flow, and the
+/// two *schema* checks (a sticky key's fields, a hold-tap's 32-position cap) are
+/// two forms in the same pane, opened and cancelled one after the other. The
+/// third method bought an app launch and no extra assertion.
+///
+/// Requires a GUI login session (Aqua); there is no headless substitute for
+/// XCUITest on macOS.
 final class BehavioursUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -33,22 +41,29 @@ final class BehavioursUITests: XCTestCase {
 
     /// Opens Demo Mode on the Temper persona and the Behaviours route, and waits
     /// for the pool to be read.
-    private func openBehaviours(_ app: XCUIApplication) -> XCUIElement {
-        let startDemo = app.buttons["connect.demo.start"]
-        XCTAssertTrue(startDemo.waitForExistence(timeout: 30))
-        startDemo.click()
+    ///
+    /// `UITestSupport.demoArgument` is the app's own UI test affordance — the same
+    /// `startDemo` the connect screen's button calls, handshake and Capability
+    /// Probe included — so the route still opens because the *device* confirmed
+    /// the fork's subsystem. The connect screen is asserted by `AppShellUITests`.
+    @MainActor
+    private func openBehaviours() -> (app: XCUIApplication, poolTotal: XCUIElement) {
+        let app = XCUIApplication.demo("temper")
 
-        XCTAssertTrue(
-            app.staticTexts["demo.banner"].waitForExistence(timeout: 30),
-            "Demo Mode opens the shell under its banner"
-        )
         let behavioursRow = app.staticTexts["route.behaviours.title"]
-        XCTAssertTrue(behavioursRow.waitForExistence(timeout: 30), "the Temper opens the Behaviours route")
+        XCTAssertTrue(
+            waitUntilExists(behavioursRow, timeout: 30),
+            "Demo Mode opens the shell under its banner, and the Temper opens the Behaviours route"
+        )
+        XCTAssertTrue(app.staticTexts["demo.banner"].exists, "Demo Mode always shows its banner")
         behavioursRow.click()
 
         let poolTotal = app.staticTexts["behaviours.pool.total"]
-        XCTAssertTrue(poolTotal.waitForExistence(timeout: 30), "the route reads the pool when it opens")
-        return poolTotal
+        XCTAssertTrue(
+            waitUntilExists(poolTotal, timeout: 30),
+            "the route reads the pool when it opens"
+        )
+        return (app, poolTotal)
     }
 
     /// Scrolls the detail pane until `element` is on screen.
@@ -57,12 +72,20 @@ final class BehavioursUITests: XCTestCase {
     /// scrolling — the same thing a person does. The pane is found by the element
     /// it contains, because the sidebar is a scroll view too and scrolling it
     /// would move nothing in the form.
+    ///
+    /// Bounded at 15 scrolls, and it stops as soon as the row is hittable: the
+    /// loop that used to be written as `for _ in 0..<15 where !element.isHittable`
+    /// read `isHittable` fifteen times *even when the first read succeeded*,
+    /// because a `where` clause on a `for` skips the body rather than ending the
+    /// loop. Each of those reads is a fresh accessibility snapshot.
     private func scrollTo(_ element: XCUIElement, _ app: XCUIApplication) {
         guard !element.isHittable else { return }
         let pane = app.scrollViews.containing(.staticText, identifier: "behaviours.editor.title").firstMatch
         let scrollView = pane.exists ? pane : app.scrollViews.firstMatch
-        for _ in 0..<15 where !element.isHittable {
+        var steps = 0
+        while !element.isHittable, steps < 15 {
             scrollView.scroll(byDeltaX: 0, deltaY: -120)
+            steps += 1
         }
         XCTAssertTrue(element.isHittable, "\(element) should be reachable by scrolling")
     }
@@ -78,11 +101,7 @@ final class BehavioursUITests: XCTestCase {
 
     @MainActor
     func testCreatingEditingAndRemovingAHoldTapInDemoMode() throws {
-        let app = XCUIApplication()
-        app.launch()
-        app.activate()
-
-        let poolTotal = openBehaviours(app)
+        let (app, poolTotal) = openBehaviours()
 
         // Criterion 3: the per-kind split, derived from the reported total.
         XCTAssertEqual(string(poolTotal), "12 runtime-behaviour slots on this keyboard")
@@ -103,7 +122,7 @@ final class BehavioursUITests: XCTestCase {
         createHoldTap.click()
 
         let title = app.staticTexts["behaviours.editor.title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 20), "creating claims a slot and opens its form")
+        XCTAssertTrue(waitUntilExists(title, timeout: 20), "creating claims a slot and opens its form")
         XCTAssertEqual(string(title), "New hold-tap")
         XCTAssertTrue(
             app.staticTexts["behaviours.editor.schema"].exists,
@@ -111,7 +130,7 @@ final class BehavioursUITests: XCTestCase {
         )
 
         let tappingTerm = app.textFields["behaviours.field.tapping_term_ms"]
-        XCTAssertTrue(tappingTerm.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntilExists(tappingTerm, timeout: 10))
         XCTAssertEqual(string(tappingTerm), "200", "the pool node's tapping term")
         let quickTap = app.textFields["behaviours.field.quick_tap_ms"]
         XCTAssertTrue(quickTap.exists)
@@ -166,11 +185,7 @@ final class BehavioursUITests: XCTestCase {
         attachScreenshot("behaviours-hold-tap-form-filled", app)
         app.buttons["behaviours.editor.save"].click()
 
-        let editorGone = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: title
-        )
-        wait(for: [editorGone], timeout: 20)
+        XCTAssertTrue(waitUntilGone(title, timeout: 20))
 
         XCTAssertEqual(string(app.staticTexts["behaviours.row.0.name"]), "Hold-Tap 1")
         XCTAssertEqual(string(app.staticTexts["behaviours.row.0.kind"]), "hold-tap")
@@ -182,22 +197,19 @@ final class BehavioursUITests: XCTestCase {
 
         // Criterion 5: edit round-trips.
         app.buttons["behaviours.row.0.edit"].click()
-        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilExists(title, timeout: 20))
         XCTAssertEqual(string(title), "Editing Hold-Tap 1")
         let reopened = app.textFields["behaviours.field.tapping_term_ms"]
-        XCTAssertTrue(reopened.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntilExists(reopened, timeout: 10))
         XCTAssertEqual(string(reopened), "260", "the saved value came back from the keyboard")
 
         replaceText(reopened, with: "300", app)
         scrollTo(app.buttons["behaviours.editor.save"], app)
         app.buttons["behaviours.editor.save"].click()
-        wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: title
-        )], timeout: 20)
+        XCTAssertTrue(waitUntilGone(title, timeout: 20))
 
         app.buttons["behaviours.row.0.edit"].click()
-        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilExists(title, timeout: 20))
         XCTAssertEqual(
             string(app.textFields["behaviours.field.tapping_term_ms"]),
             "300",
@@ -205,16 +217,13 @@ final class BehavioursUITests: XCTestCase {
         )
         scrollTo(app.buttons["behaviours.editor.cancel"], app)
         app.buttons["behaviours.editor.cancel"].click()
-        wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: title
-        )], timeout: 20)
+        XCTAssertTrue(waitUntilGone(title, timeout: 20))
 
         // Criterion 5: remove round-trips.
         app.buttons["behaviours.row.0.remove"].click()
 
         let empty = app.staticTexts["behaviours.empty"]
-        XCTAssertTrue(empty.waitForExistence(timeout: 20), "removing the last behaviour leaves the pool spare")
+        XCTAssertTrue(waitUntilExists(empty, timeout: 20), "removing the last behaviour leaves the pool spare")
         XCTAssertEqual(
             string(app.staticTexts["behaviours.availability.hold-tap"]),
             "8 of 8 hold-tap slots free",
@@ -223,23 +232,22 @@ final class BehavioursUITests: XCTestCase {
         attachScreenshot("behaviours-route-after-remove", app)
     }
 
-    // MARK: - Criterion 2
+    // MARK: - Criteria 2 and 6: the schema the form renders, and the 32-position cap
 
     @MainActor
-    func testCreatingAStickyKeyRendersItsSchemaFields() throws {
-        let app = XCUIApplication()
-        app.launch()
-        app.activate()
-        _ = openBehaviours(app)
+    func testTheFormRendersTheReportedSchemaAndRefusesTooManyKeyPositions() throws {
+        let (app, _) = openBehaviours()
 
+        // Criterion 2: a sticky key's fields come from the schema the keyboard
+        // reported, not from a form written by hand.
         app.buttons["behaviours.create.sticky-key"].click()
 
         let title = app.staticTexts["behaviours.editor.title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilExists(title, timeout: 20))
         XCTAssertEqual(string(title), "New sticky-key")
 
         let releaseAfter = app.textFields["behaviours.field.release_after_ms"]
-        XCTAssertTrue(releaseAfter.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntilExists(releaseAfter, timeout: 10))
         XCTAssertEqual(string(releaseAfter), "1000", "the pool node's release-after")
         XCTAssertEqual(
             string(app.staticTexts["behaviours.field.release_after_ms.hint"]),
@@ -259,32 +267,22 @@ final class BehavioursUITests: XCTestCase {
         scrollTo(app.buttons["behaviours.editor.cancel"], app)
         app.buttons["behaviours.editor.cancel"].click()
         let empty = app.staticTexts["behaviours.empty"]
-        XCTAssertTrue(empty.waitForExistence(timeout: 20), "the claimed slot went back to being spare")
+        XCTAssertTrue(waitUntilExists(empty, timeout: 20), "the claimed slot went back to being spare")
         XCTAssertEqual(
             string(app.staticTexts["behaviours.availability.sticky-key"]),
             "4 of 4 sticky-key slots free"
         )
-    }
 
-    // MARK: - Criterion 6
-
-    @MainActor
-    func testMoreThanThirtyTwoKeyPositionsIsRefusedBeforeSaving() throws {
-        let app = XCUIApplication()
-        app.launch()
-        app.activate()
-        _ = openBehaviours(app)
-
+        // Criterion 6: the 32-position cap is refused before anything is written.
         app.buttons["behaviours.create.hold-tap"].click()
-        let title = app.staticTexts["behaviours.editor.title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilExists(title, timeout: 20))
 
         let positions = app.textFields["behaviours.field.hold_trigger_key_positions"]
-        XCTAssertTrue(positions.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntilExists(positions, timeout: 10))
         replaceText(positions, with: (0...32).map(String.init).joined(separator: ","), app)
 
         let issue = app.staticTexts["behaviours.field.hold_trigger_key_positions.issue"]
-        XCTAssertTrue(issue.waitForExistence(timeout: 10), "33 positions are refused")
+        XCTAssertTrue(waitUntilExists(issue, timeout: 10), "33 positions are refused")
         XCTAssertEqual(
             string(issue),
             "Hold trigger key positions accepts at most 32 key positions; 33 were given."
@@ -300,11 +298,7 @@ final class BehavioursUITests: XCTestCase {
 
         // Exactly the cap is accepted.
         replaceText(positions, with: (0...31).map(String.init).joined(separator: ","), app)
-        let issueGone = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: issue
-        )
-        wait(for: [issueGone], timeout: 10)
+        XCTAssertTrue(waitUntilGone(issue, timeout: 10))
         XCTAssertTrue(app.buttons["behaviours.editor.save"].isEnabled, "32 positions are inside the cap")
 
         scrollTo(app.buttons["behaviours.editor.cancel"], app)

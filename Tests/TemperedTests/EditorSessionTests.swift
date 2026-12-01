@@ -67,8 +67,10 @@ final class EditorSessionTests: XCTestCase {
         XCTAssertEqual(session.lockState, .locked)
         XCTAssertTrue(session.isLocked)
         XCTAssertEqual(session.lockSummary, "Locked — editing is paused")
-        // Capability probes are reads: a locked keyboard still answers them, so
-        // the routes are open while editing is paused.
+        // True of `.lockedTemper` and only of it: that persona's gate is
+        // `.writesOnly`, so the probes answer and the routes open while editing is
+        // paused. A real Temper answers `UNLOCK_REQUIRED` to both probes, which is
+        // why the client defers them (`LockedKeyboardSecuredRPCTests`).
         XCTAssertEqual(session.availability.enabledRoutes, AppRoute.allCases)
 
         await session.runSyntheticUnlock()

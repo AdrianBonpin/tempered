@@ -12,6 +12,13 @@ enum StudioError: Error, Equatable, Sendable {
     /// The keyboard is locked: every write answers `UNLOCK_REQUIRED` until the
     /// `studio_unlock` gesture is done on the keyboard itself.
     ///
+    /// Writes are not the only thing refused. On the wire it is every handler
+    /// tagged `ZMK_STUDIO_RPC_HANDLER_SECURED` — the keymap and combos reads
+    /// included, so a locked keyboard refuses `get_keymap` and `get_combos`
+    /// (`app/src/studio/rpc.c` at the revision `config/west.yml` pins). That is
+    /// what the Capability Probe's "deferred until unlock" verdict is made of:
+    /// see `ProbedCapabilities.deferredUntilUnlock`.
+    ///
     /// Also thrown locally — with no frame written — when a write is attempted
     /// while the session is locked, or before the lock state is known at all
     /// (fail closed; see `StudioClient`).

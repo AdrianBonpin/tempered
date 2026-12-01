@@ -9,8 +9,8 @@
 **Seams:** Scripted handshake tests ride seam 2; real CoreBluetooth is that seam's stated miss — verified manually against real hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/15
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] A scanning ZMK keyboard appears by name in the connect screen and connects
 - [ ] The handshake completes — device info, lock state, Capability Probes — and routes enable per probe results

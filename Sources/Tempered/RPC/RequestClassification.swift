@@ -4,18 +4,28 @@ import SwiftProtobuf
 ///
 /// The lock gate lives in the client, not the UI: a write attempted while the
 /// keyboard is locked is refused here, before a frame exists, so no route can
-/// accidentally offer an edit the keyboard would reject. Reads — device info,
-/// keymap, combos, behaviour metadata, physical layouts, the unsaved-changes
-/// check — are always allowed, which is what makes the editor readable while
-/// locked.
+/// accidentally offer an edit the keyboard would reject.
+///
+/// This is **the client's** rule, and deliberately not the firmware's whole
+/// answer to "what does a locked keyboard refuse". The firmware refuses every
+/// handler tagged `ZMK_STUDIO_RPC_HANDLER_SECURED` — the keymap, combos and
+/// behaviour-detail *reads* included — so a locked keyboard answers
+/// `UNLOCK_REQUIRED` to `get_keymap` no matter what this classification says
+/// (`SyntheticDeviceState.isSecured` reproduces that table; see also the
+/// Capability Probe's deferral in `ProbedCapabilities.deferredUntilUnlock`).
+/// This gate exists so a write never becomes a frame; it is not a promise that
+/// the reads below will be answered while locked — only device info, lock state
+/// and `list_all_behaviors` are.
 ///
 /// The classification is by request *tag*, from the vendored protos, not by
 /// remembering which calls the UI happens to make today: a tag added to a proto
 /// is either listed here as a write or it is not, and an unrecognised request
 /// (no subsystem case at all) is not a write.
 ///
-/// `core.lock` is deliberately not a write: locking the keyboard must never
-/// require it to be unlocked first.
+/// `core.lock` is deliberately not a write: this gate must never be what stops a
+/// lock from reaching the keyboard, because locking an unlocked keyboard is
+/// always allowed. (The firmware's own secured table does refuse it while
+/// locked; that refusal is the keyboard's business, not this gate's.)
 extension Zmk_Studio_Request {
     var requiresUnlockedSession: Bool {
         return switch subsystem {

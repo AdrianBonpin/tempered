@@ -3,11 +3,12 @@ import SwiftUI
 /// The detail pane: one route, either as a shell waiting for its ticket or as a
 /// closed route that explains itself.
 ///
-/// Nothing here is the Keymap canvas, a combo editor or a behaviour form — those
-/// are tickets 09, 15 and 16. What is here is the frame they drop into, and the
-/// two states the shell must get right on its own: available (so the route is
-/// open and says what will fill it) and unavailable (so the app degrades with
-/// copy rather than with a blank pane).
+/// The Keymap route is no longer a shell: ticket 09 fills it with the canvas
+/// (`KeymapRouteView`), and Combos (15) and Behaviours (16) will fill their own
+/// the same way — one branch each, inside the frame this view owns. What is left
+/// here is that frame, and the two states the shell must get right on its own:
+/// available (so the route is open and says what will fill it) and unavailable
+/// (so the app degrades with copy rather than with a blank pane).
 struct RouteDetailView: View {
     let route: AppRoute
     let session: EditorSession
@@ -21,16 +22,20 @@ struct RouteDetailView: View {
 
             TemperRule()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let unavailability {
-                        closedCard(unavailability)
-                    } else {
-                        openCard
+            if route == .keymap, unavailability == nil {
+                KeymapRouteView(session: session)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let unavailability {
+                            closedCard(unavailability)
+                        } else {
+                            openCard
+                        }
                     }
+                    .frame(maxWidth: 620, alignment: .leading)
+                    .padding(24)
                 }
-                .frame(maxWidth: 620, alignment: .leading)
-                .padding(24)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

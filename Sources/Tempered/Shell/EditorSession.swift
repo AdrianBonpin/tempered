@@ -110,6 +110,14 @@ final class EditorSession {
 
     init() {}
 
+    /// The live client, for a route's own loaders.
+    ///
+    /// The Keymap canvas reads the keymap, the Physical Layouts and the behaviour
+    /// metadata through it; tickets 10 and 12 will read and write the same way.
+    /// Reads only, and for the session's life: the session owns the client, so a
+    /// route must use it inside a task and never hold on to it afterwards.
+    var studioClient: StudioClient? { client }
+
     // MARK: - Derived state the shell reads
 
     /// Whether a session is live.

@@ -9,7 +9,7 @@
 **Seams:** Preparatory for seams 1–2: regeneration stability catches pin drift and toolchain mismatch; misses all behavior.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/5
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] The codegen script uses the pinned protocol source revision and documents the pin

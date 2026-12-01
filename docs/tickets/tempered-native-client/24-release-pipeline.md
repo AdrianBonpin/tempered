@@ -9,8 +9,8 @@
 **Seams:** None of the six — release verification follows the prior-art pattern: assert Authority=Developer ID Application; ad-hoc-looking builds fail.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/6
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The bundle identifier and display name are decided with the owner (open question 1) and used consistently
 - [ ] A release workflow builds both arches, signs with hardened runtime, notarizes, staples, and publishes the DMGs with release notes

@@ -10,7 +10,7 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/7
 **Tracker state:** blocked
-**Status:** ready
+**Status:** in_progress
 
 - [ ] Golden vectors derived from the documented grammar round-trip byte-exactly through encode/decode
 - [ ] A frame delivered across multiple chunked writes reassembles correctly

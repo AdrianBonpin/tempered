@@ -123,7 +123,8 @@ notarization itself is unchecked on this machine.
 **Unit tests — `./scripts/check.sh`, 286 tests, 0 failures** (196 before this
 ticket; the new ones are in `BLEChunkingTests` 13, `BLEIndicationSequencerTests` 6,
 `BLEScanFilterTests` 20, `BLELinkFailureTests` 15, `BLEKeyboardDiscoveryTests` 21,
-`BLESessionConnectTests` 15):
+`BLESessionConnectTests` 15; 431 unit tests once the integration tip's tickets 09,
+10 and 16 are merged, still 0 failures):
 
 | Criterion | Proven by |
 | --- | --- |
@@ -132,7 +133,8 @@ ticket; the new ones are in `BLEChunkingTests` 13, `BLEIndicationSequencerTests`
 | 3. ATT_MTU−3 writes; indications confirmed in order | `BLEChunkingTests` (all 13: several MTUs, larger-than-MTU, exact multiple, empty, zero limit, real encoded Frame), `BLEIndicationSequencerTests` (all 6) |
 | 4. Drop is visible, reconnect offered, no hang | `BLESessionConnectTests.testADroppedLinkIsAVisibleFailureWithReconnectOffered`, `testTheAppNeverReconnectsOnItsOwn`, `testReconnectingAfterADropRunsTheWholeHandshakeAgain`, `testAConnectRefusalExplainsItselfAndStillOffersTheKeyboard`, `testAFailedHandshakeEndsTheSessionVisiblyAndOffersReconnect` |
 
-**UI tests — `./scripts/ui-test.sh`, 7 tests, 0 failures**, including the updated
+**UI tests — `./scripts/ui-test.sh`, 7 tests, 0 failures** (17 after the merge,
+with the canvas, quick-assign and behaviours suites), including the updated
 ticket-08 first-launch test: the BLE section says "Not scanning", offers an enabled
 **Scan**, says the scan is filtered on the ZMK Studio service, and says no keyboard
 has been listed yet — rather than the old "Not available yet" placeholder.

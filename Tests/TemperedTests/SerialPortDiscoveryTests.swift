@@ -118,7 +118,6 @@ final class SerialPortDiscoveryTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(150))
 
         XCTAssertEqual(driver.listCount, settled, "a stopped section must not keep asking the registry")
-        XCTAssertFalse(discovery.isListing)
     }
 
     func testShuttingDownReleasesTheDriver() async {

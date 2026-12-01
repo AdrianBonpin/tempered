@@ -49,9 +49,6 @@ final class SerialPortDiscovery {
     /// Whether the OS reported no CDC-ACM port at all.
     var isEmpty: Bool { ports.isEmpty }
 
-    /// Whether the section is looking for ports (and re-looking).
-    var isListing: Bool { refreshTask != nil }
-
     /// The ports driver, built on first look.
     @ObservationIgnored private var driver: (any SerialPortDriving)?
 
@@ -89,7 +86,6 @@ final class SerialPortDiscovery {
     /// Idempotent — pressing the section's Refresh button while it is already
     /// looking re-lists immediately rather than starting a second loop.
     func start() {
-        _ = ensureDriver()
         refresh()
         guard refreshTask == nil else { return }
         // A zero interval means "list once": the loop would otherwise be a busy

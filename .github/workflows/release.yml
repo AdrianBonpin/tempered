@@ -18,12 +18,17 @@ name: Release
 #                    existing tag (e.g. v0.1.0). The tag must already exist;
 #                    the workflow will not create one.
 #
-# SECRETS (Settings -> Secrets and variables -> Actions). All seven are read
-# from `secrets.*` exactly once each, in the `env:` blocks below, and reach the
-# scripts as environment variables. None is ever interpolated into a `run:`
-# body, echoed, or written into the repository, so none can leak into a log.
-# scripts/require-release-secrets.sh prints only their NAMES.
-#   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12
+# SECRETS (Settings -> Secrets and variables -> Actions). Every `secrets.*`
+# reference in this file is an `env:` mapping: no secret is ever interpolated
+# into a `run:` body, echoed, or written into the repository, so none can leak
+# into a log. scripts/require-release-secrets.sh prints only their NAMES.
+#
+# Not every secret is used by one step. The four signing ones are read once each
+# (the fail-closed check); APPLE_SIGNING_IDENTITY is additionally passed to the
+# two steps that have to assert or sign with it, so it appears three times. The
+# three notarization ones are read once each by the fail-closed check and again
+# by the step that writes the key and proves App Store Connect accepts it.
+##   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12
 #   APPLE_CERTIFICATE_PASSWORD   the password that .p12 was exported with
 #   APPLE_SIGNING_IDENTITY       "Developer ID Application: Name (TEAMID)"
 #   KEYCHAIN_PASSWORD            any throwaway password for the temp keychain
@@ -121,10 +126,15 @@ jobs:
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        # One command per line, deliberately: two commands joined on one line
+        # is still valid shell (`base64 … security …` just passes `security` to
+        # base64 as an operand), so neither YAML parsing nor `bash -n` catches
+        # it — only running the step does.
         run: |
           set -euo pipefail
           KEYCHAIN="tempered-signing.keychain-db"
-          base64 --decode <<< "$APPLE_CERTIFICATE" > "$RUNNER_TEMP/cert.p12"          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          base64 --decode <<< "$APPLE_CERTIFICATE" > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" \
@@ -203,7 +213,7 @@ jobs:
           # bash 3.2 on the runners has no `mapfile`.
           ARTIFACTS=()
           while IFS= read -r line; do
-            [ -n "$line" ] && ARTIFACTS+=("$line")
+            if [ -n "$line" ]; then ARTIFACTS+=("$line"); fi
           done < .build/release/artifacts.txt
           if [ "${#ARTIFACTS[@]}" -ne 2 ]; then
             echo "::error::expected two DMGs, got ${#ARTIFACTS[@]}" >&2
@@ -237,7 +247,7 @@ jobs:
           # nothing else. (bash 3.2 on the runners has no `mapfile`.)
           ARTIFACTS=()
           while IFS= read -r line; do
-            [ -n "$line" ] && ARTIFACTS+=("$line")
+            if [ -n "$line" ]; then ARTIFACTS+=("$line"); fi
           done < .build/release/artifacts.txt
           if [ "${#ARTIFACTS[@]}" -ne 2 ]; then
             echo "::error::expected two verified DMGs, got ${#ARTIFACTS[@]}" >&2

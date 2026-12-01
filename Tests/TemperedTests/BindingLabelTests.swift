@@ -191,4 +191,96 @@ final class BindingLabelTests: XCTestCase {
         XCTAssertEqual(HIDUsageName.short(0x9F), "0x9F", "an unnamed usage is the number it is")
         XCTAssertEqual(HIDUsageName.short(0x100), "0x100")
     }
+
+    // MARK: - Page-prefixed usages, the way real firmware spells them
+
+    /// ZMK writes a keycode as `page << 16 | id`, so the owner's keyboard reports
+    /// `&kp Q` as `0x70014` and `&kp W` as `0x7001A` — the values the hardware run
+    /// recorded, and the ones that used to render as hex. The page is decoded and
+    /// the id inside it is looked up, so a page prefix changes where a usage lives
+    /// and not what it is called.
+    func testAPagePrefixedKeyboardUsageIsNamedLikeItsBareUsage() {
+        XCTAssertEqual(HIDUsageName.short(0x70014), "Q", "0x70014 is Q (0x14) on the keyboard page")
+        XCTAssertEqual(HIDUsageName.short(0x7001A), "W", "0x7001A is W (0x1A) — HID Usage Tables, page 0x07")
+        XCTAssertEqual(HIDUsageName.short(0x7001D), "Z")
+        XCTAssertEqual(HIDUsageName.short(0x700E2), "LALT")
+        XCTAssertEqual(HIDUsageName.short(0x700E7), "RGUI")
+        XCTAssertEqual(HIDUsageName.short(0x70028), "ENT")
+
+        for id in [UInt32(0x04), 0x14, 0x1A, 0x2B, 0xE3] {
+            XCTAssertEqual(
+                HIDUsageName.short(HIDUsage.usage(page: HIDUsage.keyboardPage, id: id)),
+                HIDUsageName.short(id),
+                "a keyboard-page prefix must not change the name (id \(id))"
+            )
+        }
+    }
+
+    /// The consumer page is prefixed the same way: ZMK's `&kp C_VOL_UP` is
+    /// `ZMK_HID_USAGE(0x0C, HID_USAGE_CONSUMER_VOLUME_INCREMENT)` = `0x0C00E9`.
+    func testAPagePrefixedConsumerUsageIsNamedLikeItsBareUsage() {
+        XCTAssertEqual(HIDUsageName.short(0x0C00E9), "VOL+")
+        XCTAssertEqual(HIDUsageName.short(0x0C00CD), "PLAY")
+        XCTAssertEqual(HIDUsageName.short(0x0C006F), "BRI+")
+        XCTAssertEqual(
+            HIDUsageName.short(HIDUsage.usage(page: HIDUsage.consumerPage, id: 0xE9)),
+            HIDUsageName.short(0xE9)
+        )
+    }
+
+    /// The hex fallback stays honest about the value the device sent: a usage the
+    /// table does not know is shown **as sent**, prefix and all, so a label can be
+    /// matched against the keyboard's own answer.
+    func testAnUnknownUsageShowsTheValueTheDeviceSent() {
+        XCTAssertEqual(HIDUsageName.short(0x9F), "0x9F")
+        XCTAssertEqual(HIDUsageName.short(0x7009F), "0x7009F", "unknown on the keyboard page, shown as sent")
+        XCTAssertFalse(HIDUsageName.isNamed(0x7009F))
+
+        // Page 0x01 (Generic Desktop) is a page this client has no key names on:
+        // masking 0x09 into the keyboard table would name a key the device never
+        // sent, so the value is shown as sent instead.
+        XCTAssertEqual(HIDUsageName.short(0x10009), "0x10009")
+        XCTAssertFalse(HIDUsageName.isNamed(0x10009))
+    }
+
+    /// The exact sentence the owner's keyboard used to produce, now naming the
+    /// key. `Key 1, 0x7001A, KP, Key Press` → `Key 1, W, KP, Key Press`.
+    func testARealKeycapLabelNamesAPagePrefixedKey() {
+        let label = BindingLabel.keycap(
+            for: BindingValue(behaviorID: 0, param1: 0x7001A, param2: 0),
+            position: 1,
+            behaviours: behaviours,
+            layerNames: layerNames
+        )
+
+        XCTAssertEqual(label.primary, "W")
+        XCTAssertEqual(label.secondary, "KP")
+        XCTAssertEqual(label.accessibility, "Key 1, W, KP, Key Press")
+    }
+
+    /// Both cells of a mod-tap, as the keyboard reported them
+    /// (`Key 11, 0x70016, MT 0x700E2, Mod-Tap`).
+    func testARealModTapLabelNamesBothPagePrefixedUsages() {
+        let label = BindingLabel.keycap(
+            for: BindingValue(behaviorID: 7, param1: 0x700E2, param2: 0x70016),
+            position: 11,
+            behaviours: behaviours,
+            layerNames: layerNames
+        )
+
+        XCTAssertEqual(label.primary, "S")
+        XCTAssertEqual(label.secondary, "MT LALT")
+        XCTAssertEqual(label.accessibility, "Key 11, S, MT LALT, Mod Tap")
+    }
+
+    /// The bare spelling is untouched: it is what the Synthetic Temper sends and
+    /// what every demo fixture and every other test in this file depends on.
+    func testBareUsagesAreReadExactlyAsBefore() {
+        XCTAssertEqual(HIDUsage.keyboardPage, 0x07)
+        XCTAssertEqual(HIDUsage.consumerPage, 0x0C)
+        XCTAssertFalse(HIDUsage.isPaged(0x14), "a bare id carries no page")
+        XCTAssertTrue(HIDUsage.isPaged(0x70014))
+        XCTAssertEqual(HIDUsage.id(of: 0x70014), 0x14)
+        XCTAssertEqual(HIDUsage.usage(page: 0x07, id: 0x14), 0x70014)
+    }
 }

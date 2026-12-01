@@ -25,7 +25,8 @@ import Foundation
 /// (`Q`, `ESC`, `LGUI`), a layer id becomes that layer's display name (`NAV`),
 /// and anything else is the number the device sent. A usage with no name in
 /// `HIDUsageName`'s table renders as its hex value — an honest `0x9F` beats a
-/// confident `?`.
+/// confident `?`, and the hex is always the value the device sent (see
+/// `HIDUsageName.short`).
 enum BindingLabel {
     /// The label for one binding.
     ///
@@ -198,10 +199,17 @@ struct BehaviourDescriptor: Equatable, Sendable {
 
 /// HID usage values, named the way the keymap world names them.
 ///
-/// Values are HID Usage Tables entries split by page exactly as the protocol's
-/// own parameter metadata splits them: at or below `keyboardMax` (0xE7) a usage
-/// is on the keyboard page, above it on the consumer page. That split is what
-/// keeps `0xE9` (Volume Up, consumer) from being read as a modifier.
+/// Two spellings arrive on the wire (see `HIDUsage`): a **page-prefixed** usage,
+/// `page << 16 | id`, which is what ZMK firmware sends — `0x70014` for `&kp Q` —
+/// and a **bare** id, which is what the Synthetic Temper sends — `0x14` for the
+/// same key. Both are read here, and both name the key the same way: the page is
+/// decoded from the value and the id inside it is what gets looked up.
+///
+/// Bare ids are split by page exactly as the protocol's own parameter metadata
+/// splits them: at or below `keyboardMax` (0xE7) a usage is on the keyboard page,
+/// above it on the consumer page. That split is what keeps `0xE9` (Volume Up,
+/// consumer) from being read as a modifier, and it is only needed for the bare
+/// spelling — a page-prefixed value says which page it is on.
 ///
 /// The names are the short forms a keymap is written in — `BSPC`, `LGUI`,
 /// `VOL+` — because the keycap label is the one place in the app where a
@@ -210,12 +218,10 @@ struct BehaviourDescriptor: Equatable, Sendable {
 enum HIDUsageName {
     /// The short name for a usage, or its hex value when the table does not know
     /// it. Never invents a name: an unrecognised usage the device sent is shown
-    /// as the number it is.
+    /// as the number it is — the whole value, page prefix included, because that
+    /// is what the device sent.
     static func short(_ usage: UInt32) -> String {
-        if let name = keyboardPage[usage] {
-            return name
-        }
-        if let name = consumerPage[usage] {
+        if let name = name(of: usage) {
             return name
         }
         return String(format: "0x%02X", usage)
@@ -224,7 +230,27 @@ enum HIDUsageName {
     /// Whether the table names this usage at all — for tests, and for anything
     /// that wants to distinguish "named" from "shown as hex".
     static func isNamed(_ usage: UInt32) -> Bool {
-        keyboardPage[usage] != nil || consumerPage[usage] != nil
+        name(of: usage) != nil
+    }
+
+    /// The table entry for `usage`, in whichever spelling the device sent it.
+    ///
+    /// A page this client has no names for yields nothing rather than a masked
+    /// guess: naming `0x10009` from the keyboard page's tables would name a key
+    /// the device never sent.
+    private static func name(of usage: UInt32) -> String? {
+        let id = HIDUsage.id(of: usage)
+        switch HIDUsage.page(of: usage) {
+        case 0:
+            // Bare: the id alone, split by the metadata's own page maxima.
+            return keyboardPage[id] ?? consumerPage[id]
+        case HIDUsage.keyboardPage:
+            return keyboardPage[id]
+        case HIDUsage.consumerPage:
+            return consumerPage[id]
+        default:
+            return nil
+        }
     }
 
     /// HID Usage Tables, keyboard/keypad page (0x07). Only the entries a ZMK

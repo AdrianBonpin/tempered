@@ -106,6 +106,21 @@ struct KeymapRouteView: View {
                 onSelect: { model.select(key: $0) }
             )
 
+            // The Behaviour Picker is the **bottom panel** of the IA — never a
+            // flat keycode palette — and it exists only while a key is selected,
+            // because it edits one key's binding.
+            if let position = model.selectedKey {
+                TemperRule()
+
+                BehaviourPickerPanel(
+                    session: session,
+                    model: model,
+                    document: document,
+                    layer: layer,
+                    position: position
+                )
+            }
+
             TemperRule()
 
             footer(document: document, layer: layer)
@@ -142,6 +157,20 @@ struct KeymapRouteView: View {
 
             Spacer(minLength: 12)
 
+            // A write in flight is a visible state, not an assumption (spec:
+            // "in-flight writes are visibly in flight").
+            if model.isWriting {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    Text("Writing…")
+                        .temperMicro()
+                        .foregroundStyle(theme.color(.textMuted))
+                }
+                .accessibilityIdentifier("keymap.write.inflight")
+            }
+
+            undoControls
+
             Text(model.selectedKeySummary ?? "Click a key to select it.")
                 .temperMicro()
                 .lineLimit(1)
@@ -150,6 +179,37 @@ struct KeymapRouteView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 8)
+    }
+
+    /// ⌘Z and ⇧⌘Z, in the footer so they are reachable whenever the canvas is on
+    /// screen — undo is a write of the prior binding, so it does not need the
+    /// picker open, or even a selected key.
+    private var undoControls: some View {
+        HStack(spacing: 10) {
+            Button("Undo") {
+                guard let client = session.studioClient else { return }
+                Task { await model.undo(using: client) }
+            }
+            .buttonStyle(.plain)
+            .font(theme.font(.interface, size: TemperTypeScale.micro, weight: .medium))
+            .foregroundStyle(theme.color(model.canUndo ? .text : .textMuted))
+            .keyboardShortcut("z", modifiers: .command)
+            .disabled(!model.canUndo)
+            .accessibilityIdentifier("keymap.undo")
+            .help("Write the previous binding back (⌘Z)")
+
+            Button("Redo") {
+                guard let client = session.studioClient else { return }
+                Task { await model.redo(using: client) }
+            }
+            .buttonStyle(.plain)
+            .font(theme.font(.interface, size: TemperTypeScale.micro, weight: .medium))
+            .foregroundStyle(theme.color(model.canRedo ? .text : .textMuted))
+            .keyboardShortcut("z", modifiers: [.command, .shift])
+            .disabled(!model.canRedo)
+            .accessibilityIdentifier("keymap.redo")
+            .help("Write the undone binding again (⇧⌘Z)")
+        }
     }
 }
 

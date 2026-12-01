@@ -9,8 +9,8 @@
 **Seams:** Synthetic Device (spec seam 3). Catches client correctness against a faithful server; becomes the fixture for seams 2 and 6. Misses real firmware behavior — fidelity is tested against recorded protocol expectations.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/10
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The synthetic device serves device info, lock state with change notification, behaviour listing/details, physical layouts, and keymap layers/bindings
 - [ ] The locked persona blocks writes with UNLOCK_REQUIRED and unlocks via its scripted unlock gesture

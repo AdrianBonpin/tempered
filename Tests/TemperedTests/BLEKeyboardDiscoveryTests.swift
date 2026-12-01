@@ -239,6 +239,142 @@ final class BLEKeyboardDiscoveryTests: XCTestCase {
         XCTAssertEqual(driver.connectRequests.count, 0)
     }
 
+    // MARK: - The second source: keyboards already connected to this Mac
+
+    /// The failure this source exists for. A keyboard connected to the Mac as a HID
+    /// device advertises battery and HID only, so the OS-side service filter drops
+    /// it before `BLEScanFilter` runs; `retrieveConnectedPeripherals` is the only
+    /// way it becomes a row.
+    func testAKeyboardAlreadyConnectedToThisMacIsListedByName() async {
+        let driver = FakeBLEDriver()
+        let id = UUID()
+        driver.retrievedPeripherals = [.alreadyConnected(peripheralID: id, name: "RanTemper")]
+
+        let discovery = BLEKeyboardDiscovery(makeDriver: { driver })
+        discovery.startScan()
+
+        await expectEventually("the already-connected keyboard to be listed") {
+            discovery.keyboards.count == 1
+        }
+        XCTAssertEqual(discovery.keyboards.first?.name, "RanTemper")
+        XCTAssertEqual(discovery.keyboards.first?.id, id)
+        XCTAssertGreaterThan(driver.retrieveCount, 0, "the connected set must have been queried")
+        XCTAssertTrue(discovery.isScanning, "the advertising scan keeps running alongside it")
+        XCTAssertEqual(driver.scanStartCount, 1)
+    }
+
+    func testAKeyboardFoundByBothSourcesIsOneRow() async {
+        let driver = FakeBLEDriver()
+        let id = UUID()
+        driver.retrievedPeripherals = [.alreadyConnected(peripheralID: id, name: nil)]
+        let discovery = BLEKeyboardDiscovery(makeDriver: { driver })
+        discovery.startScan()
+
+        // The same keyboard, now advertising (it disconnected, or the scan caught a
+        // packet before the OS's connected set did).
+        driver.advertise(.studioKeyboard(id: id, name: "RanTemper"))
+
+        await expectEventually("the row to carry the advertised name") {
+            discovery.keyboards.first?.name == "RanTemper"
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(discovery.keyboards.count, 1, "one keyboard is one row, whoever saw it")
+    }
+
+    func testARetrievedPeripheralWithNoNameUsesTheScanFallback() async {
+        let driver = FakeBLEDriver()
+        driver.retrievedPeripherals = [.alreadyConnected(peripheralID: UUID(), name: nil)]
+        let discovery = BLEKeyboardDiscovery(makeDriver: { driver })
+        discovery.startScan()
+
+        await expectEventually("the unnamed keyboard to be listed anyway") {
+            discovery.keyboards.count == 1
+        }
+        XCTAssertEqual(discovery.keyboards.first?.name, BLEKeyboard.unnamed)
+        XCTAssertEqual(discovery.keyboards.first?.name, "Unnamed Studio keyboard")
+    }
+
+    func testTheRetrievedSetIsQueriedWhenAScanStartsAndWhenTheRadioComesBack() async {
+        let driver = FakeBLEDriver()
+        let discovery = BLEKeyboardDiscovery(makeDriver: { driver })
+        discovery.startScan()
+
+        await expectEventually("the connected set to be queried at the start of a scan") {
+            driver.retrieveCount >= 1
+        }
+        let afterStart = driver.retrieveCount
+
+        // Bluetooth went off and came back: the recoverable moment a keyboard may
+        // have appeared in the connected set.
+        driver.emit(.availability(.poweredOff))
+        await expectEventually("the radio's complaint") {
+            discovery.state == .unavailable(.poweredOff)
+        }
+        driver.emit(.availability(.ready))
+
+        await expectEventually("the connected set to be queried again on recovery") {
+            driver.retrieveCount > afterStart
+        }
+    }
+
+    func testTheRetrievedSetIsRequeriedWhileScanningSoAKeyboardWokenLaterAppears() async {
+        // A snapshot query cannot see a keyboard woken after the scan began, so the
+        // scan polls it.
+        let driver = FakeBLEDriver()
+        let discovery = BLEKeyboardDiscovery(
+            makeDriver: { driver },
+            refreshInterval: .milliseconds(10)
+        )
+        discovery.startScan()
+        await expectEventually("the connected set to be queried") { driver.retrieveCount >= 1 }
+        XCTAssertTrue(discovery.keyboards.isEmpty, "nothing is connected yet")
+
+        // The owner wakes the keyboard: it is now in the OS's connected set.
+        driver.retrievedPeripherals = [.alreadyConnected(peripheralID: UUID(), name: "RanTemper")]
+
+        await expectEventually("the woken keyboard to appear without restarting the scan") {
+            discovery.keyboards.first?.name == "RanTemper"
+        }
+        XCTAssertTrue(discovery.isScanning)
+    }
+
+    func testAStoppedScanStopsRequeryingTheRetrievedSet() async {
+        let driver = FakeBLEDriver()
+        let discovery = BLEKeyboardDiscovery(
+            makeDriver: { driver },
+            refreshInterval: .milliseconds(10)
+        )
+        discovery.startScan()
+        await expectEventually("the polling to start") { driver.retrieveCount >= 2 }
+
+        discovery.stopScan()
+        let afterStop = driver.retrieveCount
+        try? await Task.sleep(for: .milliseconds(80))
+
+        XCTAssertEqual(driver.retrieveCount, afterStop, "a stopped scan must not keep polling the radio")
+    }
+
+    func testAnAlreadyConnectedPeripheralWithAnotherServiceIsNotListed() async {
+        // The retrieve query is service-filtered by the OS; this proves the second
+        // source does not bypass the row rule if it ever stops being.
+        let driver = FakeBLEDriver()
+        driver.retrievedPeripherals = [
+            BLEAdvertisement(
+                peripheralID: UUID(),
+                advertisedName: "Lucky65",
+                serviceUUIDs: [BLEUUID("00001812-0000-1000-8000-00805f9b34fb")],
+                signalStrength: nil,
+                isConnectable: true
+            )
+        ]
+        let discovery = BLEKeyboardDiscovery(makeDriver: { driver })
+        discovery.startScan()
+
+        await expectEventually("the connected set to be queried") { driver.retrieveCount >= 1 }
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(discovery.keyboards.isEmpty, "only Studio peripherals become rows, from either source")
+    }
+
     func testAShutDownReleasesTheRadio() async {
         let driver = FakeBLEDriver()
         let discovery = BLEKeyboardDiscovery(makeDriver: { driver })

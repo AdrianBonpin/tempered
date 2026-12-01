@@ -104,6 +104,39 @@ final class CoreBluetoothDriver: NSObject, BLEDriving {
         )
     }
 
+    /// Asks the OS for keyboards that are already connected to this Mac and expose
+    /// the Studio service.
+    ///
+    /// This is not a redundancy, it is the only way to find a keyboard that is
+    /// **already connected**: while a ZMK keyboard is connected to the Mac as a HID
+    /// device its advertisement packet carries battery (180F) and HID (1812) and
+    /// nothing else, so the Studio service UUID is absent from the advertising data
+    /// even though the GATT server serves it. `scanForPeripherals(withServices:)`
+    /// therefore never reports it — the OS matches advertised services only — while
+    /// `retrieveConnectedPeripherals(withServices:)` returns exactly the connected
+    /// peripherals that expose the Studio service, which is what this asks for. A
+    /// keyboard that is *not* connected to the Mac advertises the Studio service
+    /// normally and still comes from the scan, so both sources are needed.
+    ///
+    /// Each answer is reported as `.discovered`, so it goes through the same filter
+    /// and the same row as an advertisement and one keyboard seen twice is one row.
+    func retrieveConnected() {
+        guard availability.canScan, let central else { return }
+        for peripheral in central.retrieveConnectedPeripherals(
+            withServices: [CBUUID(string: StudioBLEService.service.value)]
+        ) {
+            let identifier = peripheral.identifier
+            // Kept, because a connect addresses peripherals by identifier and this
+            // is the object a connect (and a reconnect) needs.
+            peripherals[identifier] = peripheral
+            inbox.yield(
+                .discovered(
+                    .alreadyConnected(peripheralID: identifier, name: peripheral.name)
+                )
+            )
+        }
+    }
+
     // MARK: - Connecting
 
     func connect(to keyboard: BLEKeyboard) async throws -> any Transport {

@@ -35,7 +35,8 @@ final class BLESessionConnectTests: XCTestCase {
 
     private func makeFixture(
         persona: SyntheticDevicePersona = .temper,
-        advertisedName: String = "RanTemper"
+        advertisedName: String = "RanTemper",
+        retrievedOnly: Bool = false
     ) async -> Fixture {
         let device = SyntheticDeviceSession(persona: persona)
         let driver = FakeBLEDriver()
@@ -44,10 +45,18 @@ final class BLESessionConnectTests: XCTestCase {
         let discovery = BLEKeyboardDiscovery(makeDriver: { driver })
         let session = EditorSession(discovery: discovery)
 
-        discovery.startScan()
         let id = UUID()
-        driver.advertise(.studioKeyboard(id: id, name: advertisedName))
-        await expectEventually("\(advertisedName) to be listed by the scan") {
+        if retrievedOnly {
+            // The keyboard is connected to the Mac, so its advertisement carries
+            // battery and HID only: it can only come from the connected set.
+            driver.retrievedPeripherals = [.alreadyConnected(peripheralID: id, name: advertisedName)]
+        }
+
+        discovery.startScan()
+        if !retrievedOnly {
+            driver.advertise(.studioKeyboard(id: id, name: advertisedName))
+        }
+        await expectEventually("\(advertisedName) to be listed") {
             discovery.keyboards.count == 1
         }
 
@@ -74,6 +83,22 @@ final class BLESessionConnectTests: XCTestCase {
         XCTAssertEqual(fixture.session.bluetoothKeyboard, fixture.keyboard)
         XCTAssertNil(fixture.session.reconnectTarget, "a live session has nothing to reconnect")
         XCTAssertNil(fixture.session.failureMessage)
+    }
+
+    /// The same path, for a keyboard the scan could never see: connected to the
+    /// Mac, advertising battery and HID only, found through the connected set.
+    func testAKeyboardFoundThroughTheConnectedSetConnectsAndRunsTheHandshake() async {
+        let fixture = await makeFixture(retrievedOnly: true)
+        XCTAssertEqual(fixture.session.discovery.keyboards.map(\.name), ["RanTemper"])
+
+        await fixture.session.connectBLE(fixture.keyboard)
+
+        XCTAssertEqual(fixture.session.phase, .connected)
+        XCTAssertEqual(fixture.session.deviceName, TemperProfile.deviceName)
+        XCTAssertEqual(fixture.session.lockState, .unlocked)
+        XCTAssertEqual(fixture.session.capabilities.combos, .supported)
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(fixture.driver.connectRequests, [fixture.keyboard])
     }
 
     // MARK: - Criterion 2: the handshake completes and routes follow the probes

@@ -97,7 +97,7 @@ final class BLEScanFilterTests: XCTestCase {
         // refreshed, not duplicated.
         XCTAssertTrue(list.ingest(.studioKeyboard(id: id, name: "RanTemper", signalStrength: -40)))
         XCTAssertEqual(list.keyboards.count, 1)
-        XCTAssertEqual(list.keyboards.first?.signalStrength, -40)
+        XCTAssertEqual(list.keyboards[0].signalStrength, -40)
     }
 
     func testAnIdenticalAdvertisementsThatChangesNothingIsNotAChange() {
@@ -152,6 +152,83 @@ final class BLEScanFilterTests: XCTestCase {
 
         XCTAssertEqual(list.keyboard(id: id)?.name, "RanTemper")
         XCTAssertNil(list.keyboard(id: UUID()))
+    }
+
+    // MARK: - The second source: keyboards already connected to this Mac
+
+    func testAKeyboardAlreadyConnectedToThisMacCarriesTheStudioService() throws {
+        let id = UUID()
+        let candidate = BLEAdvertisement.alreadyConnected(peripheralID: id, name: "RanTemper")
+
+        // Filtered by the OS on the Studio service, so that is the one service it
+        // can claim — and no RSSI, because there was no packet to measure.
+        XCTAssertEqual(candidate.serviceUUIDs, [StudioBLEService.service])
+        XCTAssertNil(candidate.signalStrength)
+        XCTAssertTrue(candidate.isConnectable)
+
+        let keyboard = try XCTUnwrap(BLEScanFilter.keyboard(from: candidate))
+        XCTAssertEqual(keyboard.id, id)
+        XCTAssertEqual(keyboard.name, "RanTemper", "the row uses the peripheral's own name")
+        XCTAssertTrue(keyboard.hasAdvertisedName)
+    }
+
+    func testAKeyboardSeenByBothSourcesIsStillOneRow() {
+        // The real shape of the owner's desk: the keyboard is connected to the Mac
+        // (retrieved, no advertisement) and it also advertises while the scan runs.
+        let id = UUID()
+        var list = BLEKeyboardList()
+
+        XCTAssertTrue(list.ingest(.alreadyConnected(peripheralID: id, name: nil)))
+        XCTAssertTrue(list.ingest(.studioKeyboard(id: id, name: "RanTemper", signalStrength: -48)))
+
+        XCTAssertEqual(list.keyboards.count, 1, "one keyboard, one row, however many sources saw it")
+        XCTAssertEqual(list.keyboards[0].name, "RanTemper")
+        XCTAssertEqual(list.keyboards[0].signalStrength, -48)
+    }
+
+    func testAnUnnamedRetrievedSightingDoesNotEraseTheAdvertisedName() {
+        let id = UUID()
+        var list = BLEKeyboardList()
+        list.ingest(.studioKeyboard(id: id, name: "RanTemper", signalStrength: -48))
+
+        XCTAssertFalse(
+            list.ingest(.alreadyConnected(peripheralID: id, name: nil)),
+            "a sighting that knows less than the row does is not a change"
+        )
+        XCTAssertEqual(list.keyboards[0].name, "RanTemper", "the advertisement's name survives")
+        XCTAssertEqual(list.keyboards[0].signalStrength, -48, "a measured strength is never replaced by none")
+    }
+
+    func testAnUnnamedRetrievedSightingOfANewKeyboardUsesTheDocumentedFallback() throws {
+        let id = UUID()
+        var list = BLEKeyboardList()
+        list.ingest(.alreadyConnected(peripheralID: id, name: nil))
+
+        XCTAssertEqual(list.keyboards.count, 1)
+        XCTAssertEqual(
+            list.keyboards[0].name,
+            BLEKeyboard.unnamed,
+            "the same fallback the scan path uses — not a second one"
+        )
+        XCTAssertFalse(list.keyboards[0].hasAdvertisedName)
+    }
+
+    func testAnAlreadyConnectedCandidateThatDoesNotExposeTheStudioServiceIsRejected() {
+        // The OS filters the retrieve query on the service, so this cannot arrive
+        // from `retrieveConnectedPeripherals` — but the row-building rule must not
+        // be bypassable by the second source either.
+        let wrongService = BLEAdvertisement(
+            peripheralID: UUID(),
+            advertisedName: "Lucky65",
+            serviceUUIDs: [BLEUUID("00001812-0000-1000-8000-00805f9b34fb")],
+            signalStrength: nil,
+            isConnectable: true
+        )
+        XCTAssertNil(BLEScanFilter.keyboard(from: wrongService))
+
+        var list = BLEKeyboardList()
+        XCTAssertFalse(list.ingest(wrongService))
+        XCTAssertTrue(list.isEmpty)
     }
 
     func testAScanOfManyDevicesListsOnlyTheKeyboards() {

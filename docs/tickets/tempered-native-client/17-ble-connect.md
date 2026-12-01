@@ -12,11 +12,11 @@
 **Tracker state:** in_progress
 **Status:** in_review
 
-- [x] A scanning ZMK keyboard appears by name in the connect screen and connects
-- [x] The handshake completes — device info, lock state, Capability Probes — and routes enable per probe results
-- [x] Writes stay within ATT_MTU−3; responses via indications are confirmed before the next is expected
-- [x] A link drop surfaces as a visible error with reconnect offered; the app never hangs
-- [ ] Manual verification against a real Temper (or any Studio-enabled ZMK board) is recorded in the ticket — **not performed: no hardware advertising**. See [Manual hardware verification](#manual-hardware-verification-not-performed).
+- [ ] A scanning ZMK keyboard appears by name in the connect screen and connects — **FAILED on the real radio**: a connected ZMK keyboard does not advertise the Studio service, so the OS-side scan filter never reported it. Fixed by adding the already-connected source; awaiting re-verification. See [the real radio's verdict](#manual-hardware-verification-the-real-radios-verdict-criterion-1-fails-5-open).
+- [x] The handshake completes — device info, lock state, Capability Probes — and routes enable per probe results *(proven by tests; not yet observed on the real radio, because nothing was ever listed)*
+- [x] Writes stay within ATT_MTU−3; responses via indications are confirmed before the next is expected *(proven by tests; not yet observed on the real radio)*
+- [x] A link drop surfaces as a visible error with reconnect offered; the app never hangs *(proven by tests; not yet observed on the real radio)*
+- [ ] Manual verification against a real Temper (or any Studio-enabled ZMK board) is recorded in the ticket — **open**: the run against the real Temper failed on discovery (below), and the fix has not yet been re-verified on hardware.
 
 ## What landed
 
@@ -32,6 +32,29 @@ The seam is `BLEDriving` (`BLEKeyboardDiscovery` never sees a `CBPeripheral`) an
 `BLEKeyboardLinking` (`EditorSession` never sees CoreBluetooth at all). Both are
 faked in the unit tests, which is why every decision above is proven without a
 radio.
+
+**Discovery has two sources, because one of them cannot see a connected
+keyboard** (see [the real radio's verdict](#manual-hardware-verification-the-real-radios-verdict-criterion-1-fails-5-open)):
+
+- `startScanning()` → `scanForPeripherals(withServices: [studio])`. This finds a
+  keyboard that is **not** connected to the Mac, which advertises the Studio
+  service normally.
+- `retrieveConnected()` → `retrieveConnectedPeripherals(withServices: [studio])`.
+  This finds a keyboard that **is** connected to the Mac: while it is, its
+  advertisement carries battery (180F) and HID (1812) and nothing else, so the OS
+  scan filter drops it before any of our code runs. The OS returns exactly the
+  connected peripherals exposing the Studio service — the same filter, applied by
+  the system instead of by the packet.
+
+Both answers are reported as the same `.discovered` event and folded by the same
+`BLEKeyboardList.ingest`, keyed on `CBPeripheral.identifier`, so a keyboard seen by
+both is **one row** (`BLEKeyboard.merged(with:)`: a real name beats the fallback, a
+newer real name beats an older one, and a measured RSSI is never replaced by "not
+measured"). The retrieved set is queried **when a scan starts, when the radio
+reports ready** (its first answer cannot be truthful before then), and **every two
+seconds while scanning** — `retrieveConnectedPeripherals` is a snapshot, not a
+stream, so a keyboard woken after Scan was pressed only appears because of that
+poll.
 
 **Writes.** `BLETransport` asks the peripheral for its write length (CoreBluetooth
 reports `ATT_MTU − 3` directly), splits the Frame with `BLEChunking.chunks(of:writePayloadSize:)`,
@@ -97,14 +120,14 @@ notarization itself is unchecked on this machine.
 
 ## Verification record
 
-**Unit tests — `./scripts/check.sh`, 273 tests, 0 failures** (196 before this
+**Unit tests — `./scripts/check.sh`, 286 tests, 0 failures** (196 before this
 ticket; the new ones are in `BLEChunkingTests` 13, `BLEIndicationSequencerTests` 6,
-`BLEScanFilterTests` 15, `BLELinkFailureTests` 15, `BLEKeyboardDiscoveryTests` 14,
-`BLESessionConnectTests` 14):
+`BLEScanFilterTests` 20, `BLELinkFailureTests` 15, `BLEKeyboardDiscoveryTests` 21,
+`BLESessionConnectTests` 15):
 
 | Criterion | Proven by |
 | --- | --- |
-| 1. Listed by name, and connects | `BLEKeyboardDiscoveryTests.testAScanListsOnlyStudioKeyboardsByTheirAdvertisedName`, `BLEScanFilterTests` (name, non-Studio ignored, unconnectable ignored, dedupe, ordering), `BLESessionConnectTests.testChoosingAKeyboardByNameConnectsIt`; scan-state truth: `testARadioThatComesBackResumesTheScanThatWasAskedFor`, `testARadioThatComesBackDoesNotStartAScanThatWasStopped` |
+| 1. Listed by name, and connects | **advertised source:** `BLEKeyboardDiscoveryTests.testAScanListsOnlyStudioKeyboardsByTheirAdvertisedName`, `BLEScanFilterTests` (name, non-Studio ignored, unconnectable ignored, dedupe, ordering), `BLESessionConnectTests.testChoosingAKeyboardByNameConnectsIt`; **already-connected source:** `BLEKeyboardDiscoveryTests.testAKeyboardAlreadyConnectedToThisMacIsListedByName`, `testAKeyboardFoundByBothSourcesIsOneRow`, `testARetrievedPeripheralWithNoNameUsesTheScanFallback`, `testAnAlreadyConnectedPeripheralWithAnotherServiceIsNotListed`, `testTheRetrievedSetIsQueriedWhenAScanStartsAndWhenTheRadioComesBack`, `testTheRetrievedSetIsRequeriedWhileScanningSoAKeyboardWokenLaterAppears`, `testAStoppedScanStopsRequeryingTheRetrievedSet`, `BLEScanFilterTests.testAKeyboardSeenByBothSourcesIsStillOneRow` and friends, `BLESessionConnectTests.testAKeyboardFoundThroughTheConnectedSetConnectsAndRunsTheHandshake`; **scan-state truth:** `testARadioThatComesBackResumesTheScanThatWasAskedFor`, `testARadioThatComesBackDoesNotStartAScanThatWasStopped` |
 | 2. Handshake and routes per probe | `BLESessionConnectTests.testTheHandshakeReportsDeviceInfoLockStateAndProbedCapabilities`, `testAKeyboardWithoutTheForkClosesTheForkOnlyRoutes`, `testALockedKeyboardStillConnectsAndDefersItsForkProbes`, `testAfterTheUnlockTheDeferredProbesSettleAndTheRoutesOpen`, `testSettlingDeferredProbesIsIdempotent` |
 | 3. ATT_MTU−3 writes; indications confirmed in order | `BLEChunkingTests` (all 13: several MTUs, larger-than-MTU, exact multiple, empty, zero limit, real encoded Frame), `BLEIndicationSequencerTests` (all 6) |
 | 4. Drop is visible, reconnect offered, no hang | `BLESessionConnectTests.testADroppedLinkIsAVisibleFailureWithReconnectOffered`, `testTheAppNeverReconnectsOnItsOwn`, `testReconnectingAfterADropRunsTheWholeHandshakeAgain`, `testAConnectRefusalExplainsItselfAndStillOffersTheKeyboard`, `testAFailedHandshakeEndsTheSessionVisiblyAndOffersReconnect` |
@@ -114,33 +137,82 @@ ticket-08 first-launch test: the BLE section says "Not scanning", offers an enab
 **Scan**, says the scan is filtered on the ZMK Studio service, and says no keyboard
 has been listed yet — rather than the old "Not available yet" placeholder.
 
-**In the running app (Xcode Debug build, no keyboard in range).** The connect
-screen renders the BLE section as intended: status "Not scanning", a disabled-looking
-nothing, the encryption/pairing copy, and "No keyboards listed yet. Press Scan; the
-keyboard must be switched on and paired with this Mac." Pressing **Scan** moved the
-status to "Scanning…" and the empty copy to "Looking for a keyboard that speaks ZMK
-Studio…", the button to **Stop**, and it ran for 20+ seconds without a hang, a crash
-or an `issue` line — so the radio was available and authorised. No keyboard was
-found.
+**In the running app (Xcode Debug build).** The connect screen renders the BLE
+section as intended: status "Not scanning", the scan/pairing copy, and "No keyboards
+listed yet. Press Scan; the keyboard must be switched on and paired with this Mac."
+Pressing **Scan** moves the status to "Scanning…", the empty copy to "Looking for a
+keyboard that speaks ZMK Studio…", and the button to **Stop**, with no hang and no
+crash — the radio was available and authorised. (An earlier note here said this
+proved "no hardware in range". That was wrong: the keyboard *was* there and awake,
+and the real reason it was not listed is the diagnosis below.)
 
-## Manual hardware verification: NOT PERFORMED
+## Manual hardware verification: the real radio's verdict (criterion 1 fails, 5 open)
 
-**Status: not performed — no hardware advertising.** The machine's Bluetooth radio
-is present and on (`Broadcom BCM_4388`, CoreBluetooth authorised), and a ZMK
-keyboard is paired in System Settings (`RanTemper`, vendor `0x1D50`), but it was
-**not connected or advertising** during a filtered scan: 20 seconds of scanning on
-the Studio service listed nothing. Criterion 5 is therefore open, and no transcript
-is claimed.
+**A hardware-verification run against the owner's real Temper** (`RanTemper`,
+`C2:B2:53:7D:15:E2`, vendor `0x1D50`, connected to this Mac) found that **criterion 1
+fails on a real radio**: the keyboard never appeared in the connect screen. Criteria
+2–4 were never reached on hardware (they remain proven by unit tests only), and
+criterion 5 is open. Criterion 1 and 5 are left unticked above.
 
-A human with the keyboard awake completes it in five minutes:
+### Why: a connected ZMK keyboard does not advertise the Studio service
+
+Three independent proofs, all on this Mac:
+
+1. **The app's scan.** 242 s of `Scanning…` across two clean windows with three
+   re-scans each → no rows, no `issue` state. Radio powered and authorised, no TCC
+   prompt, no hang. The failure was discovery, not the link.
+2. **A throwaway CoreBluetooth central** (an ad-hoc-signed probe app run outside
+   this repo), immediately before and after, while `system_profiler` still showed
+   RanTemper `Connected`:
+
+   ```
+   ADVERT name=RanTemper services=[180F,1812] overflow=[] solicited=[]
+   ```
+
+   The advertisement carries **battery (180F) + HID (1812) only**. The Studio
+   service UUID `00000000-0196-6107-C967-C5CFB1C2482A` is **not in the advertising
+   packet**, even though the GATT server serves it. `scanForPeripherals(withServices:)`
+   matches *advertised* services, so the OS filtered the keyboard out before
+   `BLEScanFilter` ever saw an advertisement.
+3. **The same probe, retrieving instead of scanning.**
+   `retrieveConnectedPeripherals(withServices: [studio])` →
+   `DID_CONNECT`, `SERVICES [00000000-0196-6107-C967-C5CFB1C2482A]`,
+   `CHARACTERISTIC 00000001-… properties=42 write=true indicate=true` — exactly the
+   GATT this driver needs. It cancelled the link straight afterwards; HID typing was
+   unaffected.
+
+Radio PASS, keyboard PASS, pairing/encryption PASS, Studio GATT PASS, **discovery
+FAIL**. (An earlier retrieve attempt returned 0 only because the keyboard was asleep
+at that moment; it returns the keyboard when the keyboard is awake and reachable.)
+
+### What changed in response
+
+The already-connected query is now a second source of rows, behind the same seam
+(`BLEDriving.retrieveConnected()`), so it is unit-tested without a radio:
+
+- merged into the same list, deduplicated by `CBPeripheral.identifier`, so a keyboard
+  seen by both sources is one row;
+- the row carries `CBPeripheral.name`, falling back to the same
+  `"Unnamed Studio keyboard"` text the scan path uses when there is no name;
+- still Studio-only: the retrieve query is service-filtered by the OS, and a
+  retrieved candidate that somehow exposed another service is rejected by
+  `BLEScanFilter` like any advertisement — no unfiltered scan anywhere;
+- queried on scan start, on radio recovery, and every two seconds while scanning, so
+  a keyboard woken after Scan was pressed still appears.
+
+### What a human still has to confirm
+
+The script below is unchanged and is still the right one now that discovery has a
+source for a connected keyboard:
 
 1. Wake the Temper and make sure it is not connected to another host; pair it with
    the Mac once (System Settings › Bluetooth) — the Studio characteristic requires
    an encrypted link, so an unpaired attempt is refused with the pairing sentence.
 2. Build and launch: `./scripts/check.sh`, then open the app.
-3. Press **Scan** in the Bluetooth LE section. The keyboard must appear **by its
-   advertised name** within a few seconds. A nearby non-Studio keyboard (or a mouse)
-   must not appear — that is the filter.
+3. Press **Scan** in the Bluetooth LE section. The keyboard must appear **by name**
+   within a few seconds — now including the case where it is already connected to
+   the Mac (that is the case the first run missed). A nearby non-Studio keyboard (or
+   a mouse) must not appear — that is the filter.
 4. Press **Connect** on that row. Expect the shell within a second: the keyboard's
    `get_device_info` name in the sidebar, a lock indicator, and Combos/Behaviours
    enabled on a Temper.
@@ -151,4 +223,4 @@ A human with the keyboard awake completes it in five minutes:
    <name> was lost…" and a **Reconnect** button; the app must not hang or reconnect
    by itself. Switch it back on and press Reconnect.
 7. Record the outcome here (date, keyboard, firmware revision, and what each step
-   did).
+   did), and tick criteria 1 and 5 only if they really pass.

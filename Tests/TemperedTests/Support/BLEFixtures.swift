@@ -23,8 +23,14 @@ final class FakeBLEDriver: BLEDriving {
     var connectResult: Result<any Transport, BLELinkError> =
         .failure(.keyboardUnreachable(name: "no link configured"))
 
+    /// What `retrieveConnected()` reports — the peripherals the OS says are
+    /// already connected to this Mac. Each is emitted as `.discovered`, exactly as
+    /// `CoreBluetoothDriver` does, so the model treats both sources identically.
+    var retrievedPeripherals: [BLEAdvertisement] = []
+
     private(set) var scanStartCount = 0
     private(set) var scanStopCount = 0
+    private(set) var retrieveCount = 0
     private(set) var isStopped = false
     private(set) var connectRequests: [BLEKeyboard] = []
 
@@ -39,6 +45,13 @@ final class FakeBLEDriver: BLEDriving {
 
     func stopScanning() {
         scanStopCount += 1
+    }
+
+    func retrieveConnected() {
+        retrieveCount += 1
+        for candidate in retrievedPeripherals {
+            inbox.yield(.discovered(candidate))
+        }
     }
 
     func stop() {

@@ -229,9 +229,11 @@ struct ConnectView: View {
 
             Text(
                 """
-                Tempered scans only for the ZMK Studio service, so what is listed is a keyboard that \
-                speaks Studio, never every Bluetooth device nearby. The link is encrypted: pair the \
-                keyboard with this Mac first, once, in System Settings › Bluetooth.
+                Tempered lists only keyboards that speak ZMK Studio: it scans for the ZMK Studio \
+                service, and it also asks macOS for Studio keyboards that are already connected to \
+                this Mac — those advertise battery and HID only, so scanning alone would miss them. \
+                Never every Bluetooth device nearby. The link is encrypted: pair the keyboard with \
+                this Mac first, once, in System Settings › Bluetooth.
                 """
             )
             .temperCaption()
@@ -306,7 +308,7 @@ struct ConnectView: View {
                     .temperBody()
                     .accessibilityIdentifier("connect.transport.ble.keyboard.\(keyboard.id.uuidString)")
 
-                Text(keyboard.hasAdvertisedName ? "Advertised by the keyboard" : "No name advertised")
+                Text(keyboard.hasAdvertisedName ? "Reported by the keyboard" : "No name reported")
                     .temperMicro()
                     .foregroundStyle(theme.color(.textMuted))
             }

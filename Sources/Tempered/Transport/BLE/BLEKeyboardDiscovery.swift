@@ -21,6 +21,21 @@ protocol BLEDriving: AnyObject {
     /// not forgetting what it found.
     func stopScanning()
 
+    /// Asks the radio for keyboards that are **already connected to this Mac** and
+    /// expose the Studio service, reporting each as a `.discovered` event.
+    ///
+    /// A second source of rows, and a necessary one: a keyboard connected to the
+    /// Mac as a HID device advertises battery and HID only — the Studio service is
+    /// not in its advertising packet, though its GATT server serves it — so
+    /// `startScanning()`'s filtered scan can never find it. `retrieveConnected()`
+    /// asks the OS for connected peripherals exposing the Studio service instead.
+    ///
+    /// It is a query, not a stream: the answer is a snapshot, so the caller
+    /// re-queries it (on a scan start, on radio recovery, and while scanning).
+    ///
+    /// A no-op while the radio cannot be used, so a caller can ask at any moment.
+    func retrieveConnected()
+
     /// Connects to a keyboard the scan reported and returns its `Transport`,
     /// ready to carry Frames.
     func connect(to keyboard: BLEKeyboard) async throws -> any Transport
@@ -34,7 +49,10 @@ enum BLEDriverEvent: Equatable, Sendable {
     /// The radio's state, as reported by `CBCentralManager`.
     case availability(BLEAvailability)
 
-    /// An advertisement that arrived while scanning.
+    /// A sighting of a keyboard, from either source: an advertisement the scan
+    /// received, or a peripheral the radio reported as already connected to this
+    /// Mac (`retrieveConnected()`). Both go through the same filter and the same
+    /// row, so one keyboard seen by both is one row.
     case discovered(BLEAdvertisement)
 
     /// A keyboard left range (or stopped advertising).
@@ -130,13 +148,35 @@ final class BLEKeyboardDiscovery {
     /// CoreBluetooth; the default is the real one.
     @ObservationIgnored private let makeDriver: @MainActor () -> any BLEDriving
 
-    init(makeDriver: @escaping @MainActor () -> any BLEDriving = { CoreBluetoothDriver() }) {
+    /// How often the already-connected set is re-queried while a scan runs.
+    ///
+    /// `retrieveConnectedPeripherals` is a snapshot of the OS's connected devices,
+    /// not a stream, so a keyboard the owner wakes *after* pressing Scan appears
+    /// in no answer we already have. Two seconds is a local query with no radio
+    /// traffic, and it means waking the keyboard is enough — the section does not
+    /// have to be stopped and started again.
+    @ObservationIgnored private let refreshInterval: Duration
+
+    /// The task re-querying the already-connected set while a scan runs.
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+
+    init(
+        makeDriver: @escaping @MainActor () -> any BLEDriving = { CoreBluetoothDriver() },
+        refreshInterval: Duration = .seconds(2)
+    ) {
         self.makeDriver = makeDriver
+        self.refreshInterval = refreshInterval
     }
 
     // MARK: - Scanning
 
     /// Starts a scan if one is not already running.
+    ///
+    /// A scan has two sources, and this starts both: the filtered advertisement
+    /// scan (a keyboard that is *not* connected to the Mac advertises the Studio
+    /// service) and the already-connected query (a keyboard that *is* connected
+    /// advertises only battery and HID, so only the OS's connected set knows about
+    /// it).
     func startScan() {
         lastError = nil
         wantsScan = true
@@ -144,6 +184,8 @@ final class BLEKeyboardDiscovery {
         guard driver == nil else {
             driver?.startScanning()
             state = availability.canScan ? .scanning : .unavailable(availability)
+            retrieveAlreadyConnected()
+            startRefresh()
             return
         }
 
@@ -151,17 +193,22 @@ final class BLEKeyboardDiscovery {
         // macOS asks for Bluetooth access — never at launch. Optimistically
         // "scanning", because the radio has not reported its state yet and a
         // disabled-looking section under a freshly pressed button reads as a bug.
+        // The already-connected query is made now and again when the radio reports
+        // ready, because it cannot answer truthfully before then.
         let driver = makeDriver()
         self.driver = driver
         observe(driver)
         driver.startScanning()
         state = .scanning
+        retrieveAlreadyConnected()
+        startRefresh()
     }
 
     /// Stops the scan. The keyboards found stay listed, so stopping a scan does
     /// not make the keyboard the user was about to pick disappear.
     func stopScan() {
         wantsScan = false
+        stopRefresh()
         driver?.stopScanning()
         state = availability.canScan ? .idle : .unavailable(availability)
     }
@@ -175,11 +222,42 @@ final class BLEKeyboardDiscovery {
     /// Releases the radio. Called when the discovery is of no further use.
     func shutDown() {
         wantsScan = false
+        stopRefresh()
         observer?.cancel()
         observer = nil
         driver?.stop()
         driver = nil
         state = .idle
+    }
+
+    // MARK: - The already-connected set
+
+    /// Asks the radio which Studio keyboards are already connected to this Mac.
+    ///
+    /// Called when a scan starts, when the radio reports ready (the first moment
+    /// its answer can be truthful), and every `refreshInterval` while scanning. A
+    /// keyboard woken after the scan began is only retrievable by a later query —
+    /// which is why this is a refresh and not a one-shot call.
+    private func retrieveAlreadyConnected() {
+        driver?.retrieveConnected()
+    }
+
+    private func startRefresh() {
+        stopRefresh()
+        guard refreshInterval > .zero else { return }
+        let interval = refreshInterval
+        refreshTask = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let self, self.wantsScan else { return }
+                self.retrieveAlreadyConnected()
+            }
+        }
+    }
+
+    private func stopRefresh() {
+        refreshTask?.cancel()
+        refreshTask = nil
     }
 
     // MARK: - Connecting
@@ -235,6 +313,11 @@ final class BLEKeyboardDiscovery {
             // A radio that came back resumes only the scan that was asked for: a
             // stopped scan must not claim to be running.
             state = wantsScan ? .scanning : .idle
+            if wantsScan {
+                // The connected set can only be asked once the radio is usable —
+                // in practice the first answer arrives here, not at the click.
+                retrieveAlreadyConnected()
+            }
 
         case .discovered(let advertisement):
             var list = BLEKeyboardList(keyboards)

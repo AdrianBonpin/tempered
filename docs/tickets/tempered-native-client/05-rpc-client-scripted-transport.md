@@ -9,7 +9,7 @@
 **Seams:** Transport + RPC client (spec seam 2). Catches request correlation, mid-conversation notifications, unlock gating, error mapping, capability probing. Misses real CoreBluetooth/IOKit behavior, verified manually in the BLE and serial tickets.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/9
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] A scripted device-info request/response round-trip correlates correctly by request_id

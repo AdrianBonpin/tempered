@@ -1,274 +1,351 @@
-# zmk-studio-native (working title)
+<table>
+  <tr>
+    <td><img src="assets/icon/tempered-1024.png" alt="Tempered app icon" width="88" height="88"></td>
+    <td>
+      <h1>Tempered</h1>
+      <p>A native macOS client for ZMK keyboards. No WebView.</p>
+    </td>
+  </tr>
+</table>
 
-A native macOS client for ZMK keyboards, written in **SwiftUI**.
+**Tempered** edits ZMK keyboards over BLE or USB: keymaps, combos, and runtime
+behaviours, drawn against the keyboard's real Physical Layout, with
+quick-assign, plain-English behaviour tooltips, Export / Import / Reset of the
+full editable state as diffable JSON, and a **Demo Mode** that runs the whole
+editor against a synthetic Temper with no hardware attached.
 
-**Status: design decisions captured, not started.** This README is the handoff document for
-that work. It is deliberately separate from the `temper-case-and-config` firmware effort so
-the two can proceed independently. When the repository is created, this file becomes its
-root README.
+It is written in Swift 6 / SwiftUI with AppKit interop where the platform
+demands it (menus, the key canvas' accessibility escape hatch). There is no
+WebView and no web UI. The ZMK Studio wire protocol is unchanged — Tempered is a
+client, not a firmware change.
+
+Tempered is under active development and has no public release yet. The
+governing design document is
+[the Tempered spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md);
+the vocabulary is in [GLOSSARY.md](GLOSSARY.md).
 
 ---
 
-## Why this exists
+## Contents
 
-`AdrianBonpin/zmk-studio-remix` is a fork of `zmkfirmware/zmk-studio` — a Tauri v2 + React
-web-technology app. It works, but the goal is a genuinely native macOS application: AppKit
-window and menu behaviour, native text input, native accessibility, no WebView.
+- [Why another ZMK client](#why-another-zmk-client)
+- [What Tempered does](#what-tempered-does)
+- [Demo Mode](#demo-mode)
+- [What it works against](#what-it-works-against)
+- [Requirements](#requirements)
+- [Build from source](#build-from-source)
+- [Testing](#testing)
+- [Protocol notes](#protocol-notes)
+- [Design language and information architecture](#design-language-and-information-architecture)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
+- [License](#license)
+- [Security](#security)
 
-Tauri already produces a real signed Mach-O bundle, so this is **not** about escaping a web
-page. It is about replacing the interface layer entirely.
+## Why another ZMK client
 
-The wire protocol does **not** change. This is a client rewrite, not a firmware change.
+The existing ZMK Studio desktop client is a web-technology app: Tauri wraps a
+React UI in a WebView, so its windows, menus, text input, and accessibility are
+web behaviour wearing a Mac bundle. Tauri does produce a genuine signed Mach-O
+application — this is not about escaping a web page. It is about replacing the
+interface layer with one that behaves like a Mac app.
 
----
+Tempered is that client: native navigation, native menus and shortcuts, native
+text editing, native VoiceOver, dark-first design tokens that honour the system
+appearance. The protocol layer stays exactly where the firmware left it, so the
+same keyboard works with Tempered and with the web client.
 
-## Foundational decision
+The web client is not replaced. It remains the fallback, untouched.
 
-**Full SwiftUI rewrite**, taken deliberately after the alternatives were costed:
+## What Tempered does
 
-| Option | Outcome |
+- **Connect** to a keyboard over BLE or USB CDC-ACM serial, with devices listed
+  by name, and with lock state visible and instruction-rich: press
+  `studio_unlock` and Tempered tells you so.
+- **Draw the keymap** against the keyboard's reported Physical Layout —
+  positions, sizes, rotations — one layer at a time, with a layer strip and zoom.
+- **Quick-assign**: select a key, pick a behaviour whose parameters arrive
+  pre-filled with defaults from the behaviour's own metadata, and it applies
+  immediately with selection advancing to the next key in row order. `⌘Z`
+  writes the previous binding back.
+- **Plain-English tooltips** on behaviours — "Hold = Layer 1, Tap = Space" —
+  derived from the firmware's metadata, so choosing one never requires knowing
+  ZMK syntax.
+- **Combos** and **Behaviours** as first-class routes alongside Keymap: add,
+  edit, and remove combos (key positions, binding, timeout, prior-idle, layer
+  mask, slow-release) and create hold-tap and sticky-key behaviours, with slot
+  identity and per-kind availability shown truthfully.
+- **Layers** selectable, creatable, and removable within the bounds the firmware
+  reports — never a layer the keyboard cannot hold.
+- **Save and Discard Unsaved Changes** always visible when changes exist, driven
+  by the firmware's unsolicited notification, with a warning on quit or
+  disconnect while changes are unsaved.
+- **Export / Import / Reset** in the right rail: Export writes the full editable
+  state as versioned, diff-stable JSON; Import validates a document against the
+  connected keyboard before applying anything; Reset restores Stock Settings
+  behind a strong confirmation that offers Export first.
+- **Degrade gracefully**: on a stock ZMK keyboard, fork-only routes are absent or
+  visibly disabled rather than broken. Transport drops are surfaced with
+  reconnect offered; protocol errors become visible errors, never a hang.
+- **Be fully navigable** by VoiceOver: the key canvas carries labels, values,
+  actions, and row and layer rotors.
+
+## Demo Mode
+
+Tempered's first screen offers real keyboards **and** Demo Mode. Demo Mode is the
+complete editor — canvas, picker, combos, behaviours, export/import — running
+against an in-process Synthetic Device that models a Temper, with the bundled
+Temper layout and realistic defaults.
+
+That makes the app useful on the first launch, before any hardware exists: you
+can explore every route, take screenshots, and evaluate the editor on a Mac with
+nothing plugged in. The synthetic device is also the fixture the test suite
+drives, and it can be scripted into personas — a stock upstream keyboard that
+answers `RPC_NOT_FOUND` to fork-only requests, or a locked keyboard — so
+degradation is exercised rather than assumed.
+
+A Demo Mode session is always marked by a visible banner. No one should ever
+mistake the synthetic device for their own keyboard.
+
+## What it works against
+
+| Target | Support |
 | --- | --- |
-| Keep Tauri (native binary, web UI) | Rejected — keeps a WebView UI |
-| Native shell wrapping the existing web UI | Rejected — architecturally what Tauri already does |
-| Keep web UI, make the macOS build first-class | Rejected — treats the WebView as acceptable |
-| **Full SwiftUI rewrite** | **Chosen** |
+| Stock ZMK firmware with ZMK Studio | Full core surface; fork-only routes disabled |
+| `danielsvane/zmk@customkeyboards` (what Temper runs) | Full surface: combos, runtime behaviours |
+| Temper | Recognised at connect by name; bundled Physical Layout and Temper-appropriate picker defaults |
 
-### What that decision voids
+There is no version negotiation in this protocol, so Tempered never gates a
+feature on a firmware version. At connect it **probes capability**: it asks for
+fork-only subsystems and reads `RPC_NOT_FOUND` as "unsupported", which disables
+the corresponding route. The consequence, and the design intent, is that "your
+firmware is too old" is a message the app cannot produce — it can only say "this
+keyboard does not do that". See
+[ADR 0002](docs/adr/0002-capability-probing-not-version-gating.md).
 
-These were decided for the web app and no longer apply:
+## Requirements
 
-- Tailwind 3 vs Tailwind 4, React 18 vs React 19 — no React, no Tailwind
-- Playwright end-to-end tests against demo mode — web-only; **XCUITest** replaces it
-- Storybook as the repeatable render surface — gone
-- Vendoring the fork's TypeScript RPC client — replaced by **SwiftProtobuf** generated
-  from the same `.proto` files
-- gridline's Tailwind class strings — only **raw values** transfer (see Design language)
+- macOS 14.0 or later (the app's deployment floor: `NavigationSplitView`,
+  `@Observable`, `.inspector`, `.onKeyPress`).
+- A Swift 6 toolchain — Xcode 16 or later.
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+  The Xcode project is generated, never committed; see
+  [ADR 0001](docs/adr/0001-xcodegen-managed-project.md).
+- `protoc` and `protoc-gen-swift` (SwiftProtobuf 1.41.0) only if you are
+  regenerating the committed protocol messages.
 
----
+## Build from source
 
-## Target behaviour
+```sh
+brew install xcodegen            # once
 
-Four interaction patterns were chosen from a study of Keychron Launcher (23 screenshots,
-captured live in its device-free demo mode):
+xcodegen generate                # writes Tempered.xcodeproj from project.yml
+open Tempered.xcodeproj          # or stay on the command line
+```
 
-1. **Device-free demo mode** — the whole editor runs against a synthetic device with a
-   visible demo banner. Enables UI work and screenshots with no hardware attached.
-2. **Quick-assign + auto-advance** — select a key, pick a behaviour with sensible defaults,
-   it applies immediately and selection advances to the next key in row order.
-3. **Plain-English behaviour tooltips** — e.g. "Hold = Layer 1, Tap = Space", derived from
-   the firmware's own behaviour metadata.
-4. **Import / Export / Reset keymap files** — JSON on disk, diffable, independent of the
-   firmware repo.
+The command-line equivalents, which are also what CI runs for build and unit
+tests:
 
-**Layout** follows Keychron Launcher's information architecture: sidebar navigation, centre
-keymap canvas, right rail for layout language and Export/Import/Reset, and a bottom picker
-panel. One forced substitution — Launcher's bottom panel is a flat QMK keycode palette,
-which cannot work against ZMK's binding model, so that panel becomes the behaviour and
-parameter picker.
+```sh
+xcodegen generate
+xcodebuild -list -project Tempered.xcodeproj           # scheme and target names
+xcodebuild -project Tempered.xcodeproj -scheme Tempered \
+           -destination 'platform=macOS' -configuration Debug build
+xcodebuild -project Tempered.xcodeproj -scheme Tempered \
+           -destination 'platform=macOS' test
+```
 
-**First-party Temper support:** both halves —
+Scheme and target names are declared in `project.yml` — `xcodebuild -list` is the
+authoritative way to see them after any change to the project definition. The
+project defines three targets: the app, unit tests, and XCUITest UI tests.
 
-- *Device profile*: recognise a connected Temper and use its reported layout with
-  Temper-appropriate defaults
-- *Bundled layout*: ship Temper's physical layout as data so demo mode can render the real
-  board with no hardware
+Conventional helper scripts live under `scripts/` (generate, build, test, the
+protobuf codegen, and the bundled-layout generator). Where such a script exists,
+prefer it over hand-rolled commands; the `xcodegen` → `xcodebuild` flow above is
+what those scripts wrap. Contributor and agent conventions, including the
+XCUITest GUI-session requirement, are in [AGENTS.md](AGENTS.md).
 
----
+## Testing
 
-## Design language
+The suite is organised around one public interface per significant module:
 
-Taken from `gridline`'s desktop app. Because gridline is Tauri + Tailwind 4, only **values**
-transfer, not class strings.
+| Seam | Catches |
+| --- | --- |
+| Frame codec | Stuffing round-trips and SOF/ESC/EOF edge cases against golden vectors built from the recovered grammar |
+| Transport + RPC client | `request_id` correlation, mid-conversation notifications, unlock gating, error mapping, capability probing — over scripted byte streams, no real radios |
+| Synthetic Device | Client correctness against a faithful server; the fixture for the two seams above and for the UI flows |
+| Device model + capability degradation | Route availability and client-side validation derived from a probed capability set |
+| Keymap document | Export/import round-trip: format stability, diff stability, reject-invalid-without-partial-apply |
+| XCUITest on Demo Mode | The joined-up UI: connect-to-demo, quick-assign + auto-advance, combo add/edit, the unsaved-changes flow, export/import round-trip |
 
-### Colour (dark-first)
+Expected values are derived independently — golden frames from the documented
+grammar, persona scripts, round-tripped documents — rather than from mocks of
+internals.
 
-| Token | Dark | Light |
-| --- | --- | --- |
-| canvas | `#0A0A0B` | `#FAFAFA` |
-| surface | `#18181B` | `#FFFFFF` |
-| surface-raised | `#27272A` | `#F4F4F5` |
-| border | `#27272A` | `#E4E4E7` |
-| border-hover | `#3F3F46` | `#D4D4D8` |
-| text | `#FAFAFA` | `#18181B` |
-| text-muted | `#A1A1AA` | `#71717A` |
-| accent | `#2563EB` | same |
-| accent-hover | accent mixed 88% with black | same |
-| accent-muted | accent mixed 70% with white | same |
+XCUITest runs against Demo Mode and needs a **local GUI login session**. It works
+over SSH as long as a console login session exists on the machine; there is no
+headless substitute. This is why the UI tests are part of the definition of done
+but not a hosted-runner assumption. See [AGENTS.md](AGENTS.md).
 
-Zinc ramp plus a single blue accent. Status colours are raw: error `red-500`, success
-`green-500`, warning `amber-500`, each at `/10` fill and `/30`–`/40` border with a `-300`
-foreground.
+## Protocol notes
 
-### Shape by role
+Tempered speaks ZMK Studio's protocol unchanged. The details that shape the
+client follow.
 
-This mix is the visual signature — keep it exact.
+### Frame grammar
 
-- Buttons, tags: **pill** (`rounded-full`)
-- Inputs, selects, nav items: `rounded-lg`
-- Cards, panels, popovers: `rounded-xl`
-- Modals / dialogs: `rounded-2xl`, glass (surface at 90% + 12px backdrop blur),
-  `ring-1 ring-white/10`, `shadow-2xl`
-- Compact toolbar buttons: `rounded-md`, 28×28
+Every message travels inside a frame. There is no length field and no checksum —
+frames are delimited, and reserved bytes inside the payload are escaped:
 
-Borders are always 1px and are the *only* separation device — no background fills to
-separate sections, no shadows on flat controls.
+```
+frame   := SOF byte* EOF
+byte    := ESC any | any-but-(SOF|ESC|EOF)
 
-### Type
+SOF = 0xAB    ESC = 0xAC    EOF = 0xAD
+```
 
-- Headings: **Outfit**
-- Body/UI: **Outfit**
-- Monospace (**Space Mono**) reserved for: keycap labels, HID usage codes, layer indices,
-  and any code/console surface
-- Scale is deliberately tiny: 11–12px dominant, 14px for dialog and page titles
-- Weights: `medium` and `semibold` only
+An `ESC` means "the next byte is literal", so a payload byte that happens to be
+`0xAB`, `0xAC`, or `0xAD` is sent as `0xAC` followed by itself. A frame carries
+exactly one serialised protobuf message. This grammar is recovered from firmware
+source, not inferred; the codec is proven against golden vectors built from it.
 
-> Note: gridline declares a heading font token that Tailwind v4 never turns into a utility,
-> so gridline's headings actually render in Outfit. We match what it *renders*, not what its
-> CSS says, and put the monospace where it earns its keep in a keyboard editor.
+### Wire discipline
 
-### Motion
+- BLE writes stay within `ATT_MTU − 3`; request frames stay small, and the client
+  never assumes a firmware buffer size.
+- BLE responses arrive as GATT indications and are confirmed one at a time.
+- Requests are correlated by `request_id`.
+- Unsolicited notifications (`lockStateChanged`, `unsaved_changes_status_changed`)
+  arrive on the same transport at any moment, including mid-conversation, and
+  must be handled as they land.
+- Every write is `SECURED`: it answers `UNLOCK_REQUIRED` until `studio_unlock`
+  has been pressed on the keyboard. No edit is offered while locked.
+- The UI never blocks on RPC I/O. Transport work happens off the main thread and
+  in-flight writes are shown as in flight.
 
-150 ms `cubic-bezier(.4,0,.2,1)` for colour transitions; modal entry 200 ms ease-out from
-opacity 0 / scale 0.95; settings crossfade 150 ms.
+### Transports
 
-### Character
-
-Flat, dense, near-monochrome. One elevation step, hairline borders, no gradients (except the
-dialog interior), no illustration, no decorative texture. "IDE-tight, not cramped."
-
----
-
-## Firmware RPC surface
-
-The firmware fork (`danielsvane/zmk`, branch `customkeyboards`) extends ZMK Studio beyond
-upstream. Anything upstream lacks returns a clean `RPC_NOT_FOUND`, so a client can probe
-capability and degrade gracefully.
+- **BLE** via CoreBluetooth: scan filtered on service
+  `00000000-0196-6107-c967-c5cfb1c2482a`, with the characteristic whose UUID
+  shares that base and ends in `0001`, write-in / indicate-out, over an
+  encrypted link (standard ZMK pairing).
+- **USB** via IOKit: CDC-ACM ports are enumerated and **you** pick the port —
+  the protocol has no VID/PID discovery, so port choice is the user's. Baud rate
+  is irrelevant.
 
 ### Subsystems
 
-- `core` (3), `behaviors` (4), `keymap` (5) — upstream
-- **`combos` (6)** — fork-only
-- `behaviors` gains `get/set/add/remove_custom_behavior` and
-  `check/save/discard_changes` — fork-only
+| Subsystem | ID | Availability |
+| --- | --- | --- |
+| `core` | 3 | Upstream |
+| `behaviors` | 4 | Upstream, extended by the fork with custom-behavior RPCs |
+| `keymap` | 5 | Upstream |
+| `combos` | 6 | Fork only |
 
-### Combos
+Combos are a slot pool: `max_combos` defaults to 64 (compile-time, reported at
+runtime), indices are **sparse** — an empty slot is absent from the list, not
+present-and-empty — and identity *is* the index. `layers` is a bitmask where `0`
+means all layers. `set_combo` on an empty slot creates it.
 
-```
-Combo { repeated int32 key_positions; uint32 layers; BehaviorBinding binding;
-        sint32 timeout_ms; sint32 require_prior_idle_ms; bool slow_release; }
-Combos { repeated ComboEntry combos; uint32 max_combos; uint32 max_keys_per_combo; }
-```
-
-- Operations: `get_combos`, `set_combo`, `add_combo`, `remove_combo`,
-  `check/save/discard_changes`. No reorder, no bulk set.
-- **No name field.** Identity is the slot index, which is also the virtual key position.
-- `max_combos` default **64**, compile-time but **reported at runtime**.
-- `layers` is a bitmask; `0` means all layers.
-- **Indices are sparse** — empty slots are absent from the list, not present-and-empty.
-- `set_combo` on an empty slot creates it.
-
-### Runtime behaviours
-
-```
-CustomBehavior { uint32 id; string display_name; string kind; repeated ConfigField config; }
-ConfigValue { oneof v { int32; bool; uint32; KeyPositions; BehaviorRef; uint32 hid_usage; } }
-```
-
-- **12 slots total: 8 hold-tap + 4 sticky-key.** `CustomBehaviors.max` is the **total**, not
-  per-kind — the client must count claimed slots per kind itself.
-- `hold-tap` fields: `tapping_term_ms` (0–5000), `quick_tap_ms` (0–5000),
-  `require_prior_idle_ms` (**−1**–5000), `flavor` (hold-preferred | balanced | tap-preferred |
-  tap-unless-interrupted), `hold_trigger_on_release`, `retro_tap`,
-  `hold_trigger_key_positions` (≤32 positions)
-- `sticky-key` fields: `release_after_ms` (0–5000), `quick_release`, `lazy`,
-  `ignore_modifiers`
-- **Sub-bindings are not editable** — hold/tap behaviours and sticky's wrapped key are fixed
-  devicetree references. `behavior_ref` and `hid_usage` config variants exist in the proto but
-  are never emitted.
-- Render forms **generically from the schema** rather than hard-coding either kind.
+Runtime behaviours are a pool too: 12 slots, 8 hold-tap and 4 sticky-key, but
+`CustomBehaviors.max` reports the **total**, not per-kind, so the client counts
+claimed slots by kind itself. Their forms are rendered generically from the
+firmware's `ConfigSchema`, never hard-coded per behaviour.
 
 ### Persistence
 
-- Writes go to RAM immediately and are live on the next keypress.
-- NVS only on `save_changes`. `discard_changes` reloads from NVS.
-- One notification only: `unsaved_changes_status_changed`, sent unsolicited on the selected
-  transport. A client must handle frames arriving mid-conversation.
-- Combos store the binding as a local id, so in-place edits and reflashes stay valid.
-  Behaviours are keyed by pool index, so a firmware change that adds, removes or reorders
-  pool slots would shift them.
+Writes land in RAM immediately and are live on the next keypress; NVS only on
+`save_changes`, and `discard_changes` reloads RAM from NVS. The unsaved-changes
+indicator is therefore driven by firmware truth, not by the client's own
+bookkeeping.
 
-### Errors
+### Validation the client owes
 
-`ADD_COMBO_ERR_NO_SPACE`, `ADD_COMBO_ERR_INVALID_PARAMETERS`,
-`REMOVE_COMBO_ERR_INVALID_INDEX`, `SET_COMBO_RESP_INVALID_LOCATION` (index past pool, zero or
-too many keys, key position outside the keymap), `SET_COMBO_RESP_INVALID_BEHAVIOR`,
-`SET_COMBO_RESP_INVALID_PARAMETERS`, `SAVE_CHANGES_ERR_{NOT_SUPPORTED,NO_SPACE,GENERIC}`,
-`ADD_CUSTOM_BEHAVIOR_ERR_NO_SPACE` (no free slot *of that kind*),
-`SET_CUSTOM_BEHAVIOR_RESP_NOT_FOUND`, `REMOVE_CUSTOM_BEHAVIOR_ERR_NOT_FOUND`, and the generic
-`meta.ErrorConditions{GENERIC, UNLOCK_REQUIRED, RPC_NOT_FOUND, MSG_DECODE_FAILED,
-MSG_ENCODE_FAILED}`.
+The firmware does not defend itself everywhere, so Tempered validates before
+anything reaches the wire:
 
-Every write is `SECURED` → `UNLOCK_REQUIRED` unless `studio_unlock` has been pressed.
-`list_all_behaviors` is the only unsecured request.
+- `timeout_ms`, `require_prior_idle_ms` (including its `−1` floor), and `layers`
+  are not range-checked server-side.
+- Unknown `ConfigField.key`s are silently ignored rather than rejected.
+- `hold_trigger_key_positions` is capped at 32 positions.
+- Slot capacity must be counted per kind, from a total.
 
-### Known gaps to handle in the UI
+Errors map to visible outcomes: `RPC_NOT_FOUND` disables a route,
+`MSG_DECODE_FAILED` and oversized or slow responses surface as errors, and
+`UNLOCK_REQUIRED` sends the user to the unlock instruction rather than a dead
+end.
 
-- `timeout_ms`, `require_prior_idle_ms` and `layers` are **not range-validated** server-side
-- Unknown `ConfigField.key`s are **silently ignored**
-- `CustomBehaviors.max` does not tell you per-kind availability
+## Design language and information architecture
 
----
+Both are inherited deliberately, and both are recorded in the spec.
 
-## Open questions
+**Design language** — gridline's raw values: dark and light colour tokens (zinc
+ramp, one blue accent), shape by role (pill buttons, `lg` inputs, `xl` panels,
+`2xl` glass dialogs), 1px borders as the only separation device, Outfit for UI
+with Space Mono reserved for keycap labels, HID usage codes, and layer indices,
+a deliberately tiny type scale, and a 150 ms motion curve. Only values transfer —
+gridline is a Tailwind app, and no class strings come with them.
 
-1. **Swift ↔ proto toolchain** — confirm `protoc-gen-swift` handles the fork's protos
-   (`optional` fields, `oneof`, nested messages, custom options) and which protoc /
-   swift-protobuf versions are needed.
-2. **Transport UUIDs** — the exact GATT service and characteristic UUIDs ZMK's Studio BLE
-   transport uses, and whether pairing is required before use.
-3. **Framing layer** — ZMK Studio's frame format (SOF, length, checksum) must be implemented
-   exactly; recover it from ZMK source, not by inference.
-4. **Serial enumeration** — what a nice!nano presents as on macOS (IOKit paths, VID/PID) and
-   whether to filter by USB class or by name.
-5. **Project structure** — Xcode project driven by `xcodebuild` vs SwiftPM executable with
-   hand-assembled `.app` bundle vs XcodeGen/Tuist.
-6. **Minimum deployment target** — determined by which modern SwiftUI APIs the design needs.
-7. **XCUITest from the CLI** — whether UI tests can run headless, which matters if tests ever
-   run over SSH.
-8. **Accessibility for the key canvas** — a 36-key custom-drawn canvas needs explicit focus
-   and VoiceOver handling; SwiftUI does not give that for free.
-9. **Repo location** — recommend a **new repository** rather than replacing
-   `zmk-studio-remix`, so the working web client survives as a fallback and the upstream fork
-   stays mergeable.
+**Information architecture** — Keychron Launcher's shell: sidebar routes (Keymap
+/ Combos / Behaviours), centre canvas, right rail (Physical Layout selector,
+Export / Import / Reset, Save / Discard), bottom Behaviour Picker. One
+substitution is forced: Launcher's bottom panel is a flat QMK keycode palette,
+which cannot express a ZMK binding, so it becomes a behaviour and parameter
+picker populated from firmware metadata.
 
----
+## Repository layout
 
-## Reference material
+```
+.
+├── AGENTS.md                     # build/test conventions for agents and contributors
+├── GLOSSARY.md                   # project vocabulary; retired terms
+├── LICENSE                       # Apache License 2.0
+├── NOTICE                        # third-party attribution
+├── README.md
+├── SECURITY.md                   # disclosure policy
+├── assets/icon/                  # icon masters: tempered.svg, tempered.icon, tempered-1024.png
+├── docs/
+│   ├── adr/                      # architecture decision records
+│   ├── superpowers/specs/        # the governing spec
+│   └── tickets/tempered-native-client/   # implementation tickets
+├── project.yml                   # XcodeGen source of truth (ADR 0001)
+└── scripts/                      # committed codegen and helper scripts
+```
 
-All of it lives in `.research/` in the parent workspace:
+`Tempered.xcodeproj` and build products are generated artefacts and are not
+committed. The repository is being filled in to this shape: the XcodeGen spec,
+helper scripts, and app sources arrive with the skeleton work tracked in
+[docs/tickets](docs/tickets/tempered-native-client/README.md).
 
-| File | Contents |
+## Documentation
+
+| Document | For |
 | --- | --- |
-| `keychron-launcher-research.md` | Launcher UX: IA, interaction model, all five picker tabs, accessibility failures |
-| `keychron-image-description.md` | Exhaustive description of 23 screenshots |
-| `keychron-launcher/*.png` | The screenshots themselves, captured in demo mode |
-| `zmk-studio-arch-research.md` | The existing Tauri app's architecture, file by file |
-| `studio-client-fork-research.md` | Why the forked TS client cannot be installed from git; protocol compatibility proof |
-| `fork-rpc-surface.md` | The full combos / runtime-behaviour RPC surface summarised above |
-| `gridline-design-language.md` | Verbatim Tailwind class strings, tokens, component inventory |
-| `gridline-macos-signing.md` | The 7-secret signing/notarization pipeline, transferable almost verbatim |
-| `zmk-fork-research.md` | What `danielsvane/zmk` actually changes, and what it does not |
+| [GLOSSARY.md](GLOSSARY.md) | The words this project uses — and the ones it refuses |
+| [ADR 0001](docs/adr/0001-xcodegen-managed-project.md) | Why the Xcode project is generated from `project.yml` |
+| [ADR 0002](docs/adr/0002-capability-probing-not-version-gating.md) | Why features are probed, never version-gated |
+| [The spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md) | Problem, solution, constraints, seams, and open questions |
+| [Implementation tickets](docs/tickets/tempered-native-client/README.md) | The build order, ticket by ticket |
+| [AGENTS.md](AGENTS.md) | Commands, GUI-session requirement, branching conventions |
 
-## Signing and notarization
+## License
 
-Reusable from gridline: two single-arch DMGs (`aarch64-apple-darwin`, `x86_64-apple-darwin`),
-Developer ID signing, App Store Connect **API key** notarization via `notarytool`, hardened
-runtime, and three WKWebView entitlements — though a native SwiftUI app may not need the
-WKWebView entitlements at all, which is worth checking rather than copying.
+Tempered is licensed under the [Apache License, Version 2.0](LICENSE).
 
-Seven secrets: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
-`KEYCHAIN_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_CONTENT`.
+[NOTICE](NOTICE) carries the attribution this project owes: the ZMK Studio
+protocol and message definitions (upstream `zmkfirmware/zmk-studio` and the
+`danielsvane/zmk-studio-messages` fork), gridline's design language, and Keychron
+Launcher's information-architecture inspiration.
 
-Two traps worth remembering: `tauri build` notarizes only the `.app`, so a DMG needs its own
-notarize-and-staple step; and a config-level `signingIdentity: "-"` produces a valid-looking
-ad-hoc build, so verification must assert `Authority=Developer ID Application`.
+Releases are Developer ID signed, notarized, and stapled, as two single-arch
+DMGs. Verification asserts `Authority=Developer ID Application` — never an
+ad-hoc signature that merely looks valid.
+
+## Security
+
+Please do not report vulnerabilities in public issues. See
+[SECURITY.md](SECURITY.md) for how to disclose privately and which releases are
+supported.
+
+Tempered has no telemetry, no accounts, and no network services: it talks to a
+keyboard over a local transport and to nothing else.

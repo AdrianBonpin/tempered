@@ -9,11 +9,11 @@
 **Seams:** None — documentation, verified by review against the spec's Docs & Communication section.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/4
-**Tracker state:** ready
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** done
 
-- [ ] README replaces the seeded handoff text: what Tempered is, Demo Mode pitch, build instructions, protocol notes with the framing grammar, license and security pointers
-- [ ] The README opens with the Tempered icon rendered from the committed icon masters, beside the project name
-- [ ] AGENTS.md documents generate/build/test commands, the XCUITest GUI-login-session requirement, branching conventions, and links the glossary, ADRs, and spec
-- [ ] LICENSE is Apache-2.0; NOTICE credits the ZMK Studio protocol/messages, gridline's design language, and Keychron Launcher's IA inspiration
-- [ ] SECURITY.md states how to disclose and which releases are supported
+- [x] README replaces the seeded handoff text: what Tempered is, Demo Mode pitch, build instructions, protocol notes with the framing grammar, license and security pointers
+- [x] The README opens with the Tempered icon rendered from the committed icon masters, beside the project name
+- [x] AGENTS.md documents generate/build/test commands, the XCUITest GUI-login-session requirement, branching conventions, and links the glossary, ADRs, and spec
+- [x] LICENSE is Apache-2.0; NOTICE credits the ZMK Studio protocol/messages, gridline's design language, and Keychron Launcher's IA inspiration
+- [x] SECURITY.md states how to disclose and which releases are supported

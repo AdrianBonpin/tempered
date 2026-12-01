@@ -17,4 +17,5 @@
 - [ ] While locked, a non-dismissable modal explains the studio_unlock key; the synthetic unlock reopens editing
 - [ ] Under the stock persona, Combos and Behaviours routes are visibly disabled with graceful copy; under the Temper persona all three routes are active
 - [ ] Design tokens render dark-first and honor light appearance; shape-by-role and the tiny type scale match the design language
+- [ ] The app displays the Tempered icon — rendered from the committed icon masters (vector source, Icon Composer project, 1024 raster) — in the Dock, Finder, and About, at every macOS icon size
 - [ ] A native menu bar exists with app-standard items and shortcuts (About, Quit, Edit basics)

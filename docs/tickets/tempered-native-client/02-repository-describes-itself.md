@@ -13,6 +13,7 @@
 **Status:** ready
 
 - [ ] README replaces the seeded handoff text: what Tempered is, Demo Mode pitch, build instructions, protocol notes with the framing grammar, license and security pointers
+- [ ] The README opens with the Tempered icon rendered from the committed icon masters, beside the project name
 - [ ] AGENTS.md documents generate/build/test commands, the XCUITest GUI-login-session requirement, branching conventions, and links the glossary, ADRs, and spec
 - [ ] LICENSE is Apache-2.0; NOTICE credits the ZMK Studio protocol/messages, gridline's design language, and Keychron Launcher's IA inspiration
 - [ ] SECURITY.md states how to disclose and which releases are supported

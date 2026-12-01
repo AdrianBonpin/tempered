@@ -16,7 +16,7 @@
 | 05 RPC client over a scripted Transport | 04 | Correlation, notification pump, lock gating, probing, timeouts |
 | 06 Bundled Temper Physical Layout generator | 03 | Generated bundle data with a staleness check |
 | 07 Synthetic Device: upstream surface + personas | 05, 06 | In-process peer with locked and stock personas; full client session |
-| 08 App shell: routes, connect screen, Demo Mode, unlock, tokens | 07 | The recognizable app; banner-marked demo; capability-driven routes |
+| 08 App shell: routes, connect screen, Demo Mode, unlock, tokens | 07 | The recognizable app with its icon; banner-marked demo; capability-driven routes |
 | 09 Keymap canvas | 08 | Keycaps from the reported Physical Layout; zoom; layer strip |
 | 10 Quick-assign: Behaviour Picker, auto-advance, undo | 09 | Fast remapping with metadata-driven pickers and ⌘Z |
 | 11 Plain-English behaviour tooltips | 10 | Metadata-derived phrases; HID usages named |

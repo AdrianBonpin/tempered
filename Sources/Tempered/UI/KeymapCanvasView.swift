@@ -31,9 +31,14 @@ struct KeymapRouteView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // One load per appearance. A layer change, a zoom and a selection are all
-        // redraws of what this already fetched — see `KeymapModel`.
-        .task {
+        // One load per **readable** session, keyed on the session's own generation:
+        // a route that appeared while the keyboard was locked got
+        // `UNLOCK_REQUIRED` and is showing that failure, so the unlock has to
+        // re-run this. SwiftUI re-runs a `.task` when its id changes, which is the
+        // framework's own mechanism — no observer, no notification, nothing to
+        // unsubscribe. A layer change, a zoom and a selection are still redraws of
+        // what this already fetched — see `KeymapModel`.
+        .task(id: session.documentGeneration) {
             guard let client = session.studioClient else { return }
             await model.load(using: client)
         }

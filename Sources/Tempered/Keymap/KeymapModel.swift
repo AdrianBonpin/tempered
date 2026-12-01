@@ -110,8 +110,10 @@ final class KeymapModel {
 
     /// Loads everything the canvas draws.
     ///
-    /// Called when the route appears, and not again until it is re-entered: a
-    /// layer change is a redraw, not a reload.
+    /// Called when the route appears, and again only when the session publishes a
+    /// new `documentGeneration` — a session that connects, or a keyboard that
+    /// unlocks, which is the transition that makes a load that failed while locked
+    /// worth retrying. A layer change is a redraw, not a reload.
     func load(using client: StudioClient) async {
         state = .loading
         selectedKey = nil

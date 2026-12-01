@@ -25,7 +25,9 @@ settings:
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     # Ad-hoc signing: enough to build and run locally without a team or a
-    # provisioning profile. Developer-ID signing is ticket 24's business.
+    # provisioning profile. Developer-ID signing is ticket 24's business:
+    # `scripts/release.sh` overrides the identity on the xcodebuild command
+    # line, so nothing here has to change for a signed release.
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
@@ -41,12 +43,20 @@ targets:
         PRODUCT_NAME: Tempered
         PRODUCT_BUNDLE_IDENTIFIER: com.adrianbonpin.tempered
         GENERATE_INFOPLIST_FILE: YES
+        # The minimal verified entitlement set, and why it is empty, is
+        # documented inside the file (spec open question 4). It applies to the
+        # app only: the test bundles ship nowhere.
+        CODE_SIGN_ENTITLEMENTS: Signing/Tempered.entitlements
         INFOPLIST_KEY_CFBundleDisplayName: Tempered
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_PREVIEWS: YES
         SWIFT_EMIT_LOC_STRINGS: NO
+        # Release builds are hardened-runtime from the start; release.sh also
+        # re-signs explicitly with --options runtime --timestamp, and
+        # scripts/verify-release.sh asserts the flag is on the artifact.
+        ENABLE_HARDENED_RUNTIME: YES
 
   TemperedTests:
     type: bundle.unit-test

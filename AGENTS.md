@@ -49,14 +49,36 @@ Notes:
   `xcodegen generate` and read `xcodebuild -list` rather than assuming a name.
 - The project defines three targets: the app, unit tests, and XCUITest UI tests.
 - Conventional helper scripts live under `scripts/` (generate/build/test wrappers,
-  the protobuf codegen, and the bundled-layout generator with its staleness
-  check). Prefer a script when one exists for the job; the `xcodegen` →
-  `xcodebuild` commands above are what they wrap, so this file stays correct if a
-  script is renamed.
+  the protobuf codegen, the bundled-layout generator with its staleness check,
+  and the release pipeline). Prefer a script when one exists for the job; the
+  `xcodegen` → `xcodebuild` commands above are what they wrap, so this file stays
+  correct if a script is renamed.
 - Generated artefacts — `Tempered.xcodeproj`, `build/`, `DerivedData`, `.pb.swift`
   output produced by a codegen run into a scratch directory — stay out of git.
   Committed generated code (the protocol messages, the bundled Temper layout) is
   committed deliberately, and must be reproducible from its script.
+
+## Releases
+
+A release is cut by pushing a `v*` tag; `.github/workflows/release.yml` builds
+both single-arch DMGs, Developer-ID signs them under the hardened runtime,
+notarizes, staples, verifies, and publishes. The logic is in
+`scripts/release.sh`, so nothing is trapped in CI YAML.
+
+- **Never publish an artifact `scripts/verify-release.sh` has not passed.** It
+  asserts `Authority=Developer ID Application` — an ad-hoc build passes
+  `codesign --verify` and is still not shippable. There is no flag that turns
+  this assertion off.
+- `scripts/release.sh --skip-notarize` produces signed but **unpublishable**
+  artifacts; it exists to exercise the pipeline without an App Store Connect
+  key. The workflow never passes it. `release.sh` refuses to run when signing or
+  notarization credentials are absent, rather than quietly downgrading.
+- The seven Apple secrets are Actions secrets only. If you touch the workflow,
+  keep every `secrets.*` reference in an `env:` mapping — never interpolate a
+  secret into a `run:` body, and never echo one.
+- The entitlement set is empty on purpose and enforced by the verifier;
+  `Signing/Tempered.entitlements` says why. Adding an entitlement is a reviewed
+  decision in two places, not a one-line change.
 
 ## XCUITest needs a GUI login session
 

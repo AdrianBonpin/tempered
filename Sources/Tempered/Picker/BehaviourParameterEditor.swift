@@ -1,0 +1,213 @@
+import Foundation
+
+/// One choice in a generated parameter editor: the value that goes on the wire
+/// and the words the picker shows for it.
+struct BehaviourParameterOption: Equatable, Sendable, Identifiable {
+    /// The value a binding cell holds.
+    let value: UInt32
+
+    /// What the option is called — a HID usage's key name, a layer's display
+    /// name, or a number the keyboard never named.
+    let label: String
+
+    var id: UInt32 { value }
+}
+
+/// How one parameter of a behaviour is edited — **derived from the metadata and
+/// nothing else**.
+///
+/// This is the whole genericity argument of the Behaviour Picker, in one enum:
+/// there is no case for `&mt`, no case for `&bt`, no table of behaviour ids, and
+/// nothing keyed on a display name. A behaviour the keyboard describes with a
+/// bounded integer gets a bounded-integer editor; one it describes with HID
+/// usages gets a usage list; a shape this client has never seen still lands in
+/// one of these four because these four are the shapes the protocol can express.
+/// The unit tests pin that with a behaviour that exists only in a test's
+/// metadata.
+///
+/// The editors carry the metadata's bounds, not options resolved against a
+/// document: a layer editor needs the keymap's layers and a usage editor needs
+/// the HID name table, both of which belong to the *session*, not to one
+/// behaviour. `options(layerIDs:layerNames:)` is where the two meet, so a
+/// behaviour description stays a pure function of what the device said.
+enum BehaviourParameterEditor: Equatable, Sendable {
+    /// No editor: the cell takes no parameter, and zero is what is written.
+    case hidden
+
+    /// A bounded integer. `minimum`/`maximum` are the metadata's own bounds,
+    /// normalised (a device that sent them inverted still yields a usable
+    /// editor) and clamped into what a binding cell can hold (`UInt32`).
+    case range(minimum: Int32, maximum: Int32)
+
+    /// A closed set of values. The behaviour metadata carries no option names,
+    /// only values, so labels are the values; the type carries labels because a
+    /// schema-driven source can name its options.
+    case enumeration(options: [BehaviourParameterOption])
+
+    /// A layer id, offered by the layer display names the keymap reported.
+    case layer
+
+    /// A HID usage, offered by name and bounded exactly as the keyboard bounded
+    /// it: `consumerMax == 0` means the keyboard page only.
+    case hidUsage(keyboardMax: UInt32, consumerMax: UInt32)
+}
+
+extension BehaviourParameterEditor {
+    /// Derives the editor for one parameter from its domains.
+    ///
+    /// One domain of one kind is the common case and maps one-to-one. A cell that
+    /// admits several kinds (the proto's `repeated` description) takes the
+    /// **broadest** domain — a usage beats a layer beats a range beats a constant
+    /// — because an editor that could only offer the narrowest half of what the
+    /// keyboard accepts would refuse writes the keyboard allows. A cell of
+    /// constants only is the protocol's enumeration.
+    init(_ parameter: BehaviourParameter) {
+        let domains = parameter.admittedDomains
+        guard !domains.isEmpty else {
+            self = .hidden
+            return
+        }
+
+        if let usage = domains.compactMap(\.hidUsageBounds).first {
+            self = .hidUsage(keyboardMax: usage.keyboardMax, consumerMax: usage.consumerMax)
+            return
+        }
+        if domains.contains(.layerID) {
+            self = .layer
+            return
+        }
+        let ranges = domains.compactMap(\.rangeBounds)
+        if !ranges.isEmpty {
+            self = .range(
+                minimum: ranges.map(\.minimum).min() ?? 0,
+                maximum: ranges.map(\.maximum).max() ?? 0
+            )
+            return
+        }
+
+        let constants = domains.compactMap(\.constantValue)
+        self = .enumeration(
+            options: constants.sorted().map { BehaviourParameterOption(value: $0, label: "\($0)") }
+        )
+    }
+
+    /// Whether this parameter needs a control on screen.
+    var isVisible: Bool { self != .hidden }
+
+    /// The value a freshly chosen behaviour starts with — **from the metadata**,
+    /// never from a favourite of ours.
+    ///
+    /// - A range starts at its own lower bound (clamped into `UInt32`: a binding
+    ///   cell cannot hold a negative number, and the firmware accepts no negative
+    ///   binding parameter).
+    /// - An enumeration starts at its lowest value.
+    /// - A layer starts at the first layer the keyboard listed, which is its base
+    ///   layer.
+    /// - A usage starts at the lowest *bindable* usage its domain admits: 0x04,
+    ///   the HID keyboard page's first assigned usage, when the keyboard page is
+    ///   part of the domain, and otherwise the lowest named consumer usage inside
+    ///   the bound. The metadata bounds the domain but names no default, so the
+    ///   honest pre-fill is the domain's floor rather than a favourite key.
+    func defaultParameter(layerIDs: [UInt32]) -> UInt32 {
+        switch self {
+        case .hidden:
+            return 0
+        case let .range(minimum, _):
+            return UInt32(clamping: Int64(max(0, minimum)))
+        case let .enumeration(options):
+            return options.first?.value ?? 0
+        case .layer:
+            return layerIDs.first ?? 0
+        case let .hidUsage(keyboardMax, consumerMax):
+            if keyboardMax >= HIDUsageName.firstKeyboardUsage {
+                return HIDUsageName.firstKeyboardUsage
+            }
+            let named = HIDUsageName.consumerPage.keys.filter { $0 <= consumerMax }
+            return named.min() ?? 0
+        }
+    }
+
+    /// `value` brought inside what this editor — and therefore the keyboard —
+    /// accepts. The firmware does not range-check a binding parameter, so this is
+    /// the gate that keeps an invalid number off the wire.
+    func clamped(_ value: UInt32) -> UInt32 {
+        switch self {
+        case .hidden:
+            return 0
+        case let .range(minimum, maximum):
+            let lower = UInt64(clamping: Int64(max(0, minimum)))
+            let upper = UInt64(clamping: Int64(max(0, maximum)))
+            return UInt32(clamping: min(max(UInt64(value), lower), max(lower, upper)))
+        case let .enumeration(options):
+            guard let first = options.first else { return 0 }
+            guard !options.contains(where: { $0.value == value }) else { return value }
+            return first.value
+        case .layer:
+            return value
+        case let .hidUsage(keyboardMax, consumerMax):
+            return min(value, max(keyboardMax, consumerMax))
+        }
+    }
+
+    /// The options a control offers, resolved against the session's own facts.
+    ///
+    /// `layerIDs` and `layerNames` come from `keymap.get_keymap`; the HID names
+    /// come from the tables this app already labels keycaps with. Empty for a
+    /// range, which is a stepper rather than a list.
+    func options(layerIDs: [UInt32], layerNames: [UInt32: String]) -> [BehaviourParameterOption] {
+        switch self {
+        case .hidden, .range:
+            return []
+        case let .enumeration(options):
+            return options
+        case .layer:
+            return layerIDs.map {
+                BehaviourParameterOption(value: $0, label: layerNames[$0] ?? "L\($0)")
+            }
+        case let .hidUsage(keyboardMax, consumerMax):
+            let keyboard = HIDUsageName.keyboardPage
+                .filter { $0.key <= keyboardMax }
+                .map { BehaviourParameterOption(value: $0.key, label: $0.value) }
+            let consumer = HIDUsageName.consumerPage
+                .filter { $0.key <= consumerMax }
+                .map { BehaviourParameterOption(value: $0.key, label: $0.value) }
+            return (keyboard + consumer).sorted { $0.value < $1.value }
+        }
+    }
+}
+
+// MARK: - Domain accessors
+
+extension BehaviourParameterValueDomain {
+    /// The HID usage bounds, when this is a usage domain.
+    var hidUsageBounds: (keyboardMax: UInt32, consumerMax: UInt32)? {
+        if case let .hidUsage(keyboardMax, consumerMax) = self {
+            return (keyboardMax, consumerMax)
+        }
+        return nil
+    }
+
+    /// The bounds, when this is a range domain.
+    var rangeBounds: (minimum: Int32, maximum: Int32)? {
+        if case let .range(minimum, maximum) = self {
+            return (minimum, maximum)
+        }
+        return nil
+    }
+
+    /// The value, when this is a constant domain.
+    var constantValue: UInt32? {
+        if case let .constant(value) = self {
+            return value
+        }
+        return nil
+    }
+}
+
+extension HIDUsageName {
+    /// HID Usage Tables 0x04 — `A` on the keyboard/keypad page (0x07), and the
+    /// page's first *assigned* usage: 0x00 is reserved and 0x01–0x03 are the
+    /// page's error and rollover codes, so 0x04 is the lowest usage a keymap can
+    /// bind. Used as the floor a usage parameter is pre-filled with.
+    static let firstKeyboardUsage: UInt32 = 0x04
+}

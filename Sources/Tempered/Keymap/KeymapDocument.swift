@@ -1,0 +1,298 @@
+import Foundation
+import SwiftProtobuf
+
+/// The keymap as the canvas draws it, loaded once, with the protobuf runtime
+/// left behind at the door.
+///
+/// Three reasons the wire types stop here rather than travelling into the views:
+///
+/// - **The canvas is a pure function of this document.** `KeymapCanvasView`
+///   paints `KeymapDocument` and nothing else, so what a screenshot shows can be
+///   traced back to one value that a unit test can construct by hand.
+/// - **No per-frame RPC.** Every fact the canvas needs — the layers, the
+///   bindings, the Physical Layout, the behaviours' display names — is read here,
+///   once, when the route opens. Selecting a layer then redraws from memory;
+///   zooming and selecting a key never touch the client at all.
+/// - **Layers and keys are addressed by the device's own identity.** A layer is
+///   its `id`, a key is its position index, and neither is a position in a list
+///   that a reorder could invalidate silently.
+struct KeymapDocument: Equatable, Sendable {
+    /// Every layer the keyboard reported, in the order it reported them.
+    let layers: [KeymapLayer]
+
+    /// How many more layers the keyboard can hold — its **Reserved Layers**
+    /// (`keymap.available_layers`). Ticket 12 owns offering creation; this is
+    /// carried so the canvas's layer strip can be honest about the bound rather
+    /// than imply an unlimited list.
+    let availableLayers: Int
+
+    /// The active Physical Layout's `display-name`, as the device reports it.
+    let layoutName: String
+
+    /// The layout, in key units, as the canvas paints it.
+    let geometry: KeymapGeometry
+
+    /// Every behaviour the device described, by local id. A binding whose id is
+    /// missing here is one the device never answered for, and its keycap says so.
+    let behaviours: [UInt32: BehaviourDescriptor]
+
+    /// Layer display names by id — the same table a keycap uses to name a layer
+    /// parameter, and the one the layer strip lists.
+    var layerNames: [UInt32: String] {
+        Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0.displayName) })
+    }
+
+    /// The layer with this id, or `nil` when the keymap does not have it (a
+    /// select that raced a layer removal, for instance).
+    func layer(id: UInt32) -> KeymapLayer? {
+        layers.first { $0.id == id }
+    }
+
+    /// What key `position` of `layer` should say.
+    func label(forKey position: Int, in layer: KeymapLayer) -> KeycapLabel {
+        guard position >= 0, position < layer.bindings.count else {
+            return KeycapLabel(
+                primary: "—",
+                secondary: nil,
+                accessibility: "Key \(position), no binding on this layer"
+            )
+        }
+        return BindingLabel.keycap(
+            for: layer.bindings[position],
+            position: position,
+            behaviours: behaviours,
+            layerNames: layerNames
+        )
+    }
+
+    /// The same document with its behaviour descriptions filled in — what the
+    /// canvas switches to when the (slower) metadata round finishes.
+    func replacingBehaviours(_ behaviours: [UInt32: BehaviourDescriptor]) -> KeymapDocument {
+        KeymapDocument(
+            layers: layers,
+            availableLayers: availableLayers,
+            layoutName: layoutName,
+            geometry: geometry,
+            behaviours: behaviours
+        )
+    }
+
+    /// The same document with one binding replaced — what an accepted write does
+    /// to the canvas.
+    ///
+    /// The layer is addressed by its `layer_id` and the key by its position, the
+    /// two identities the wire uses; anything the document does not have is
+    /// returned unchanged rather than invented, so a write that raced a layer
+    /// removal cannot paint a binding onto a layer that is gone. The behaviours
+    /// and geometry are carried through untouched: a binding write changes a
+    /// binding, and nothing else about the keyboard.
+    func replacingBinding(
+        _ binding: BindingValue,
+        at position: Int,
+        inLayer layerID: UInt32
+    ) -> KeymapDocument {
+        let updated = layers.map { layer -> KeymapLayer in
+            guard layer.id == layerID, layer.bindings.indices.contains(position) else { return layer }
+            var bindings = layer.bindings
+            bindings[position] = binding
+            return KeymapLayer(id: layer.id, name: layer.name, bindings: bindings)
+        }
+        return KeymapDocument(
+            layers: updated,
+            availableLayers: availableLayers,
+            layoutName: layoutName,
+            geometry: geometry,
+            behaviours: behaviours
+        )
+    }
+}
+
+/// One layer of the keymap: its identity, its display name and one binding per
+/// key position.
+struct KeymapLayer: Identifiable, Equatable, Sendable {
+    /// The layer's `layer_id` on the wire — stable across reorders, which is why
+    /// the canvas selects by this and not by index.
+    let id: UInt32
+
+    /// The `display-name` the device reports. Empty for a layer created at
+    /// runtime that has not been named yet, which is what `displayName` covers.
+    let name: String
+
+    /// One binding per key position, in the Physical Layout's order.
+    let bindings: [BindingValue]
+
+    /// What the layer strip lists. An unnamed layer is still a layer, so it is
+    /// shown as one rather than as an empty chip.
+    var displayName: String {
+        name.isEmpty ? "Layer \(id)" : name
+    }
+}
+
+/// One **Binding** — a behaviour plus up to two parameters — as a plain value.
+///
+/// The glossary's distinction is the reason this is not a "keycode": `&kp` is a
+/// behaviour whose parameter happens to be a keycode, and `&mt` is a different
+/// behaviour with two. Nothing here flattens the two.
+struct BindingValue: Equatable, Sendable {
+    /// The behaviour's `local_id`, `sint32` on the wire because the firmware's
+    /// local-id table is signed.
+    var behaviorID: Int32
+
+    var param1: UInt32
+
+    var param2: UInt32
+}
+
+// MARK: - Wire mapping
+
+extension BindingValue {
+    /// The same binding as the protocol carries it.
+    var proto: Zmk_Keymap_BehaviorBinding {
+        .with {
+            $0.behaviorID = behaviorID
+            $0.param1 = param1
+            $0.param2 = param2
+        }
+    }
+
+    init(_ proto: Zmk_Keymap_BehaviorBinding) {
+        self.init(
+            behaviorID: proto.behaviorID,
+            param1: proto.param1,
+            param2: proto.param2
+        )
+    }
+}
+
+extension KeyPhysicalAttributes {
+    /// One key's declared geometry, as the wire carries it.
+    init(_ proto: Zmk_Keymap_KeyPhysicalAttrs) {
+        self.init(
+            width: proto.width,
+            height: proto.height,
+            x: proto.x,
+            y: proto.y,
+            r: proto.r,
+            rx: proto.rx,
+            ry: proto.ry
+        )
+    }
+}
+
+extension BehaviourDescriptor {
+    /// The label's two facts, taken from the picker's description of the same
+    /// behaviour.
+    ///
+    /// The parameter kinds are `BehaviourMetadata`'s, summarised: the picker reads
+    /// the same metadata at full resolution, and deriving the label's one-word
+    /// kinds from it (rather than from a second pass over the protos) is what keeps
+    /// a keycap and the picker from disagreeing about what a parameter is.
+    init(_ metadata: BehaviourMetadata) {
+        self.init(
+            id: metadata.id,
+            displayName: metadata.displayName,
+            parameterKinds: metadata.parameterKinds
+        )
+    }
+}
+
+// MARK: - Loading
+
+/// Reads everything the canvas draws, once.
+///
+/// Three reads and one round of behaviour metadata. The order matters for the
+/// user, not for correctness: the layout and the keymap come first so a canvas
+/// can be drawn while the (slower, N-request) behaviour descriptions are still
+/// arriving — a device with many behaviours must not leave the canvas blank
+/// while it enumerates them.
+enum KeymapLoader {
+    /// Loads the canvas's document from a live session: the geometry and keymap
+    /// first, then the behaviour descriptions.
+    ///
+    /// `KeymapModel` calls the two halves itself so the canvas can appear before
+    /// the metadata round finishes; this is the same sequence in one call, for
+    /// tests and for anything that wants the finished document.
+    static func load(using client: StudioClient) async throws -> KeymapDocument {
+        let document = try await loadKeymap(using: client)
+        return document.replacingBehaviours(await describeBehaviours(using: client))
+    }
+
+    /// The two reads the canvas cannot do without: the Physical Layouts and the
+    /// keymap.
+    ///
+    /// Throws for either — without geometry there is nothing to draw, and
+    /// without a keymap there is nothing to draw on it.
+    static func loadKeymap(using client: StudioClient) async throws -> KeymapDocument {
+        let layouts = try await client.getPhysicalLayouts()
+        let keymap = try await client.getKeymap()
+
+        let layout = activeLayout(of: layouts)
+        let geometry = KeymapGeometry(keys: layout.keys.map(KeyPhysicalAttributes.init))
+        let layers = keymap.layers.map { layer in
+            KeymapLayer(
+                id: layer.id,
+                name: layer.name,
+                bindings: layer.bindings.map(BindingValue.init)
+            )
+        }
+
+        return KeymapDocument(
+            layers: layers,
+            availableLayers: Int(keymap.availableLayers),
+            layoutName: layout.name,
+            geometry: geometry,
+            behaviours: [:]
+        )
+    }
+
+    /// The Physical Layout the keyboard says is active.
+    ///
+    /// A device that reports an index outside its own list — or no layouts at
+    /// all — gets an empty layout rather than a crash or a guessed one: the
+    /// canvas then says there is nothing to draw, which is the truth.
+    static func activeLayout(of layouts: Zmk_Keymap_PhysicalLayouts) -> Zmk_Keymap_PhysicalLayout {
+        let index = Int(layouts.activeLayoutIndex)
+        guard layouts.layouts.indices.contains(index) else {
+            return layouts.layouts.first ?? Zmk_Keymap_PhysicalLayout()
+        }
+        return layouts.layouts[index]
+    }
+
+    /// Every behaviour the device lists, described.
+    ///
+    /// Two requests per behaviour (`list_all_behaviors`, then one
+    /// `get_behavior_details` each) — the protocol has no batch form — so this is
+    /// the one part of a load that is proportional to the device. It runs once
+    /// per canvas load, in a task, and never per frame or per layer. Best-effort
+    /// throughout: a device that refuses the list, or any single description,
+    /// still has a keymap worth drawing, and the missing ids' keycaps say `#id`
+    /// rather than nothing.
+    static func describeBehaviours(
+        using client: StudioClient
+    ) async -> [UInt32: BehaviourDescriptor] {
+        await loadBehaviourCatalog(using: client).descriptors
+    }
+
+    /// Every behaviour the device lists, at the resolution the Behaviour Picker
+    /// needs: display names **and** the parameter metadata its editors are
+    /// generated from.
+    ///
+    /// The same round of requests `describeBehaviours` makes, read once: a
+    /// session pays for the behaviour list once, not once per reader, and the
+    /// keycap labels' descriptors are derived from the same metadata rather than
+    /// asked for again. Returns an empty catalog rather than throwing, for the
+    /// same reason keycaps fall back to `#id` labels: a keyboard that will not
+    /// enumerate its behaviours still has a keymap worth drawing.
+    static func loadBehaviourCatalog(using client: StudioClient) async -> BehaviourCatalog {
+        guard let ids = try? await client.listAllBehaviors() else {
+            return BehaviourCatalog(metadata: [:])
+        }
+
+        var metadata: [UInt32: BehaviourMetadata] = [:]
+        for id in ids {
+            guard let details = try? await client.getBehaviorDetails(id: id) else { continue }
+            metadata[id] = BehaviourMetadata(details)
+        }
+        return BehaviourCatalog(metadata: metadata)
+    }
+}

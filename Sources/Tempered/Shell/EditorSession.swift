@@ -165,7 +165,12 @@ final class EditorSession {
     let discovery: BLEKeyboardDiscovery
 
     /// The client, for the duration of one session.
-    private var client: StudioClient?
+    ///
+    /// Readable outside the session — a route's own model talks to it through
+    /// `behaviourGateway` — and settable only here, so the session still owns the
+    /// session's lifetime. Reading it is not protocol work: every call is
+    /// `await`ed on the client's actor.
+    private(set) var client: StudioClient?
 
     /// The synthetic device session — the thing that owns the in-process link.
     /// Kept for the session's life: dropping it closes the link.
@@ -184,6 +189,14 @@ final class EditorSession {
     init(discovery: BLEKeyboardDiscovery = BLEKeyboardDiscovery()) {
         self.discovery = discovery
     }
+
+    /// The live client, for a route's own loaders.
+    ///
+    /// The Keymap canvas reads the keymap, the Physical Layouts and the behaviour
+    /// metadata through it; tickets 10 and 12 will read and write the same way.
+    /// Reads only, and for the session's life: the session owns the client, so a
+    /// route must use it inside a task and never hold on to it afterwards.
+    var studioClient: StudioClient? { client }
 
     // MARK: - Derived state the shell reads
 

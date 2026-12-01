@@ -131,6 +131,13 @@ final class SyntheticDevicePersonaTests: XCTestCase {
 
     func testAnAnnouncementOnAClosedLinkIsCountedRatherThanSilentlyDropped() async throws {
         let harness = SyntheticDeviceHarness(persona: .lockedTemper)
+
+        // Answering a request is what proves the serve loop has a wire. Without
+        // it the device could still be waiting for one, and an announcement made
+        // then is queued for the flush rather than lost — which is the right
+        // behaviour, and not what this test is about.
+        let lockState = try await harness.client.getLockState()
+        XCTAssertEqual(lockState, .locked)
         let notifications = await harness.notifications()
 
         harness.session.disconnect()

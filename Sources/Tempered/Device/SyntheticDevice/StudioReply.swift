@@ -91,6 +91,26 @@ enum StudioReply {
         }
     }
 
+    /// An unsolicited `combos.unsaved_changes_status_changed` — the combos pool's
+    /// own flag, which is a different thing from the keymap's.
+    static func combosUnsavedChanges(_ hasUnsavedChanges: Bool) -> Zmk_Studio_Response {
+        .with {
+            $0.notification = .with {
+                $0.combos = .with { $0.unsavedChangesStatusChanged = hasUnsavedChanges }
+            }
+        }
+    }
+
+    /// An unsolicited `behaviors.unsaved_changes_status_changed` — the runtime
+    /// behaviour pool's own flag.
+    static func behavioursUnsavedChanges(_ hasUnsavedChanges: Bool) -> Zmk_Studio_Response {
+        .with {
+            $0.notification = .with {
+                $0.behaviors = .with { $0.unsavedChangesStatusChanged = hasUnsavedChanges }
+            }
+        }
+    }
+
     /// The answer to bytes that are not a Studio request at all.
     ///
     /// The `request_id` is 0 because the id was in the bytes that failed to

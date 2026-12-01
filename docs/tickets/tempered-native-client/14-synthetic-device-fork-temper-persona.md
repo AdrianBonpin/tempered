@@ -10,10 +10,10 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/12
 **Tracker state:** in_progress
-**Status:** in_progress
+**Status:** done
 
-- [ ] Combos serve get/set/add/remove with sparse indices and reported capacity; set on an empty slot creates it
-- [ ] The device reproduces the firmware's validation gaps faithfully: no server-side range checks, unknown config keys silently ignored
-- [ ] Custom behaviours serve the 12-slot pool whose total max the client must split per kind (8 hold-tap / 4 sticky)
-- [ ] A client session against the Temper persona round-trips a combo and a custom behaviour in tests
-- [ ] The Temper persona reports the Temper device name, recognition-ready
+- [x] Combos serve get/set/add/remove with sparse indices and reported capacity; set on an empty slot creates it
+- [x] The device reproduces the firmware's validation gaps faithfully: no server-side range checks, unknown config keys silently ignored
+- [x] Custom behaviours serve the 12-slot pool whose total max the client must split per kind (8 hold-tap / 4 sticky)
+- [x] A client session against the Temper persona round-trips a combo and a custom behaviour in tests
+- [x] The Temper persona reports the Temper device name, recognition-ready

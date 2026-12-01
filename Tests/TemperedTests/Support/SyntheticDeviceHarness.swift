@@ -181,3 +181,188 @@ extension SyntheticDeviceHarness {
         return hasUnsavedChanges
     }
 }
+
+// MARK: - Combo requests
+//
+// Longhand for the same reason as the layer requests above: the device is driven
+// through the same generic door a client uses, not through helpers invented for
+// it. Tickets 15 and 20 give these calls a typed home on `StudioClient`.
+
+extension SyntheticDeviceHarness {
+    /// A request/reply pair for the combos subsystem, decoded.
+    func combos(_ request: Zmk_Combos_Request) async throws -> Zmk_Combos_Response {
+        let reply = try await client.request(.with { $0.combos = request })
+        guard case .combos(let response) = reply.subsystem else {
+            throw StudioError.unexpectedResponse
+        }
+        return response
+    }
+
+    func getCombos() async throws -> Zmk_Combos_Combos {
+        let response = try await combos(.with { $0.getCombos = true })
+        guard case .getCombos(let document) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return document
+    }
+
+    func setCombo(index: UInt32, combo: Zmk_Combos_Combo) async throws
+        -> Zmk_Combos_SetComboResponse
+    {
+        let response = try await combos(
+            .with {
+                $0.setCombo = .with {
+                    $0.index = index
+                    $0.combo = combo
+                }
+            }
+        )
+        guard case .setCombo(let result) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    func addCombo(_ combo: Zmk_Combos_Combo) async throws -> Zmk_Combos_AddComboResponse {
+        let response = try await combos(.with { $0.addCombo = .with { $0.combo = combo } })
+        guard case .addCombo(let result) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    func removeCombo(at index: UInt32) async throws -> Zmk_Combos_RemoveComboResponse {
+        let response = try await combos(
+            .with { $0.removeCombo = .with { $0.index = index } }
+        )
+        guard case .removeCombo(let result) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    /// The combos pool's unsaved-changes flag — its own, not the keymap's.
+    func combosHaveUnsavedChanges() async throws -> Bool {
+        let response = try await combos(.with { $0.checkUnsavedChanges = true })
+        guard case .checkUnsavedChanges(let hasUnsavedChanges) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return hasUnsavedChanges
+    }
+
+    @discardableResult
+    func saveComboChanges() async throws -> Zmk_Combos_SaveChangesResponse {
+        let response = try await combos(.with { $0.saveChanges = true })
+        guard case .saveChanges(let result) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    func discardComboChanges() async throws {
+        let response = try await combos(.with { $0.discardChanges = true })
+        guard case .discardChanges = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+    }
+}
+
+// MARK: - Runtime behaviour requests
+
+extension SyntheticDeviceHarness {
+    /// A request/reply pair for the behaviours subsystem, decoded.
+    func behaviors(_ request: Zmk_Behaviors_Request) async throws -> Zmk_Behaviors_Response {
+        let reply = try await client.request(.with { $0.behaviors = request })
+        guard case .behaviors(let response) = reply.subsystem else {
+            throw StudioError.unexpectedResponse
+        }
+        return response
+    }
+
+    func getCustomBehaviors() async throws -> Zmk_Behaviors_CustomBehaviors {
+        let response = try await behaviors(.with { $0.getCustomBehaviors = true })
+        guard case .getCustomBehaviors(let pool) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return pool
+    }
+
+    func setCustomBehavior(
+        id: UInt32,
+        config: [Zmk_Behaviors_ConfigField],
+        displayName: String? = nil
+    ) async throws -> Zmk_Behaviors_SetCustomBehaviorResponse {
+        let response = try await behaviors(
+            .with {
+                $0.setCustomBehavior = .with {
+                    $0.id = id
+                    $0.config = config
+                    if let displayName {
+                        $0.displayName = displayName
+                    }
+                }
+            }
+        )
+        guard case .setCustomBehavior(let result) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    func addCustomBehavior(
+        kind: String,
+        displayName: String,
+        config: [Zmk_Behaviors_ConfigField] = []
+    ) async throws -> Zmk_Behaviors_AddCustomBehaviorResponse {
+        let response = try await behaviors(
+            .with {
+                $0.addCustomBehavior = .with {
+                    $0.kind = kind
+                    $0.displayName = displayName
+                    $0.config = config
+                }
+            }
+        )
+        guard case .addCustomBehavior(let result) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    func removeCustomBehavior(id: UInt32) async throws
+        -> Zmk_Behaviors_RemoveCustomBehaviorResponse
+    {
+        let response = try await behaviors(
+            .with { $0.removeCustomBehavior = .with { $0.id = id } }
+        )
+        guard case .removeCustomBehavior(let result) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    /// The behaviour pool's unsaved-changes flag — its own, not the keymap's.
+    func behaviorsHaveUnsavedChanges() async throws -> Bool {
+        let response = try await behaviors(.with { $0.checkUnsavedChanges = true })
+        guard case .checkUnsavedChanges(let hasUnsavedChanges) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return hasUnsavedChanges
+    }
+
+    @discardableResult
+    func saveBehaviorChanges() async throws -> Zmk_Behaviors_SaveChangesResponse {
+        let response = try await behaviors(.with { $0.saveChanges = true })
+        guard case .saveChanges(let result) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    func discardBehaviorChanges() async throws {
+        let response = try await behaviors(.with { $0.discardChanges = true })
+        guard case .discardChanges = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+    }
+}

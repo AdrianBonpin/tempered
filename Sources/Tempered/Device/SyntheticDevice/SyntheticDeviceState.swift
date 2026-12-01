@@ -21,11 +21,23 @@ import SwiftProtobuf
 ///   three things the firmware resolves — and nothing else. Parameter ranges,
 ///   layer masks and hold-tap timings are the *client's* business (the firmware
 ///   does not range-check them), so an edit carrying an odd parameter is stored,
-///   not second-guessed.
+///   not second-guessed. Where the firmware *does* bound something — a combo's
+///   key count and positions, a runtime behaviour's config against its schema —
+///   so does this device, and each check says which file it came from.
 /// - **Layer bounds are the firmware's.** `available_layers` is how many layers
 ///   can still be created — the Reserved Layers, which are declared with no
 ///   bindings and are not reported as layers. A created layer claims the lowest
 ///   free slot, and removing one frees its slot again.
+/// - **Known divergence: the lock gate covers writes, not reads.** In the
+///   firmware every keymap, combos and behaviour-detail handler is
+///   `ZMK_STUDIO_RPC_HANDLER_SECURED`, and a secured handler answers
+///   `UNLOCK_REQUIRED` whenever the lock state is not unlocked
+///   (`app/src/studio/rpc.c`) — so a locked Temper refuses even `get_keymap` and
+///   `get_combos`. This device gates writes and answers reads, which is ticket
+///   07's simplification and what the client's Capability Probe is built on
+///   (`StudioCapability.probeRequest`: "a locked keyboard still answers them").
+///   Making it faithful changes what a probe means on a locked keyboard, so it
+///   is a change of its own rather than a quiet edit here.
 struct SyntheticDeviceState: Sendable {
     /// How this device behaves: firmware family and starting lock state.
     let persona: SyntheticDevicePersona
@@ -47,15 +59,46 @@ struct SyntheticDeviceState: Sendable {
     /// What NVS holds: the state `discard_changes` reloads RAM from.
     private var savedKeymap: KeymapSnapshot
 
-    /// **Unsaved Changes**: RAM differs from NVS.
+    /// **Unsaved Changes**: RAM differs from NVS. Per subsystem, because the
+    /// firmware tracks a dirty bit per editable thing and each subsystem reports
+    /// its own status: the keymap's flag says nothing about the combos'.
     private(set) var hasUnsavedChanges = false
 
     /// Which Physical Layout is active. The Temper declares one, so this is
     /// always 0 unless a client asks for something impossible.
     private(set) var activeLayoutIndex: UInt32 = 0
 
+    /// The combos the pool holds, by slot index.
+    ///
+    /// Sparse by construction: a missing index is an **empty slot** (glossary:
+    /// *Slot*), which `get_combos` never reports and `set_combo` can create. The
+    /// Temper ships no combos (`config/temper.keymap` declares none), so this
+    /// starts empty and `get_combos` reports capacity with nothing in it.
+    private(set) var combos: [UInt32: Zmk_Combos_Combo] = [:]
+
+    /// What NVS holds for the combos: what `save_changes` writes and
+    /// `discard_changes` reloads.
+    private var savedCombos: [UInt32: Zmk_Combos_Combo] = [:]
+
+    /// **Unsaved Changes** for the combos subsystem.
+    private(set) var combosHaveUnsavedChanges = false
+
+    /// The runtime-behaviour pool: 8 hold-tap spares then 4 sticky-key spares.
+    ///
+    /// All twelve boot **unclaimed**, because the fork's pool declares no
+    /// `runtime-default-active` node, so a fresh Temper has no custom behaviours
+    /// to list and its whole pool is a spare (ticket 14).
+    private(set) var customBehaviourPool: [TemperCustomBehaviourSlot]
+
+    /// What NVS holds for the custom-behaviour pool.
+    private var savedCustomBehaviourPool: [TemperCustomBehaviourSlot]
+
+    /// **Unsaved Changes** for the behaviours subsystem.
+    private(set) var behavioursHaveUnsavedChanges = false
+
     init(persona: SyntheticDevicePersona) {
         let layers = TemperProfile.stockLayers()
+        let behaviourPool = Self.makeCustomBehaviourPool()
         self.persona = persona
         self.lockState = persona.initialLockState
         self.layers = layers
@@ -66,6 +109,30 @@ struct SyntheticDeviceState: Sendable {
             freeLayerIDs: TemperProfile.reservedLayerIDs,
             removedLayers: [:]
         )
+        self.customBehaviourPool = behaviourPool
+        self.savedCustomBehaviourPool = behaviourPool
+    }
+
+    /// The pool as the firmware boots it: every spare unclaimed, its config at
+    /// the devicetree defaults, local ids handed out after the built-in behaviour
+    /// table in `behaviors.dtsi` order — `runtime_hold_tap.dtsi`'s eight spares,
+    /// then `runtime_sticky_key.dtsi`'s four.
+    private static func makeCustomBehaviourPool() -> [TemperCustomBehaviourSlot] {
+        var nextID = (TemperProfile.behaviours.map(\.localID).max() ?? 0) + 1
+        var slots: [TemperCustomBehaviourSlot] = []
+        for kind in TemperForkPool.customBehaviourKinds {
+            for spare in 1...kind.spareCount {
+                slots.append(
+                    TemperCustomBehaviourSlot(
+                        id: nextID,
+                        kind: kind,
+                        spareName: "\(kind.spareNamePrefix) \(spare)"
+                    )
+                )
+                nextID += 1
+            }
+        }
+        return slots
     }
 
     // MARK: - Requests
@@ -146,8 +213,9 @@ struct SyntheticDeviceState: Sendable {
             return responses
 
         case .resetSettings?:
-            // **Stock Settings**: the compiled-in keymap. This one is written to
-            // NVS rather than left pending, so nothing is unsaved afterwards.
+            // **Stock Settings**, for every editable subsystem — see
+            // `restoreStockSettings` for what the firmware's per-subsystem reset
+            // hooks do.
             let responses = restoreStockSettings()
             return [StudioReply.noResponse(requestID)] + responses
 
@@ -237,9 +305,11 @@ struct SyntheticDeviceState: Sendable {
                 $0.setLayerBinding = .setLayerBindingRespInvalidLocation
             })]
         }
-        guard edit.binding.behaviorID >= 0,
-              TemperBehaviour(rawValue: UInt32(edit.binding.behaviorID)) != nil
-        else {
+        // Any behaviour the keyboard knows: a built-in, or a runtime pool slot
+        // (claimed or not — the firmware's local-id map holds the spares from
+        // boot). Whether a *spare* is a sensible thing to bind is the client's
+        // business; the device's is whether it resolves.
+        guard TemperProfile.isKnownBehaviour(localID: edit.binding.behaviorID) else {
             return [StudioReply.keymap(requestID, .with {
                 $0.setLayerBinding = .setLayerBindingRespInvalidBehavior
             })]
@@ -382,22 +452,11 @@ struct SyntheticDeviceState: Sendable {
         switch request.requestType {
         case .listAllBehaviors?:
             return [StudioReply.behaviors(requestID, .with {
-                $0.listAllBehaviors = .with {
-                    $0.behaviors = TemperProfile.behaviours.map(\.localID)
-                }
+                $0.listAllBehaviors = .with { $0.behaviors = reportedBehaviourIDs }
             })]
 
         case .getBehaviorDetails(let details)?:
-            guard let behaviour = TemperBehaviour(rawValue: details.behaviorID) else {
-                return [StudioReply.error(.rpcNotFound, requestID: requestID)]
-            }
-            return [StudioReply.behaviors(requestID, .with {
-                $0.getBehaviorDetails = .with {
-                    $0.id = behaviour.localID
-                    $0.displayName = behaviour.displayName
-                    $0.metadata = behaviour.metadata
-                }
-            })]
+            return behaviourDetails(details, requestID: requestID)
 
         case .getCustomBehaviors?, .setCustomBehavior?, .addCustomBehavior?,
              .removeCustomBehavior?, .checkUnsavedChanges?, .saveChanges?, .discardChanges?:
@@ -408,15 +467,60 @@ struct SyntheticDeviceState: Sendable {
         }
     }
 
-    /// The fork's runtime-behaviour pool.
+    /// The ids `list_all_behaviors` reports: the built-in table, plus every
+    /// **claimed** pool slot.
     ///
-    /// Ticket 14 fills this pool with real, editable instances. Until then it
-    /// exists — which is what the Capability Probe needs — but reports zero
-    /// capacity and answers writes the way a pool with no slots must: nothing to
-    /// edit (`NOT_FOUND`), nowhere to add (`NO_SPACE`), nothing to remove
-    /// (`NOT_FOUND`). Inventing slots here would make tickets 15 and 16 build
-    /// against a fixture that lies.
-    private func respondToRuntimeBehaviourSurface(
+    /// An unclaimed spare is a behaviour device that nothing can bind yet, and the
+    /// firmware hides it (`runtime_local_id_hidden` in
+    /// `app/src/studio/behavior_subsystem.c`) until `add_custom_behavior` claims
+    /// it. Claiming is therefore visible in two places at once, which is what
+    /// makes a created runtime behaviour selectable in the Behaviour Picker.
+    private var reportedBehaviourIDs: [UInt32] {
+        TemperProfile.behaviours.map(\.localID) + customBehaviourPool.filter(\.isClaimed).map(\.id)
+    }
+
+    private func behaviourDetails(
+        _ details: Zmk_Behaviors_GetBehaviorDetailsRequest,
+        requestID: UInt32
+    ) -> [Zmk_Studio_Response] {
+        if let behaviour = TemperBehaviour(rawValue: details.behaviorID) {
+            return [StudioReply.behaviors(requestID, .with {
+                $0.getBehaviorDetails = .with {
+                    $0.id = behaviour.localID
+                    $0.displayName = behaviour.displayName
+                    $0.metadata = behaviour.metadata
+                }
+            })]
+        }
+
+        // A pool slot answers whether or not it is claimed: the spare devices are
+        // in the firmware's local-id map from boot, and only the two listing
+        // calls hide the unclaimed ones. Its metadata comes from the `&kp` it
+        // wraps, which is how a client can show the sub-bindings it is fixed to.
+        if let slot = customBehaviourPool.first(where: { $0.id == details.behaviorID }) {
+            return [StudioReply.behaviors(requestID, .with {
+                $0.getBehaviorDetails = .with {
+                    $0.id = slot.id
+                    $0.displayName = slot.displayName
+                    $0.metadata = slot.kind.parameterMetadata
+                }
+            })]
+        }
+
+        return [StudioReply.error(.rpcNotFound, requestID: requestID)]
+    }
+
+    /// The fork's runtime-behaviour pool: twelve spare instances — eight
+    /// hold-taps, four sticky keys — of which none is claimed on a freshly booted
+    /// Temper.
+    ///
+    /// `max` is the pool's **total** (`STRUCT_SECTION_COUNT(zmk_behavior_runtime_slot)`
+    /// in the firmware), and deliberately not pre-split per kind: the fork reports
+    /// one number and lists claimed slots carrying their `kind`, and the client
+    /// derives per-kind availability from that total plus the instances it can
+    /// see (ticket 16). Pre-splitting here would hand the client an answer the
+    /// firmware never gives.
+    private mutating func respondToRuntimeBehaviourSurface(
         for request: Zmk_Behaviors_Request,
         requestID: UInt32
     ) -> [Zmk_Studio_Response] {
@@ -428,77 +532,371 @@ struct SyntheticDeviceState: Sendable {
         case .getCustomBehaviors?:
             return [StudioReply.behaviors(requestID, .with {
                 $0.getCustomBehaviors = .with {
-                    $0.behaviors = []
-                    $0.max = 0
+                    $0.behaviors = customBehaviourPool.filter(\.isClaimed).map(\.proto)
+                    $0.max = TemperForkPool.customBehaviourCapacity
                 }
             })]
-        case .setCustomBehavior?:
-            return [StudioReply.behaviors(requestID, .with {
-                $0.setCustomBehavior = .setCustomBehaviorRespNotFound
-            })]
-        case .addCustomBehavior?:
-            return [StudioReply.behaviors(requestID, .with {
-                $0.addCustomBehavior = .with { $0.err = .addCustomBehaviorErrNoSpace }
-            })]
-        case .removeCustomBehavior?:
-            return [StudioReply.behaviors(requestID, .with {
-                $0.removeCustomBehavior = .with { $0.err = .removeCustomBehaviorErrNotFound }
-            })]
+
+        case .setCustomBehavior(let edit)?:
+            return setCustomBehaviour(edit, requestID: requestID)
+
+        case .addCustomBehavior(let addition)?:
+            return addCustomBehaviour(addition, requestID: requestID)
+
+        case .removeCustomBehavior(let removal)?:
+            return removeCustomBehaviour(removal, requestID: requestID)
+
         case .checkUnsavedChanges?:
-            return [StudioReply.behaviors(requestID, .with { $0.checkUnsavedChanges = false })]
+            return [StudioReply.behaviors(requestID, .with {
+                $0.checkUnsavedChanges = behavioursHaveUnsavedChanges
+            })]
+
         case .saveChanges?:
+            savedCustomBehaviourPool = customBehaviourPool
             return [StudioReply.behaviors(requestID, .with {
                 $0.saveChanges = .with { $0.ok = true }
-            })]
+            })] + clearBehavioursUnsavedChanges()
+
         case .discardChanges?:
+            customBehaviourPool = savedCustomBehaviourPool
             return [StudioReply.behaviors(requestID, .with { $0.discardChanges = true })]
+                + clearBehavioursUnsavedChanges()
+
         case .listAllBehaviors?, .getBehaviorDetails?, nil:
             return [StudioReply.error(.rpcNotFound, requestID: requestID)]
         }
+    }
+
+    /// `behaviors.set_custom_behavior` — write fields into one slot's RAM config.
+    ///
+    /// Two passes, validate then apply, so a bad field leaves nothing
+    /// half-applied: the firmware's own shape, and the reason a rejected edit is
+    /// atomic.
+    private mutating func setCustomBehaviour(
+        _ edit: Zmk_Behaviors_SetCustomBehaviorRequest,
+        requestID: UInt32
+    ) -> [Zmk_Studio_Response] {
+        // Found by local_id alone, claimed or not — the firmware's
+        // `find_runtime_slot` does not ask, so a write aimed at an unclaimed spare
+        // is accepted and stored invisibly rather than answering NOT_FOUND. Only
+        // an id that is no pool slot at all is NOT_FOUND.
+        guard let index = customBehaviourPool.firstIndex(where: { $0.id == edit.id }) else {
+            return [StudioReply.behaviors(requestID, .with {
+                $0.setCustomBehavior = .setCustomBehaviorRespNotFound
+            })]
+        }
+
+        // Pass 1 — validate. A `key` the kind's schema does not contain is skipped
+        // here and in pass 2: the firmware ignores unknown keys on purpose
+        // (forward-compatibility), so they are neither stored nor rejected.
+        for field in edit.config {
+            guard let descriptor = customBehaviourPool[index].kind.field(field.key) else { continue }
+            guard descriptor.accepts(field.value) else {
+                return [StudioReply.behaviors(requestID, .with {
+                    $0.setCustomBehavior = .setCustomBehaviorRespInvalidParameters
+                })]
+            }
+        }
+
+        // Pass 2 — apply.
+        for field in edit.config {
+            guard let descriptor = customBehaviourPool[index].kind.field(field.key) else { continue }
+            customBehaviourPool[index].values[descriptor.key] = field.value
+        }
+
+        // The optional rename. Absent means "leave the name alone", which is what
+        // keeps a config-only edit from clearing it.
+        if edit.hasDisplayName {
+            customBehaviourPool[index].name = edit.displayName
+        }
+
+        return [StudioReply.behaviors(requestID, .with {
+            $0.setCustomBehavior = .setCustomBehaviorRespOk
+        })] + markBehavioursUnsavedChanges()
+    }
+
+    /// `behaviors.add_custom_behavior` — claim the first free spare of `kind`.
+    private mutating func addCustomBehaviour(
+        _ addition: Zmk_Behaviors_AddCustomBehaviorRequest,
+        requestID: UInt32
+    ) -> [Zmk_Studio_Response] {
+        // No unclaimed spare of that kind answers NO_SPACE — including for a
+        // `kind` that names no pooled family at all. `behaviors.proto` claims
+        // INVALID_PARAMETERS for that case, but the firmware's loop simply finds
+        // no slot and says NO_SPACE; the fixture follows the firmware, because a
+        // client that trusted the comment would report a typo'd kind as a bad
+        // value.
+        guard let index = customBehaviourPool.firstIndex(where: {
+            !$0.isClaimed && $0.kind.rawValue == addition.kind
+        }) else {
+            return [StudioReply.behaviors(requestID, .with {
+                $0.addCustomBehavior = .with { $0.err = .addCustomBehaviorErrNoSpace }
+            })]
+        }
+
+        // The seed config is validated before anything is claimed, so a rejected
+        // add leaves the pool exactly as it was.
+        for field in addition.config {
+            guard let descriptor = customBehaviourPool[index].kind.field(field.key) else { continue }
+            guard descriptor.accepts(field.value) else {
+                return [StudioReply.behaviors(requestID, .with {
+                    $0.addCustomBehavior = .with { $0.err = .addCustomBehaviorErrInvalidParameters }
+                })]
+            }
+        }
+
+        customBehaviourPool[index].isClaimed = true
+        customBehaviourPool[index].name = addition.displayName
+        for field in addition.config {
+            guard let descriptor = customBehaviourPool[index].kind.field(field.key) else { continue }
+            customBehaviourPool[index].values[descriptor.key] = field.value
+        }
+
+        let claimed = customBehaviourPool[index]
+        return [StudioReply.behaviors(requestID, .with {
+            $0.addCustomBehavior = .with {
+                $0.ok = .with {
+                    $0.id = claimed.id
+                    $0.behavior = claimed.proto
+                }
+            }
+        })] + markBehavioursUnsavedChanges()
+    }
+
+    /// `behaviors.remove_custom_behavior` — free a claimed slot back to a spare.
+    private mutating func removeCustomBehaviour(
+        _ removal: Zmk_Behaviors_RemoveCustomBehaviorRequest,
+        requestID: UInt32
+    ) -> [Zmk_Studio_Response] {
+        guard let index = customBehaviourPool.firstIndex(where: {
+            $0.id == removal.id && $0.isClaimed
+        }) else {
+            return [StudioReply.behaviors(requestID, .with {
+                $0.removeCustomBehavior = .with { $0.err = .removeCustomBehaviorErrNotFound }
+            })]
+        }
+
+        // Freed, not reset: the firmware leaves the slot's config RAM alone (an
+        // unclaimed slot is hidden, so it is harmless) and a later claim seeds only
+        // the fields it is given. The name does go, because it belonged to the
+        // instance that was deleted.
+        customBehaviourPool[index].isClaimed = false
+        customBehaviourPool[index].name = ""
+
+        return [StudioReply.behaviors(requestID, .with {
+            $0.removeCustomBehavior = .with { $0.ok = Zmk_Behaviors_RemoveCustomBehaviorOk() }
+        })] + markBehavioursUnsavedChanges()
     }
 
     // MARK: - combos
 
     /// The fork's `combos` subsystem.
     ///
-    /// Like the runtime-behaviour pool: present, and empty until ticket 14 gives
-    /// it content. A stock keyboard answers `RPC_NOT_FOUND` for every tag in the
-    /// subsystem, which is the capability the probe is asking about.
-    private func respond(to request: Zmk_Combos_Request, requestID: UInt32) -> [Zmk_Studio_Response] {
+    /// A stock keyboard has no such subsystem, so every tag in it — including the
+    /// read the Capability Probe uses — answers `RPC_NOT_FOUND` (ADR 0002: that is
+    /// the only "unsupported" the protocol has).
+    private mutating func respond(
+        to request: Zmk_Combos_Request,
+        requestID: UInt32
+    ) -> [Zmk_Studio_Response] {
         guard persona.firmware == .temperFork, let requestType = request.requestType else {
             return [StudioReply.error(.rpcNotFound, requestID: requestID)]
         }
 
         switch requestType {
         case .getCombos:
+            return [StudioReply.combos(requestID, .with { $0.getCombos = comboPool() })]
+
+        case .setCombo(let edit):
+            return setCombo(edit, requestID: requestID)
+
+        case .addCombo(let addition):
+            return addCombo(addition, requestID: requestID)
+
+        case .removeCombo(let removal):
+            return removeCombo(removal, requestID: requestID)
+
+        case .checkUnsavedChanges:
             return [StudioReply.combos(requestID, .with {
-                $0.getCombos = .with {
-                    $0.combos = []
-                    $0.maxCombos = 0
-                    $0.maxKeysPerCombo = 0
-                }
+                $0.checkUnsavedChanges = combosHaveUnsavedChanges
             })]
-        case .setCombo:
+
+        case .saveChanges:
+            savedCombos = combos
+            return [StudioReply.combos(requestID, .with {
+                $0.saveChanges = .with { $0.ok = true }
+            })] + clearCombosUnsavedChanges()
+
+        case .discardChanges:
+            combos = savedCombos
+            return [StudioReply.combos(requestID, .with { $0.discardChanges = true })]
+                + clearCombosUnsavedChanges()
+        }
+    }
+
+    /// The pool as `get_combos` reports it: the occupied slots, each with its own
+    /// index, and the two capacity numbers.
+    ///
+    /// Empty slots are **absent**, not present-and-empty (glossary: *Slot*), and
+    /// the entries are ordered by index so a client can render a list without
+    /// sorting it again.
+    private func comboPool() -> Zmk_Combos_Combos {
+        .with {
+            $0.combos = combos.sorted { $0.key < $1.key }.map { index, combo in
+                .with {
+                    $0.index = index
+                    $0.combo = combo
+                }
+            }
+            $0.maxCombos = TemperForkPool.comboCapacity
+            $0.maxKeysPerCombo = TemperForkPool.comboMaxKeys
+        }
+    }
+
+    /// What the firmware's `combo_from_proto` decided about a wire combo.
+    private enum ComboResolution {
+        case resolved(Zmk_Combos_Combo)
+        case rejected(Zmk_Combos_SetComboResponse)
+    }
+
+    /// The bounds the firmware applies to a combo, in its order, and **nothing
+    /// else**.
+    ///
+    /// The gaps this function deliberately reproduces are what makes the fixture
+    /// useful, so they are listed rather than left to be discovered:
+    ///
+    /// - `timeout_ms`, `require_prior_idle_ms`, `layers` and `slow_release` are
+    ///   copied into the slot exactly as sent. `combo_from_proto` assigns them
+    ///   straight through and `zmk_combos_set` never looks at them, so an
+    ///   out-of-range timeout, a prior-idle value below its −1 floor or a layer
+    ///   mask naming layers the keyboard does not have is **stored, not refused**.
+    ///   Tickets 15/20 own that validation, and a test pins this so a later agent
+    ///   cannot "helpfully" add it here.
+    /// - duplicate key positions are accepted: each position is bounded, the set
+    ///   is never checked.
+    ///
+    /// What IS checked: the wire array's capacity (`ZMK_COMBO_MAX_KEYS`), that a
+    /// binding is present, that the behaviour is one this keyboard knows, the
+    /// per-combo key count, and each key position against the keymap's length.
+    ///
+    /// One further difference from the firmware, stated so it is not mistaken for
+    /// the same kind of oversight: the firmware also runs
+    /// `zmk_behavior_validate_binding`, which compares the binding's parameters
+    /// with the behaviour's metadata and can answer `INVALID_PARAMETERS`. This
+    /// device does not model HID-usage or layer-id parameter ranges anywhere — the
+    /// keymap path has not since ticket 07 — so that code is never produced.
+    private static func resolve(_ combo: Zmk_Combos_Combo) -> ComboResolution {
+        guard combo.keyPositions.count <= TemperForkPool.comboKeyPositionLimit else {
+            return .rejected(.setComboRespInvalidLocation)
+        }
+        guard combo.hasBinding else {
+            return .rejected(.setComboRespInvalidBehavior)
+        }
+        guard TemperProfile.isKnownBehaviour(localID: combo.binding.behaviorID) else {
+            return .rejected(.setComboRespInvalidBehavior)
+        }
+        guard combo.keyPositions.count >= 1,
+              combo.keyPositions.count <= Int(TemperForkPool.comboMaxKeys)
+        else {
+            return .rejected(.setComboRespInvalidLocation)
+        }
+        let keyPositions = Int32(TemperProfile.keyPositionCount)
+        guard combo.keyPositions.allSatisfy({ $0 >= 0 && $0 < keyPositions }) else {
+            return .rejected(.setComboRespInvalidLocation)
+        }
+        return .resolved(combo)
+    }
+
+    /// `combos.set_combo` — write the combo occupying `index`, creating it there if
+    /// the slot is empty.
+    private mutating func setCombo(
+        _ edit: Zmk_Combos_SetComboRequest,
+        requestID: UInt32
+    ) -> [Zmk_Studio_Response] {
+        guard edit.hasCombo else {
             return [StudioReply.combos(requestID, .with {
                 $0.setCombo = .setComboRespInvalidLocation
             })]
-        case .addCombo:
+        }
+
+        let combo: Zmk_Combos_Combo
+        switch Self.resolve(edit.combo) {
+        case .resolved(let resolved):
+            combo = resolved
+        case .rejected(let code):
+            return [StudioReply.combos(requestID, .with { $0.setCombo = code })]
+        }
+
+        guard edit.index < TemperForkPool.comboCapacity else {
+            return [StudioReply.combos(requestID, .with {
+                $0.setCombo = .setComboRespInvalidLocation
+            })]
+        }
+
+        // On an empty slot this CREATES the combo at that index — the firmware's
+        // `zmk_combos_set` marks the slot used — which is what lets a client fill
+        // a sparse pool rather than only append to it.
+        combos[edit.index] = combo
+
+        return [StudioReply.combos(requestID, .with { $0.setCombo = .setComboRespOk })]
+            + markCombosUnsavedChanges()
+    }
+
+    /// `combos.add_combo` — claim the lowest free slot.
+    private mutating func addCombo(
+        _ addition: Zmk_Combos_AddComboRequest,
+        requestID: UInt32
+    ) -> [Zmk_Studio_Response] {
+        // Every conversion failure becomes INVALID_PARAMETERS here: `add_combo`
+        // flattens `combo_from_proto`'s three codes into its own single "bad
+        // request" code (the firmware's `add_combo` does exactly that), so a
+        // 5-key combo and an unknown behaviour are indistinguishable to an add.
+        guard addition.hasCombo,
+              case .resolved(let combo) = Self.resolve(addition.combo)
+        else {
+            return [StudioReply.combos(requestID, .with {
+                $0.addCombo = .with { $0.err = .addComboErrInvalidParameters }
+            })]
+        }
+
+        guard let index = (0..<TemperForkPool.comboCapacity).first(where: { combos[$0] == nil }) else {
             return [StudioReply.combos(requestID, .with {
                 $0.addCombo = .with { $0.err = .addComboErrNoSpace }
             })]
-        case .removeCombo:
+        }
+
+        combos[index] = combo
+
+        return [StudioReply.combos(requestID, .with {
+            $0.addCombo = .with {
+                $0.ok = .with {
+                    $0.index = index
+                    // The reply echoes the combo as sent, which is what the
+                    // firmware returns (`resp.result.ok.combo = add_req->combo`).
+                    $0.combo = addition.combo
+                }
+            }
+        })] + markCombosUnsavedChanges()
+    }
+
+    /// `combos.remove_combo` — free a slot. Out of range and already-empty both
+    /// answer INVALID_INDEX, because the firmware maps `-EINVAL` and `-ENOENT` to
+    /// the same code.
+    private mutating func removeCombo(
+        _ removal: Zmk_Combos_RemoveComboRequest,
+        requestID: UInt32
+    ) -> [Zmk_Studio_Response] {
+        guard removal.index < TemperForkPool.comboCapacity,
+              combos.removeValue(forKey: removal.index) != nil
+        else {
             return [StudioReply.combos(requestID, .with {
                 $0.removeCombo = .with { $0.err = .removeComboErrInvalidIndex }
             })]
-        case .checkUnsavedChanges:
-            return [StudioReply.combos(requestID, .with { $0.checkUnsavedChanges = false })]
-        case .saveChanges:
-            return [StudioReply.combos(requestID, .with {
-                $0.saveChanges = .with { $0.ok = true }
-            })]
-        case .discardChanges:
-            return [StudioReply.combos(requestID, .with { $0.discardChanges = true })]
         }
+
+        return [StudioReply.combos(requestID, .with {
+            $0.removeCombo = .with { $0.ok = Zmk_Combos_RemoveComboOk() }
+        })] + markCombosUnsavedChanges()
     }
 
     // MARK: - Changes and stock settings
@@ -517,6 +915,46 @@ struct SyntheticDeviceState: Sendable {
         return [StudioReply.unsavedChanges(false)]
     }
 
+    /// Flips the combos subsystem's **Unsaved Changes** on and says so, once.
+    ///
+    /// Once per flip, not once per edit: the firmware raises the notification on
+    /// every write, but a client that is already showing "unsaved" learns nothing
+    /// from a repeat, and the keymap path here has reported flips since ticket 07.
+    /// The flag itself is what `check_unsaved_changes` answers.
+    private mutating func markCombosUnsavedChanges() -> [Zmk_Studio_Response] {
+        guard !combosHaveUnsavedChanges else { return [] }
+        combosHaveUnsavedChanges = true
+        return [StudioReply.combosUnsavedChanges(true)]
+    }
+
+    private mutating func clearCombosUnsavedChanges() -> [Zmk_Studio_Response] {
+        guard combosHaveUnsavedChanges else { return [] }
+        combosHaveUnsavedChanges = false
+        return [StudioReply.combosUnsavedChanges(false)]
+    }
+
+    /// Flips the behaviours subsystem's **Unsaved Changes** on and says so, once.
+    private mutating func markBehavioursUnsavedChanges() -> [Zmk_Studio_Response] {
+        guard !behavioursHaveUnsavedChanges else { return [] }
+        behavioursHaveUnsavedChanges = true
+        return [StudioReply.behavioursUnsavedChanges(true)]
+    }
+
+    private mutating func clearBehavioursUnsavedChanges() -> [Zmk_Studio_Response] {
+        guard behavioursHaveUnsavedChanges else { return [] }
+        behavioursHaveUnsavedChanges = false
+        return [StudioReply.behavioursUnsavedChanges(false)]
+    }
+
+    /// **Stock Settings**: the compiled-in keymap, written to NVS rather than left
+    /// pending, so nothing is unsaved afterwards.
+    ///
+    /// The firmware's `core.reset_settings` calls every subsystem's settings-reset
+    /// hook too, which empties the combo pool (`zmk_combos_reset_settings` deletes
+    /// the persisted records and reseeds from the devicetree — and this keymap
+    /// declares no combos) and returns the behaviour pool to twelve unclaimed
+    /// spares (`zmk_behavior_runtime_reset_settings`; the pool has no
+    /// `runtime-default-active` nodes to reseed).
     private mutating func restoreStockSettings() -> [Zmk_Studio_Response] {
         let stock = TemperProfile.stockLayers()
         layers = stock
@@ -528,7 +966,17 @@ struct SyntheticDeviceState: Sendable {
             freeLayerIDs: TemperProfile.reservedLayerIDs,
             removedLayers: [:]
         )
+
+        combos = [:]
+        savedCombos = [:]
+
+        let behaviourPool = Self.makeCustomBehaviourPool()
+        customBehaviourPool = behaviourPool
+        savedCustomBehaviourPool = behaviourPool
+
         return clearUnsavedChanges()
+            + clearCombosUnsavedChanges()
+            + clearBehavioursUnsavedChanges()
     }
 
     private mutating func apply(_ snapshot: KeymapSnapshot) {

@@ -19,7 +19,12 @@ import SwiftProtobuf
 ///
 /// Bindings are named the way the devicetree names them (`&kp Q`,
 /// `&mt LEFT_GUI A`, `&lt 1 ESCAPE`) so the table below can be read against the
-/// firmware's own keymap line by line.
+/// firmware's own keymap line by line — with two deliberate exceptions, both on
+/// the `NAV` layer: `&bspc_del` (a `zmk,behavior-mod-morph`:
+/// Shift+Backspace → Delete) and `&super_bspc` (Shift+Backspace → Cmd+Backspace)
+/// are stored as their primary `&kp BACKSPACE`, because this profile's behaviour
+/// table has no mod-morph entry to name them with and a mod-morph binding carries
+/// no cells of its own. Every other cell is the keymap's.
 enum TemperProfile {
     /// What `core.get_device_info` reports — the firmware's keyboard name, which
     /// is what connect-time Temper recognition (ticket 18) will match on.
@@ -58,6 +63,29 @@ enum TemperProfile {
 
     /// The behaviour table, in the order the device hands out ids.
     static let behaviours = TemperBehaviour.allCases
+
+    /// Whether `localID` names a behaviour this keyboard knows.
+    ///
+    /// Two sources, because a binding may target either: the built-in table, and
+    /// the runtime pool's twelve slots. The pool's devices are in the firmware's
+    /// local-id map from boot — `zmk_behavior_find_behavior_name_from_local_id`
+    /// does not care whether a spare has been claimed — so a keymap or combo that
+    /// quotes a pool id resolves, and one that quotes nothing this keyboard has
+    /// does not.
+    static func isKnownBehaviour(localID: Int32) -> Bool {
+        guard localID >= 0 else { return false }
+        let id = UInt32(localID)
+        if TemperBehaviour(rawValue: id) != nil { return true }
+        let poolIDs = customBehaviourLocalIDs
+        return poolIDs.contains(id)
+    }
+
+    /// The local ids the runtime pool occupies: `spareCount` per kind, in
+    /// `TemperForkPool.customBehaviourKinds` order, following the built-in table.
+    static var customBehaviourLocalIDs: [UInt32] {
+        let first = (behaviours.map(\.localID).max() ?? 0) + 1
+        return (0..<TemperForkPool.customBehaviourCapacity).map { first + $0 }
+    }
 
     /// The bindings a newly created layer starts with: `&none` everywhere, which
     /// is what a layer that has just claimed a Reserved Layer holds.
@@ -418,7 +446,12 @@ enum TemperBehaviour: UInt32, Sendable, CaseIterable {
     /// A HID-usage parameter accepting both pages: keyboard usages up to
     /// `HID_USAGE_KEY_KEYBOARD_MAX` (0xE7), then consumer usages up to
     /// `HID_USAGE_KEY_CONSUMER_MAX` (0x29C).
-    private static let keyUsage = Zmk_Behaviors_BehaviorParameterValueDescription.with {
+    ///
+    /// Not private because a *runtime pool* behaviour borrows it: a hold-tap and a
+    /// sticky key both wrap `&kp`, so both report this same description for the
+    /// cells their sub-binding takes (`hold_tap_parameter_metadata`,
+    /// `sticky_key_parameter_domains`).
+    static let keyUsage = Zmk_Behaviors_BehaviorParameterValueDescription.with {
         $0.name = "Key"
         $0.hidUsage = .with {
             $0.keyboardMax = 0xE7

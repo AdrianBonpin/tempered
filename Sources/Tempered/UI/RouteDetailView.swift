@@ -29,6 +29,13 @@ struct RouteDetailView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         if let unavailability {
                             closedCard(unavailability)
+                        } else if route == .behaviours {
+                            // Ticket 16: the runtime-behaviour pool, its
+                            // per-kind availability and the form generated
+                            // from the keyboard's own ConfigSchema. Combos
+                            // (15) keeps the shell note until its ticket
+                            // lands.
+                            BehavioursView(session: session)
                         } else {
                             openCard
                         }

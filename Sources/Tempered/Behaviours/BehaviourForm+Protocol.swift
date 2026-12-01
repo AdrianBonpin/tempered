@@ -39,11 +39,21 @@ extension BehaviourForm {
         var control = control(for: config.schema)
         let value = value(from: config.value)
 
-        // A value whose shape does not match its schema cannot be rendered as an
-        // editor without corrupting it on the next save — so it is shown, and
-        // explained, and left out of the write. This is the one place the client
-        // overrules the device, and it overrules it by refusing to guess.
-        if control.isEditable, !value.matches(control) {
+        // A HID usage carries no schema that bounds it — `ConfigSchema` is
+        // documented as "one variant per ConfigValue variant" and has none for
+        // `hid_usage` — so there is nothing to build an editor from, and a
+        // second-best bound would be the wrong one: a usage's real bound is a
+        // page and an id inside it (`HIDUsage`), and clamping `0x70014` against a
+        // bare maximum produces a number no page has. It is shown, named, and
+        // left out of the write.
+        if case .hidUsage = value {
+            control = .readOnly(.hidUsage)
+        } else if control.isEditable, !value.matches(control) {
+            // A value whose shape does not match its schema cannot be rendered as
+            // an editor without corrupting it on the next save — so it is shown,
+            // and explained, and left out of the write. This is the one place the
+            // client overrules the device, and it overrules it by refusing to
+            // guess.
             control = .readOnly(.unrecognisedValue)
         }
 
@@ -108,7 +118,11 @@ extension BehaviourForm {
         case .enumValue(let index)?: .choice(index: index)
         case .positions(let positions)?: .keyPositions(positions.positions)
         case .behaviorRef(let reference)?: .behaviourReference(reference.behaviorID)
-        case .hidUsage?, nil: .unrecognised
+        // The usage travels exactly as the device spelled it — bare or
+        // page-prefixed — because naming it is a read, and re-spelling it is how
+        // the picker used to mangle a value the firmware then refused.
+        case .hidUsage(let usage)?: .hidUsage(usage)
+        case nil: .unrecognised
         }
     }
 
@@ -144,6 +158,12 @@ extension BehaviourFieldValue {
             .with { $0.positions = .with { $0.positions = positions } }
         case .behaviourReference(let id):
             .with { $0.behaviorRef = .with { $0.behaviorID = id } }
+        case .hidUsage(let usage):
+            // Never reached for a writable field — a usage has no schema that
+            // bounds it, so it is read-only (see `BehaviourReadOnlyReason.hidUsage`).
+            // It carries the number the device sent, unchanged, so that a future
+            // seam that does write one cannot re-spell it into a refused value.
+            .with { $0.hidUsage = usage }
         case .unrecognised:
             // Never reached for a writable field — `writableFields` excludes a
             // value the client cannot read — but an empty `ConfigValue` is what

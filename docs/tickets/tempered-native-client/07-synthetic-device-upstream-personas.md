@@ -9,7 +9,7 @@
 **Seams:** Synthetic Device (spec seam 3). Catches client correctness against a faithful server; becomes the fixture for seams 2 and 6. Misses real firmware behavior — fidelity is tested against recorded protocol expectations.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/10
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] The synthetic device serves device info, lock state with change notification, behaviour listing/details, physical layouts, and keymap layers/bindings

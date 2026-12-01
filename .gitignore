@@ -1,0 +1,22 @@
+# Generated project — regenerate with scripts/generate.sh (ADR 0001).
+# Never commit the .xcodeproj.
+Tempered.xcodeproj/
+*.xcodeproj/
+*.xcworkspace/
+
+# Build output
+.build/
+build/
+DerivedData/
+*.xcarchive
+*.dSYM.zip
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+
+# Ticket-run bookkeeping
+docs/tickets/*/run-state.md
+
+# macOS
+.DS_Store

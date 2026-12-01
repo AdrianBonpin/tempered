@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# E2E: run the XCUITest bundle (TemperedUITests).
+#
+# macOS has no headless XCUITest, so this needs an Aqua GUI login session —
+# over SSH, a console login must exist for the user. Ticket 23 owns the full
+# critical-flow suite and the hosted-runner question; ticket 01 ships one
+# launch test to prove the target runs.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
+
+require_tool xcodebuild xcodegen
+require_project
+
+echo "==> xcodebuild test (TemperedUITests only)"
+xcodebuild_run test -only-testing:TemperedUITests
+echo "==> UI tests passed"

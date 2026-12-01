@@ -9,8 +9,8 @@
 **Seams:** Synthetic Device (seam 3) + device-model validation (seam 4). Catches slot truthfulness and client-side validation of the firmware's unvalidated fields. Misses hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/21
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The route lists combos with sparse-index truth: absent slots absent, capacity shown, slot identity clear
 - [ ] The empty state says the keyboard has no combos and offers to add the first one

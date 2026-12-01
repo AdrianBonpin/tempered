@@ -94,6 +94,20 @@ final class KeymapModel {
         return document.label(forKey: selectedKey, in: layer).accessibility
     }
 
+    /// The selected binding in plain English — the sentence beside the keycap's
+    /// label, derived from the same metadata the Behaviour Picker is generated
+    /// from (`BindingPhrase`). `nil` until a key is selected; the sentence itself
+    /// degrades honestly (`Behaviour #12`) when the device never described the
+    /// behaviour that key carries.
+    var selectedPhrase: String? {
+        guard let document, let binding = selectedBinding else { return nil }
+        return BindingPhrase.phrase(
+            for: binding,
+            behaviours: catalog?.metadata ?? [:],
+            layerNames: document.layerNames
+        )
+    }
+
     /// Loads everything the canvas draws.
     ///
     /// Called when the route appears, and again only when the session publishes a

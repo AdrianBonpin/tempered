@@ -9,7 +9,7 @@
 **Seams:** None — documentation, verified by review against the spec's Docs & Communication section.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/4
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] README replaces the seeded handoff text: what Tempered is, Demo Mode pitch, build instructions, protocol notes with the framing grammar, license and security pointers

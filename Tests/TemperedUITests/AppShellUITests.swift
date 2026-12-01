@@ -79,10 +79,6 @@ final class AppShellUITests: XCTestCase {
         let scan = app.buttons["connect.transport.ble.scan"]
         XCTAssertTrue(scan.exists, "the BLE section must offer a scan")
         XCTAssertTrue(scan.isEnabled, "scanning needs no permission until the button is pressed")
-        XCTAssertTrue(
-            string(app.staticTexts["connect.transport.ble.copy"]).contains("ZMK Studio service"),
-            "the section must say the scan is filtered on the Studio service"
-        )
         XCTAssertEqual(
             string(app.staticTexts["connect.transport.ble.empty"]),
             "No keyboards listed yet. Press Scan; the keyboard must be switched on and paired with this Mac.",
@@ -94,10 +90,6 @@ final class AppShellUITests: XCTestCase {
         // reports an answer — either a port, or that there is none.
         let usbStatus = app.staticTexts["connect.transport.usb.status"]
         XCTAssertTrue(usbStatus.exists, "the USB serial transport section should be present")
-        XCTAssertTrue(
-            string(app.staticTexts["connect.transport.usb.copy"]).contains("CDC-ACM"),
-            "the section must say what it lists"
-        )
         let refresh = app.buttons["connect.transport.usb.refresh"]
         XCTAssertTrue(refresh.exists, "the serial section must offer a Refresh")
         XCTAssertTrue(refresh.isEnabled, "listing serial ports needs no permission")
@@ -119,6 +111,129 @@ final class AppShellUITests: XCTestCase {
         // Nothing is connected, so there is no shell and no banner yet.
         XCTAssertFalse(app.staticTexts["demo.banner"].exists)
         XCTAssertFalse(app.staticTexts["route.keymap.title"].exists)
+
+        // The two paragraphs that used to sit under each header are behind a "?"
+        // now, so neither is on screen until one is asked for. What answers
+        // without a click is the pill above and the empty-state sentence asserted
+        // above — that is the split `TransportHelpTests` pins.
+        XCTAssertFalse(app.staticTexts["connect.transport.ble.copy"].exists)
+        XCTAssertFalse(app.staticTexts["connect.transport.usb.copy"].exists)
+    }
+
+    // MARK: - The "?" beside each transport
+
+    /// The explanation is behind a click by design, so the control that hides it
+    /// has to be a control: a labelled button, openable and closable without a
+    /// mouse, whose popover says the paragraph the section used to print.
+    ///
+    /// The keyboard half is asserted the only way XCUITest can: Escape closes the
+    /// popover (the system's own dismissal, not a mouse click), and the popover's
+    /// own Close button is a button — so neither opening nor dismissing the
+    /// explanation depends on a pointer being present.
+    @MainActor
+    func testTheQuestionMarkExplainsEachTransportOnDemand() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        XCTAssertTrue(waitUntilExists(app.buttons["connect.demo.start"], timeout: 30))
+        if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
+
+        // A glyph is not a name: the control must announce what it explains, and
+        // the two controls must be distinguishable from each other.
+        let bleHelp = app.buttons["connect.transport.ble.help"]
+        XCTAssertTrue(waitUntilExists(bleHelp, timeout: 10), "the BLE section must offer its explanation")
+        XCTAssertEqual(bleHelp.elementType, .button, "the \"?\" must be a button, not a drawn glyph")
+        XCTAssertTrue(bleHelp.isEnabled)
+        XCTAssertEqual(bleHelp.label, "How Bluetooth LE works", "VoiceOver must hear the question, not the character")
+
+        // Closed to begin with — the fact is the pill, the explanation is the
+        // click.
+        XCTAssertFalse(app.staticTexts["connect.transport.ble.copy"].exists)
+        XCTAssertEqual(string(app.staticTexts["connect.transport.ble.status"]), "Not scanning")
+
+        bleHelp.click()
+
+        let bleCopy = app.staticTexts["connect.transport.ble.copy"]
+        XCTAssertTrue(waitUntilExists(bleCopy, timeout: 10), "the \"?\" must open the explanation")
+        let bleExplanation = string(bleCopy)
+        XCTAssertTrue(
+            bleExplanation.contains("ZMK Studio service"),
+            "the explanation must say the scan is filtered on the Studio service: got \(bleExplanation)"
+        )
+        XCTAssertTrue(
+            bleExplanation.contains("System Settings"),
+            "the explanation must say where to pair the keyboard: got \(bleExplanation)"
+        )
+
+        // Escape dismisses it: the pointer is not the only way out.
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        XCTAssertTrue(waitUntilGone(bleCopy, timeout: 5), "Escape must close the explanation")
+
+        // The USB section explains its own transport, and its Close button is a
+        // control, not a decoration.
+        let usbHelp = app.buttons["connect.transport.usb.help"]
+        XCTAssertTrue(usbHelp.exists, "the USB section must offer its explanation")
+        XCTAssertEqual(usbHelp.elementType, .button)
+        XCTAssertEqual(usbHelp.label, "How USB serial works")
+        XCTAssertNotEqual(bleHelp.label, usbHelp.label, "two identical labels would be one control twice")
+
+        XCTAssertFalse(app.staticTexts["connect.transport.usb.copy"].exists)
+        let usbStatus = app.staticTexts["connect.transport.usb.status"]
+        XCTAssertTrue(usbStatus.exists, "the pill answers without opening anything")
+        XCTAssertTrue(waitForSerialListing(in: app), "the serial section still reaches an answer with its copy hidden")
+
+        usbHelp.click()
+
+        let usbCopy = app.staticTexts["connect.transport.usb.copy"]
+        XCTAssertTrue(waitUntilExists(usbCopy, timeout: 10), "the \"?\" must open the explanation")
+        XCTAssertTrue(
+            string(usbCopy).contains("CDC-ACM"),
+            "the explanation must say what the section lists: got \(string(usbCopy))"
+        )
+
+        let close = app.buttons["connect.transport.usb.copy.close"]
+        XCTAssertTrue(close.exists, "the popover must be dismissable by a control, not only by clicking away")
+        close.click()
+        XCTAssertTrue(waitUntilGone(usbCopy, timeout: 5), "Close must close the explanation")
+
+        // The empty-state sentence is the one thing that never moved behind the
+        // "?": a first run learns its answer with no click at all.
+        if app.staticTexts["connect.transport.usb.empty"].exists {
+            XCTAssertTrue(string(app.staticTexts["connect.transport.usb.empty"]).contains("No serial devices found"))
+        }
+    }
+
+    // MARK: - The failure a dropped link leaves at the top
+
+    /// The shape of the top-level failure block on a session that has not failed:
+    /// nothing is claimed, and nothing offers a Reconnect.
+    ///
+    /// The positive half — a real transport failure rendering `connect.failure`
+    /// and an enabled `connect.reconnect` at the top — cannot be driven from here.
+    /// Producing it means a live link dying: a keyboard on the end of a cable or a
+    /// radio, which the harness does not have, and the alternatives (a launch flag
+    /// or a test-only failure state) would be a second connect path in the app
+    /// purely for a test. The session half is already proven where it can be —
+    /// `SerialSessionConnectTests.testAnUnplugIsAVisibleFailureWithReconnectOffered`
+    /// and `BLESessionConnectTests` pin the message and the reconnect target, and
+    /// this screen renders exactly those two values.
+    @MainActor
+    func testAnUnfailedConnectScreenClaimsNoFailureAndOffersNoReconnect() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        XCTAssertTrue(waitUntilExists(app.staticTexts["app.title"], timeout: 30))
+        if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
+
+        XCTAssertFalse(app.staticTexts["connect.failure"].exists, "nothing has failed yet")
+        XCTAssertFalse(app.buttons["connect.reconnect"].exists, "there is nothing to reconnect to yet")
+        // A Demo Mode start that failed is explained in the demo card, not here,
+        // and there is no failed demo either.
+        XCTAssertFalse(app.staticTexts["connect.demo.error"].exists)
+
+        let startDemo = app.buttons["connect.demo.start"]
+        XCTAssertTrue(startDemo.exists)
+        XCTAssertTrue(startDemo.isEnabled, "an empty failure block must not disable the screen's primary action")
     }
 
     // MARK: - Criteria 2 and 4: Demo Mode runs the shell under a banner

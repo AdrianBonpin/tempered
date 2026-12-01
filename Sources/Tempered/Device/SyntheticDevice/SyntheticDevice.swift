@@ -94,6 +94,15 @@ actor SyntheticDevice {
     /// The keymap the device currently holds.
     var keymap: Zmk_Keymap_Keymap { state.keymap() }
 
+    /// The combos the device currently holds, by slot index.
+    ///
+    /// Sparse: a missing index is an empty slot. This is the device's own state,
+    /// for asserting what a write did without asking it again over the wire.
+    var combos: [UInt32: Zmk_Combos_Combo] { state.combos }
+
+    /// The twelve-slot runtime-behaviour pool, claimed and unclaimed alike.
+    var customBehaviours: [TemperCustomBehaviourSlot] { state.customBehaviourPool }
+
     /// The requests answered so far, in arrival order.
     var requestLog: [Zmk_Studio_Request] { log }
 

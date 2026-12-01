@@ -1,0 +1,113 @@
+# Tempered
+
+A native macOS client for ZMK Studio: edit keymaps, combos and runtime
+behaviours on ZMK keyboards over BLE or USB, with a device-free demo mode.
+
+> Staging note: this file moves to the repository root (as `GLOSSARY.md`)
+> when the Tempered repository is created. Vocabulary carried from the
+> firmware repo is marked as such.
+
+## Language
+
+**Tempered**:
+The application this repository builds — a native macOS (SwiftUI/AppKit, no
+WebView) client for ZMK Studio.
+_Avoid_: "zmk-studio-native" (retired working title), "the native app",
+"the studio rewrite".
+
+**Demo Mode**:
+A fully interactive editor session running against a **Synthetic Device**
+with no hardware attached, always marked by a visible banner.
+_Avoid_: "offline mode", "test mode", "sandbox".
+
+**Synthetic Device**:
+The in-process implementation of the ZMK Studio RPC surface that Demo Mode
+talks to, modelling a Temper.
+_Avoid_: "mock device", "fake keyboard", "demo backend".
+
+**Transport**:
+A byte path between Tempered and a keyboard — BLE GATT or USB CDC-ACM
+serial — carrying **Frames**.
+_Avoid_: "connection" when the byte path specifically is meant; "link"
+(that word belongs to the split's halves).
+
+**Frame**:
+The ZMK Studio wire envelope: SOF/EOF delimited, ESC byte-stuffed,
+containing one serialized protobuf message. It has no length field and no
+checksum.
+_Avoid_: "packet"; "message" when the envelope rather than the protobuf
+payload is meant.
+
+**Capability Probe**:
+Feature detection by request: ask the firmware for a fork-only subsystem
+and read `RPC_NOT_FOUND` as "unsupported". The only such mechanism — the
+protocol has no version negotiation.
+_Avoid_: "version check", "protocol negotiation" (none exists).
+
+**Quick-assign**:
+Select a key, pick a behaviour with sensible defaults; it applies
+immediately and selection advances to the next key in row order.
+_Avoid_: "remap mode" (Keychron's term for its flat-keycode flow).
+
+**Behaviour Picker**:
+The bottom panel where a key's behaviour and parameters are chosen,
+populated from the firmware's own behaviour metadata and rendered from its
+parameter schemas.
+_Avoid_: "keycode palette" (QMK's flat model, deliberately not built).
+
+**Slot**:
+An index-identified pool entry — a combo slot or a runtime-behaviour slot.
+Identity is the index; absent indices are empty slots, not
+present-and-empty ones.
+_Avoid_: "row"; "ID" when the integer index is meant.
+
+**Unsaved Changes**:
+Edits live in firmware RAM but not yet in NVS; disclosed by an unsolicited
+notification and cleared by save or discard.
+_Avoid_: "dirty state", "pending changes".
+
+**Stock Settings**:
+The firmware's compiled-in configuration. Reset restores them.
+_Avoid_: "factory reset"; "default keymap" (ambiguous with the devicetree
+Keymap itself).
+
+Carried from the firmware repo (`temper-case-and-config/GLOSSARY.md`),
+same meanings:
+
+**Keymap**: the authoritative description of what each key does on each
+layer. _Avoid_: "keymap file" for a copy of one.
+
+**Binding**: a behaviour plus up to two parameters; the unit the editor
+edits. _Avoid_: "keycode" for a binding.
+
+**Keycode**: a single HID usage value; only ever a parameter of a
+**Binding**. _Avoid_: using it to mean a behaviour.
+
+**Physical Layout**: the geometry a Keymap is drawn against — each key's
+position, size, rotation. _Avoid_: "layout" unqualified.
+
+**Reserved Layer**: a layer declared reserved with no bindings, kept in the
+Keymap so Studio can create layers at runtime. _Avoid_: "empty layer",
+"spare layer", "placeholder layer".
+
+## Relationships
+
+- A **Transport** carries **Frames** between Tempered and a keyboard's
+  Studio service.
+- A **Keymap** holds many layers; a layer holds one **Binding** per key
+  position.
+- A **Physical Layout** indexes the key positions of exactly one
+  **Keymap**.
+- A combo or runtime behaviour occupies one **Slot**.
+- **Demo Mode** binds the editor to a **Synthetic Device**; a connected
+  session binds it to a real keyboard through a **Transport**.
+
+## Flagged ambiguities
+
+- "Reset" vs "Discard" vs "Import" — three different verbs. Resolved: the
+  right-rail **Reset** restores **Stock Settings**; **Discard Unsaved
+  Changes** reloads RAM from NVS; **Import** applies a JSON document. None
+  of them means either of the others.
+- "Native" — resolved in the firmware repo's glossary: say "native macOS"
+  when platform-UI is meant. The existing Tauri client also builds a real
+  Mach-O bundle, so "native" alone claims nothing.

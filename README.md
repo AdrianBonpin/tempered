@@ -160,6 +160,19 @@ Scheme and target names are declared in `project.yml` — `xcodebuild -list` is 
 authoritative way to see them after any change to the project definition. The
 project defines three targets: the app, unit tests, and XCUITest UI tests.
 
+Build products do not land in the checkout. The scripts put DerivedData in
+`~/Library/Caches/Tempered/DerivedData-<checkout>-<hash>` — keyed per checkout,
+so parallel worktrees stay independent — because a checkout under `~/Documents`
+is inside a folder macOS protects, and an app launched from there asks for access
+to its own bundle resources every time it runs.
+
+Local builds are signed with the first development identity found in your
+keychain (`Apple Development`, then `Developer ID Application`), falling back to
+ad-hoc signing when there is none, as on CI. Ad-hoc signing changes the app's
+code identity on every rebuild, which is why macOS keeps re-asking for a folder
+you already allowed; a real identity keeps the permission. Release signing is the
+release pipeline's job, not these scripts'.
+
 Conventional helper scripts live under `scripts/` (generate, build, test, the
 protobuf codegen, and the bundled-layout generator). Where such a script exists,
 prefer it over hand-rolled commands; the `xcodegen` → `xcodebuild` flow above is

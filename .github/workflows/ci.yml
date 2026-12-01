@@ -9,6 +9,13 @@ on:
   push:
     branches: [prod]
 
+# The runner has no signing certificate, and does not need one: ad-hoc signing
+# keeps generate/build/test working, exactly as on a fresh machine. The build
+# scripts detect a development identity for local use; this pins CI to the
+# no-certificate fallback so it cannot change silently (scripts/_common.sh).
+env:
+  TEMPERED_CODE_SIGN_IDENTITY: none
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

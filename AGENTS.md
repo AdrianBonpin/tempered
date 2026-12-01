@@ -58,6 +58,30 @@ Notes:
   Committed generated code (the protocol messages, the bundled Temper layout) is
   committed deliberately, and must be reproducible from its script.
 
+Where build products live, and why it matters:
+
+- `scripts/_common.sh` keeps DerivedData **outside the checkout**, under
+  `~/Library/Caches/Tempered/DerivedData-<checkout>-<path-hash>`. It is keyed by
+  the checkout's own path, so worktrees building in parallel never share one
+  DerivedData, and a clone anywhere works. Do not move it back inside the repo:
+  a checkout under `~/Documents` is inside a macOS-protected folder (TCC,
+  `kTCCServiceSystemPolicyDocumentsFolder`), and an app launched from there is
+  prompted for access to its own bundle resources on every run. `.build/` is
+  still gitignored because older worktrees have DerivedData there — those
+  directories are stale, not the live build output. Override with
+  `DERIVED_DATA=/some/path`.
+- Local builds are signed with a real development identity when the keychain has
+  one: `Apple Development` first, then `Developer ID Application`, then ad-hoc.
+  Ad-hoc signing (the default in `project.yml`) leaves the app's designated
+  requirement as a bare `cdhash H"…"`, which changes on every rebuild, so macOS
+  cannot match a permission it already granted and re-asks for it each time a
+  local build runs. A real identity anchors that requirement to the certificate
+  and team, so a grant survives rebuilds. The same scripts run in CI, where no
+  certificate exists: ad-hoc is the fallback, and
+  `TEMPERED_CODE_SIGN_IDENTITY=none` forces it so that path can be tested. This
+  is local development signing only — release artifacts need Developer ID plus
+  hardened runtime and belong to the release pipeline (ticket 24).
+
 ## XCUITest needs a GUI login session
 
 The UI tests drive the real app, so they need a **local GUI (Aqua) session** — a

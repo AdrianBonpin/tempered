@@ -37,6 +37,14 @@ struct RouteDetailView: View {
                             // lands.
                             BehavioursView(session: session)
                         } else {
+                            // Ticket 15's Combos route goes here, and its model
+                            // must load keyed on `session.documentGeneration` the
+                            // way the Keymap and Behaviours routes do:
+                            // `combos.get_combos` is a **secured** handler too, so
+                            // a route that opened (or was already open) while the
+                            // keyboard was locked got `UNLOCK_REQUIRED` and needs
+                            // the unlock to re-read it. Combos has no model yet,
+                            // so there is nothing to key today.
                             openCard
                         }
                     }

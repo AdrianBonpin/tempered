@@ -158,6 +158,35 @@ final class EditorSession {
     /// every fork-only route is closed until a probe answers.
     private(set) var capabilities = ProbedCapabilities()
 
+    /// How many times this session has become **readable**: once when it went
+    /// live, and once more for each time its keyboard unlocked.
+    ///
+    /// Every route that reads secured data keys its load on this value
+    /// (`.task(id: session.documentGeneration)`), so "this session can be read
+    /// now" is one published fact that re-runs every load, rather than an
+    /// observer per model. It exists because a load is not a once-per-appearance
+    /// event after all: the keymap and the runtime-behaviour pool are **secured**
+    /// handlers, so a keyboard that was locked when its route appeared answered
+    /// `UNLOCK_REQUIRED`, the route rendered its failure, and the unlock that
+    /// fixed the keyboard told nobody who had already asked (ticket 17 follow-up
+    /// 2: "the app asked to unlock, I unlocked and the lock modal went away, but
+    /// the app still saying 'Keymap could not be read'").
+    ///
+    /// Monotonic and never reset, so a transition that happened while its route
+    /// was off screen cannot be missed by a view that keys on it later. It is
+    /// bumped in exactly two places, and both of them mean "the session can be
+    /// read now" (see `bumpDocumentGeneration()`):
+    ///
+    /// - a session became live — first connect and reconnect, once the
+    ///   handshake's capabilities are in hand (`observeSession`);
+    /// - a locked keyboard unlocked, **after** the deferred Capability Probes
+    ///   settle, so a route this unlock opens has its capabilities before its
+    ///   load runs.
+    ///
+    /// Not bumped when the keyboard locks again: the document in hand is still the
+    /// keyboard's own, and a re-read now would only be refused.
+    private(set) var documentGeneration = 0
+
     /// The demo persona for a live demo session, `nil` otherwise. Its presence is
     /// what makes the demo banner mandatory.
     private(set) var demo: DemoDeviceOption?
@@ -430,6 +459,11 @@ final class EditorSession {
     /// phase is checked rather than assumed.
     private func observeSession(of client: StudioClient) {
         sessionObserver?.cancel()
+        // A live session is a readable one, and its capabilities are already in
+        // hand (`begin` probes before it gets here) — so this is where a first
+        // connect and every reconnect publish "read now". A view that is already
+        // on screen re-runs its load instead of showing the previous session's.
+        bumpDocumentGeneration()
         sessionObserver = Task { [weak self] in
             for await state in await client.lockStateUpdates() {
                 guard let self else { return }
@@ -444,6 +478,10 @@ final class EditorSession {
     /// from the handshake, or from a refusal that named the lock. The one place
     /// that decides what a lock state means.
     private func applyLockState(_ state: StudioLockState) {
+        // Read before the assignment: an unlock is a *transition*, and a repeated
+        // `.unlocked` — the announcement, then the poll's re-read of the same
+        // answer — is not a second one. One unlock is one reload.
+        let wasReadable = !isLocked
         lockState = state
         // …and the one place that decides whether the state is re-read: a locked
         // keyboard is, an unlocked one is not. A keyboard that locks itself
@@ -453,11 +491,24 @@ final class EditorSession {
         } else {
             armLockResync()
         }
-        guard state == .unlocked else { return }
+        guard state == .unlocked, !wasReadable else { return }
         // Not awaited here: this runs inside the lock-state stream, and probing
         // is a conversation of its own whose replies arrive on the client's
         // pump. Blocking the stream on it would delay every later lock change.
-        Task { await self.settleDeferredProbes() }
+        Task {
+            await self.settleDeferredProbes()
+            // After the probes, never before: a route this unlock opens (Combos,
+            // Behaviours) must have its capabilities in hand when the load keyed
+            // on the bump runs.
+            self.bumpDocumentGeneration()
+        }
+    }
+
+    /// Publishes "this session can be read now" — the one fact every secured-data
+    /// route keys its load on. The only place the generation moves, so it is
+    /// monotonic by construction.
+    private func bumpDocumentGeneration() {
+        documentGeneration += 1
     }
 
     // MARK: - Noticing an unlock the keyboard never announced

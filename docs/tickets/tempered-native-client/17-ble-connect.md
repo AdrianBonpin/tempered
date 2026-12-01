@@ -81,6 +81,20 @@ therefore stays an empty dict, `scripts/verify-release.sh`'s allow-list stays
 empty, and a Developer-ID signed Release build still passes the verifier (log
 below). The reasoning is written into both files rather than left implicit.
 
+Evidence (this machine, arm64):
+
+    APPLE_SIGNING_IDENTITY="Developer ID Application: Adrian Alfred Bonpin (RYYQYRYY9T)" \
+        ./scripts/release.sh --skip-notarize --arch arm64
+    …
+    entitlements: none (minimal verified set: empty)
+    verify-release: PASS — 2 artifact(s) Developer ID signed (arm64)
+
+and the signed artifact's `Info.plist` carries the usage description
+(`/usr/libexec/PlistBuddy -c "Print :NSBluetoothAlwaysUsageDescription" …/Tempered.app/Contents/Info.plist`).
+`--skip-notarize` is used only because there is no App Store Connect key here;
+the pipeline refuses to notarize without one rather than downgrading, so
+notarization itself is unchecked on this machine.
+
 ## Verification record
 
 **Unit tests — `./scripts/check.sh`, 271 tests, 0 failures** (196 before this

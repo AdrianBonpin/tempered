@@ -9,10 +9,10 @@
 **Seams:** Preparatory for seams 1–2: regeneration stability catches pin drift and toolchain mismatch; misses all behavior.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/5
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** done
+**Status:** done
 
-- [ ] The codegen script uses the pinned protocol source revision and documents the pin
-- [ ] Generated Swift types cover core, behaviors, keymap, and the fork's combos and custom-behaviour extensions
-- [ ] Regeneration is byte-stable: running the script on a clean tree changes nothing
-- [ ] The envelope's request/response/notification oneofs compile and are constructible in tests
+- [x] The codegen script uses the pinned protocol source revision and documents the pin
+- [x] Generated Swift types cover core, behaviors, keymap, and the fork's combos and custom-behaviour extensions
+- [x] Regeneration is byte-stable: running the script on a clean tree changes nothing
+- [x] The envelope's request/response/notification oneofs compile and are constructible in tests

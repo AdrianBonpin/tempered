@@ -28,6 +28,10 @@ Changes (not "dirty state"), Stock Settings (not "factory reset").
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`.
 - `protoc` plus `protoc-gen-swift` (SwiftProtobuf 1.41.0) — needed only to
   regenerate the committed `.pb.swift` messages, not to build.
+- Python 3 (`python3`, as a macOS toolchain provides) — needed only to
+  regenerate the committed bundled Temper layout from `firmware/temper.dtsi`,
+  not to build. Its staleness check runs in `scripts/check.sh` and in CI, and
+  needs neither a firmware checkout nor the network.
 
 ## Generate, build, test
 

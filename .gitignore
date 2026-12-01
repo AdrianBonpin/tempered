@@ -18,5 +18,9 @@ xcuserdata/
 # Ticket-run bookkeeping
 docs/tickets/*/run-state.md
 
+# Python bytecode from the committed generator scripts
+__pycache__/
+*.pyc
+
 # macOS
 .DS_Store

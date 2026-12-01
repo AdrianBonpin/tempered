@@ -9,7 +9,7 @@
 **Seams:** None of the six — this creates the harness the seams live in. Catches build/test breakage on every PR; misses all behavior.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/3
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] A fresh clone generates an app + unit-test + XCUITest project from the committed XcodeGen spec, no Xcode GUI needed

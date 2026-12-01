@@ -73,6 +73,12 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Signing/Tempered.entitlements
         INFOPLIST_KEY_CFBundleDisplayName: Tempered
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        # The app icon: an asset catalog generated from the committed raster master
+        # (assets/icon/tempered-1024.png) by scripts/icon-codegen.sh, which every
+        # gate run checks with --check. actool compiles it into Resources/AppIcon.icns
+        # and Assets.car and writes the Info.plist icon keys, which is what the Dock,
+        # the Finder and the About panel read. Do not point this at a hand-made icon.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_PREVIEWS: YES

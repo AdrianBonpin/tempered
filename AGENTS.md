@@ -28,10 +28,11 @@ Changes (not "dirty state"), Stock Settings (not "factory reset").
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`.
 - `protoc` plus `protoc-gen-swift` (SwiftProtobuf 1.41.0) — needed only to
   regenerate the committed `.pb.swift` messages, not to build.
-- Python 3 (`python3`, as a macOS toolchain provides) — needed only to
-  regenerate the committed bundled Temper layout from `firmware/temper.dtsi`,
-  not to build. Its staleness check runs in `scripts/check.sh` and in CI, and
-  needs neither a firmware checkout nor the network.
+- Python 3 (`python3`, as a macOS toolchain provides) — needed to regenerate
+  the committed bundled Temper layout from `firmware/temper.dtsi`, and to hold
+  the machine-wide test lock, not to build the app. The layout's staleness check
+  runs in `scripts/check.sh` and in CI, and needs neither a firmware checkout nor
+  the network.
 
 ## Generate, build, test
 
@@ -52,11 +53,16 @@ Notes:
 - Scheme and target names live in `project.yml`. After changing it, re-run
   `xcodegen generate` and read `xcodebuild -list` rather than assuming a name.
 - The project defines three targets: the app, unit tests, and XCUITest UI tests.
-- Conventional helper scripts live under `scripts/` (generate/build/test wrappers,
-  the protobuf codegen, and the bundled-layout generator with its staleness
-  check). Prefer a script when one exists for the job; the `xcodegen` →
+- Conventional helper scripts live under `scripts/` (generate/build/lint/test
+  wrappers, the protobuf codegen, and the bundled-layout generator with its
+  staleness check). Prefer a script when one exists for the job; the `xcodegen` →
   `xcodebuild` commands above are what they wrap, so this file stays correct if a
   script is renamed.
+- `scripts/check.sh` is the gate and runs, in order: bundled-layout staleness →
+  lint → generate → build → unit tests. A new gate stage belongs there *and* in
+  `.github/workflows/ci.yml`, which runs the individual scripts rather than
+  `check.sh` so each stage keeps its own name in the CI log. Do not weaken a
+  stage to make CI green.
 - Generated artefacts — `Tempered.xcodeproj`, `build/`, `DerivedData`, `.pb.swift`
   output produced by a codegen run into a scratch directory — stay out of git.
   Committed generated code (the protocol messages, the bundled Temper layout) is
@@ -85,6 +91,36 @@ Where build products live, and why it matters:
   `TEMPERED_CODE_SIGN_IDENTITY=none` forces it so that path can be tested. This
   is local development signing only — release artifacts need Developer ID plus
   hardened runtime and belong to the release pipeline (ticket 24).
+
+## Tests never read the checkout, and never run two at a time
+
+Two harness rules, both learned the hard way. Both are enforced by scripts, not
+trust.
+
+**No test reads the checkout at run time.** The unit-test bundle is app-hosted
+(`TEST_HOST` is `Tempered.app`), so every file an XCTest touches is touched *by
+the app*, under its bundle identifier and its TCC identity. This repository
+usually lives under `~/Documents`, so a test that read a source file from the
+checkout made the app ask for Documents-folder access on every
+`xcodebuild test` — a prompt loop with nothing to do with anything the app does.
+Tests may read the built product through `Bundle.main` (it lives in DerivedData,
+outside any protected folder) and nothing else: no `#filePath`, no
+`FileManager`, no `contentsOf:`. A guard that needs the source text as text
+belongs in `scripts/lint.sh`, where the grep runs as your shell and needs no
+folder consent. `scripts/lint.sh` enforces both halves: the Frame codec imports
+nothing at all, and no file under `Tests/` reaches the filesystem.
+
+**Test runs are serialised machine-wide.** Every worktree builds an app with the
+same bundle id (`com.adrianbonpin.tempered`), so two `xcodebuild test` runs at
+once fight over one test host and the loser dies with "The test runner hung
+before establishing connection". `scripts/_common.sh` therefore takes a
+machine-wide lock for each test invocation (a `python3` `fcntl.flock` on
+`~/Library/Caches/Tempered/test.lock`, outside the checkout). Concurrent runs
+queue and print why they are waiting instead of failing. The kernel releases the
+lock when the holding process dies, so there is no stale lock to clean up; the
+lock file is reused, never deleted. `scripts/test.sh` and `scripts/ui-test.sh`
+take it; `scripts/check.sh` does not take it again — it runs `test.sh`, which
+already holds it.
 
 ## XCUITest needs a GUI login session
 

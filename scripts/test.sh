@@ -9,5 +9,7 @@ require_project
 
 describe_local_build
 echo "==> xcodebuild test (TemperedTests only)"
-xcodebuild_run test -only-testing:TemperedTests
+# Serialised machine-wide: every worktree's test host has the same bundle id
+# (see "Machine-wide test lock" in scripts/_common.sh).
+xcodebuild_test_run test -only-testing:TemperedTests
 echo "==> unit tests passed"

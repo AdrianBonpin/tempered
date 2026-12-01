@@ -346,22 +346,27 @@ final class FrameCodecTests: XCTestCase {
 
     // MARK: - The codec's boundary
 
-    func testTheCodecSourceCarriesNoTransportOrFrameworkConcerns() throws {
-        // Frame codec seam (spec seam 1): bytes in, bytes out. `#filePath`
-        // locates the checkout this test was compiled from, so the guard reads
-        // the source the module was built from rather than a copy.
-        let codecSource = URL(filePath: #filePath)
-            .deletingLastPathComponent()  // TemperedTests
-            .deletingLastPathComponent()  // Tests
-            .deletingLastPathComponent()  // repository root
-            .appending(path: "Sources/Tempered/Transport/FrameCodec.swift")
-        let text = try String(contentsOf: codecSource, encoding: .utf8)
+    /// Frame codec seam (spec seam 1): bytes in, bytes out.
+    ///
+    /// What is asserted here is the seam's *behaviour*: encoding is a pure
+    /// function of the bytes and decoding is driven by nothing but the bytes, so
+    /// no transport state can be influencing either. The companion guard that
+    /// the codec's source imports no framework at all is textual, and it lives
+    /// in `scripts/lint.sh` rather than here: an XCTest in this bundle runs
+    /// inside Tempered.app, and reading the checkout from a test made the app
+    /// ask for ~/Documents access on every run. The gate is not weaker — the
+    /// lint stage fails the build before this test is even reached.
+    func testTheCodecIsAPureBytesInBytesOutFunction() throws {
+        let payload: [UInt8] = [0x01, 0xAB, 0xAC, 0xAD, 0x02]
 
-        for framework in ["CoreBluetooth", "IOKit", "Network", "Foundation", "AppKit", "SwiftUI", "Darwin"] {
-            XCTAssertFalse(
-                text.contains("import \(framework)"),
-                "the Frame codec must not import \(framework): transport policy lives above it"
-            )
-        }
+        // Same bytes in, same bytes out, every time: no clock, no connection,
+        // no ambient state can reach the encoded form.
+        let encoded = FrameCodec.encode(payload)
+        XCTAssertEqual(encoded, FrameCodec.encode(payload))
+        XCTAssertEqual(encoded, FrameCodec.encode(payload[...]))
+
+        // And the bytes alone determine the decoded payload.
+        XCTAssertEqual(try FrameCodec.decode(encoded), [payload])
+        XCTAssertEqual(try FrameCodec.decode(FrameCodec.encode([])), [[]])
     }
 }

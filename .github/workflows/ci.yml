@@ -1,7 +1,9 @@
 name: CI
 
 # Pull-request gate: check the bundled layout against its vendored firmware
-# source, generate the project, build, run unit tests.
+# source, lint, generate the project, build, run unit tests. Mirrors
+# scripts/check.sh stage for stage, but as separate steps so each keeps its own
+# name in the CI log; keep the two in step.
 # XCUITest is deliberately absent — macOS UI tests need a GUI login session
 # (see AGENTS.md) and hosted-runner viability is ticket 23's open question.
 
@@ -14,6 +16,8 @@ on:
 # keeps generate/build/test working, exactly as on a fresh machine. The build
 # scripts detect a development identity for local use; this pins CI to the
 # no-certificate fallback so it cannot change silently (scripts/_common.sh).
+# The machine-wide test lock needs python3 and a writable $HOME; both exist on the
+# runner, and with a single job the lock is acquired immediately (no waiting).
 env:
   TEMPERED_CODE_SIGN_IDENTITY: none
 
@@ -39,6 +43,11 @@ jobs:
 
       - name: Bundled layout staleness check
         run: ./scripts/layout-codegen.sh --check
+
+      # Source guards that cannot run inside the app-hosted test bundle: the
+      # Frame codec imports nothing, and no test reads the checkout at run time.
+      - name: Lint
+        run: ./scripts/lint.sh
 
       - name: Generate project
         run: ./scripts/generate.sh

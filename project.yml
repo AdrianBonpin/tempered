@@ -33,10 +33,20 @@ settings:
     SWIFT_VERSION: "6.0"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-    # Ad-hoc signing: enough to build and run locally without a team or a
-    # provisioning profile. Developer-ID signing is ticket 24's business.
+    # Manual signing with a local identity: enough to build and run locally
+    # without a team or a provisioning profile. Developer-ID signing is
+    # ticket 24's business (releases), not this.
+    #
+    # The identity itself is injectable so scripts/build.sh can sign local Debug
+    # builds with a real development certificate: ad-hoc signing gives the app a
+    # designated requirement of a bare cdhash, which changes on every rebuild and
+    # makes macOS re-ask for already granted folder access. scripts/_common.sh
+    # resolves the identity and passes it as TEMPERED_LOCAL_SIGN_IDENTITY; the
+    # "-" default keeps a plain `xcodebuild` (and CI on a machine with no
+    # certificate) ad-hoc and working.
     CODE_SIGN_STYLE: Manual
-    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_IDENTITY: "$(TEMPERED_LOCAL_SIGN_IDENTITY)"
+    TEMPERED_LOCAL_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
 
 targets:

@@ -9,8 +9,8 @@
 **Seams:** Transport + RPC client (seam 2, the notification pump) + Synthetic Device (seam 3). Catches notification-driven truthfulness and save/discard semantics. Misses hardware disconnect timing.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/20
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] An edit flips the indicator via the notification, not local guesswork
 - [ ] Save persists via save_changes and the indicator clears on the notification

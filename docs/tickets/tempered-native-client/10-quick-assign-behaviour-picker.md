@@ -9,8 +9,8 @@
 **Seams:** Synthetic Device (seam 3) + device-model validation (seam 4). Catches picker correctness, metadata-derived defaults, undo semantics. Misses hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/16
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] Selecting a key opens the Behaviour Picker: behaviours listed by display name, searchable, grouped
 - [ ] Parameter editors render generically from metadata — ranges, enums, layers, HID usages — with no per-behaviour hard-coding

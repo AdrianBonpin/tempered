@@ -78,7 +78,7 @@ Signed with the Developer ID identity that exists on this machine
   Authority=Developer ID Application: Adrian Alfred Bonpin (RYYQYRYY9T)
   TeamIdentifier=RYYQYRYY9T
   CodeDirectory … flags=0x10000(runtime)
-  Timestamp=Dec 1, 2026 at 22:38:02
+  Timestamp=Dec 1, 2026 at 22:40:54
   entitlements: none (minimal verified set: empty)
   arch:       arm64 (single-arch, as expected)
   ```
@@ -109,7 +109,13 @@ Signed with the Developer ID identity that exists on this machine
 - **Fail-closed** — `release.sh` with no `APPLE_SIGNING_IDENTITY` stops before
   compiling anything, and with an identity but no App Store Connect key stops
   before the first `xcodebuild archive`.
-- `./scripts/check.sh` exits 0 (generate + build + unit tests; no regression).
+- `./scripts/check.sh` exits 0: layout staleness + generate + build + **43
+  unit tests, 0 failures** (AppInfo 5, FrameCodec 27, ProtocolEnvelope 6,
+  TemperLayout 5). The counts grew from the 5 that ticket 24 started with
+  because the merged integration branch carries tickets 03, 04 and 06.
+- The whole run above was repeated **after** merging the integration tip, so
+  it is the merged tree — protos, frame codec and bundled layout included —
+  that produces the artifacts, not the smaller tree ticket 24 began on.
 
 ## Workflow steps executed
 

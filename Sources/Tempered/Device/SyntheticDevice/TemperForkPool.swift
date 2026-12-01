@@ -66,7 +66,9 @@ extension TemperForkPool {
     ///
     /// The order matters: pool local ids are handed out in it, and
     /// `add_custom_behavior` claims the first free spare *of the requested kind*,
-    /// so the ids a client sees are not contiguous per kind.
+    /// so the ids a client ends up holding are grouped by kind rather than
+    /// consecutive in claim order (three hold-taps then a sticky key are 15, 16,
+    /// 17, 23).
     static let customBehaviourKinds: [TemperCustomBehaviourKind] = [.holdTap, .stickyKey]
 
     /// Every slot in the pool — the total `get_custom_behaviors` reports as

@@ -9,8 +9,8 @@
 **Seams:** Synthetic Device (seam 3). Catches fork-surface fidelity including the documented firmware gaps. Misses real fork firmware behavior — fidelity is against recorded protocol expectations.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/12
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] Combos serve get/set/add/remove with sparse indices and reported capacity; set on an empty slot creates it
 - [ ] The device reproduces the firmware's validation gaps faithfully: no server-side range checks, unknown config keys silently ignored

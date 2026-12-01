@@ -97,14 +97,14 @@ notarization itself is unchecked on this machine.
 
 ## Verification record
 
-**Unit tests — `./scripts/check.sh`, 271 tests, 0 failures** (196 before this
+**Unit tests — `./scripts/check.sh`, 273 tests, 0 failures** (196 before this
 ticket; the new ones are in `BLEChunkingTests` 13, `BLEIndicationSequencerTests` 6,
-`BLEScanFilterTests` 15, `BLELinkFailureTests` 15, `BLEKeyboardDiscoveryTests` 12,
+`BLEScanFilterTests` 15, `BLELinkFailureTests` 15, `BLEKeyboardDiscoveryTests` 14,
 `BLESessionConnectTests` 14):
 
 | Criterion | Proven by |
 | --- | --- |
-| 1. Listed by name, and connects | `BLEKeyboardDiscoveryTests.testAScanListsOnlyStudioKeyboardsByTheirAdvertisedName`, `BLEScanFilterTests` (name, non-Studio ignored, unconnectable ignored, dedupe, ordering), `BLESessionConnectTests.testChoosingAKeyboardByNameConnectsIt` |
+| 1. Listed by name, and connects | `BLEKeyboardDiscoveryTests.testAScanListsOnlyStudioKeyboardsByTheirAdvertisedName`, `BLEScanFilterTests` (name, non-Studio ignored, unconnectable ignored, dedupe, ordering), `BLESessionConnectTests.testChoosingAKeyboardByNameConnectsIt`; scan-state truth: `testARadioThatComesBackResumesTheScanThatWasAskedFor`, `testARadioThatComesBackDoesNotStartAScanThatWasStopped` |
 | 2. Handshake and routes per probe | `BLESessionConnectTests.testTheHandshakeReportsDeviceInfoLockStateAndProbedCapabilities`, `testAKeyboardWithoutTheForkClosesTheForkOnlyRoutes`, `testALockedKeyboardStillConnectsAndDefersItsForkProbes`, `testAfterTheUnlockTheDeferredProbesSettleAndTheRoutesOpen`, `testSettlingDeferredProbesIsIdempotent` |
 | 3. ATT_MTU−3 writes; indications confirmed in order | `BLEChunkingTests` (all 13: several MTUs, larger-than-MTU, exact multiple, empty, zero limit, real encoded Frame), `BLEIndicationSequencerTests` (all 6) |
 | 4. Drop is visible, reconnect offered, no hang | `BLESessionConnectTests.testADroppedLinkIsAVisibleFailureWithReconnectOffered`, `testTheAppNeverReconnectsOnItsOwn`, `testReconnectingAfterADropRunsTheWholeHandshakeAgain`, `testAConnectRefusalExplainsItselfAndStillOffersTheKeyboard`, `testAFailedHandshakeEndsTheSessionVisiblyAndOffersReconnect` |

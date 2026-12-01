@@ -117,6 +117,12 @@ final class BLEKeyboardDiscovery {
     /// permission prompt.
     @ObservationIgnored private var driver: (any BLEDriving)?
 
+    /// Whether a scan has been asked for. The radio can take a moment — or a trip
+    /// through System Settings — to become usable, so the request is remembered:
+    /// a scan asked for while Bluetooth was off resumes when it comes back, and
+    /// one that was stopped does not start by itself.
+    @ObservationIgnored private var wantsScan = false
+
     /// The task reading the driver's events. One per driver.
     @ObservationIgnored private var observer: Task<Void, Never>?
 
@@ -133,28 +139,31 @@ final class BLEKeyboardDiscovery {
     /// Starts a scan if one is not already running.
     func startScan() {
         lastError = nil
+        wantsScan = true
+
         guard driver == nil else {
+            driver?.startScanning()
             state = availability.canScan ? .scanning : .unavailable(availability)
-            if availability.canScan { driver?.startScanning() }
             return
         }
 
+        // First scan: this is where CoreBluetooth is created, and therefore where
+        // macOS asks for Bluetooth access — never at launch. Optimistically
+        // "scanning", because the radio has not reported its state yet and a
+        // disabled-looking section under a freshly pressed button reads as a bug.
         let driver = makeDriver()
         self.driver = driver
         observe(driver)
-        state = .scanning
         driver.startScanning()
+        state = .scanning
     }
 
     /// Stops the scan. The keyboards found stay listed, so stopping a scan does
     /// not make the keyboard the user was about to pick disappear.
     func stopScan() {
+        wantsScan = false
         driver?.stopScanning()
-        if availability.canScan {
-            state = .idle
-        } else {
-            state = .unavailable(availability)
-        }
+        state = availability.canScan ? .idle : .unavailable(availability)
     }
 
     /// Scan when idle, stop when scanning — what the one button in the BLE
@@ -165,6 +174,7 @@ final class BLEKeyboardDiscovery {
 
     /// Releases the radio. Called when the discovery is of no further use.
     func shutDown() {
+        wantsScan = false
         observer?.cancel()
         observer = nil
         driver?.stop()
@@ -222,9 +232,9 @@ final class BLEKeyboardDiscovery {
                 state = .unavailable(availability)
                 return
             }
-            if case .unavailable = state {
-                state = driver == nil ? .idle : .scanning
-            }
+            // A radio that came back resumes only the scan that was asked for: a
+            // stopped scan must not claim to be running.
+            state = wantsScan ? .scanning : .idle
 
         case .discovered(let advertisement):
             var list = BLEKeyboardList(keyboards)

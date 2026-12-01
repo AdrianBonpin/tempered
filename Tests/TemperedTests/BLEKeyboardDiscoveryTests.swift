@@ -97,6 +97,44 @@ final class BLEKeyboardDiscoveryTests: XCTestCase {
         )
     }
 
+    func testARadioThatComesBackResumesTheScanThatWasAskedFor() async {
+        let driver = FakeBLEDriver()
+        driver.reportedAvailability = .poweredOff
+        let discovery = BLEKeyboardDiscovery(makeDriver: { driver })
+        discovery.startScan()
+        await expectEventually("the radio's complaint") {
+            discovery.state == .unavailable(.poweredOff)
+        }
+
+        // Bluetooth switched on in Control Centre while the section was open.
+        driver.emit(.availability(.ready))
+
+        await expectEventually("the scan to resume") { discovery.isScanning }
+        XCTAssertTrue(discovery.canScan)
+    }
+
+    func testARadioThatComesBackDoesNotStartAScanThatWasStopped() async {
+        let driver = FakeBLEDriver()
+        driver.reportedAvailability = .poweredOff
+        let discovery = BLEKeyboardDiscovery(makeDriver: { driver })
+        discovery.startScan()
+        await expectEventually("the radio's complaint") {
+            discovery.state == .unavailable(.poweredOff)
+        }
+
+        // The user stopped a scan that could not run; the radio recovering must
+        // not turn it back on behind their back.
+        discovery.stopScan()
+        driver.emit(.availability(.ready))
+
+        await expectEventually("the radio to report itself ready") {
+            discovery.availability == .ready
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(discovery.state, .idle, "a stopped scan must not claim to be scanning")
+        XCTAssertFalse(discovery.isScanning)
+    }
+
     func testAnUnauthorizedRadioIsNotMistakenForAnEmptyRoom() async {
         let driver = FakeBLEDriver()
         driver.reportedAvailability = .unauthorized

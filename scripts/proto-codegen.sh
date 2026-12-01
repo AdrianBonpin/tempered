@@ -67,7 +67,15 @@ EXPECTED_FILES=(
 )
 
 usage() {
-    sed -n '2,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    cat <<'EOF'
+PROTOCOL CODEGEN: turn the pinned ZMK Studio protos into committed Swift types.
+
+  ./scripts/proto-codegen.sh           rewrite Sources/Tempered/Protocol/Generated
+  ./scripts/proto-codegen.sh --check   fail if the committed output is stale
+
+The pin, required protoc-gen-swift version and determinism guarantee are
+recorded in this script's header; proto/README.md covers the vendored protos.
+EOF
 }
 
 mode="generate"

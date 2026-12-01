@@ -27,4 +27,13 @@ enum StudioLockState: Sendable, Equatable {
         case .UNRECOGNIZED: return nil
         }
     }
+
+    /// The wire value, for a peer that has to report the state — a Synthetic
+    /// Device answering `get_lock_state`, or announcing a change.
+    var proto: Zmk_Core_LockState {
+        switch self {
+        case .locked: .zmkStudioCoreLockStateLocked
+        case .unlocked: .zmkStudioCoreLockStateUnlocked
+        }
+    }
 }

@@ -10,10 +10,10 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/10
 **Tracker state:** in_progress
-**Status:** in_progress
+**Status:** done
 
-- [ ] The synthetic device serves device info, lock state with change notification, behaviour listing/details, physical layouts, and keymap layers/bindings
-- [ ] The locked persona blocks writes with UNLOCK_REQUIRED and unlocks via its scripted unlock gesture
-- [ ] The stock persona answers fork-only probes with RPC_NOT_FOUND
-- [ ] The client completes handshake, loads, and an edit-and-read-back cycle against the device, in tests
-- [ ] The device reports the Temper layout produced by the layout generator
+- [x] The synthetic device serves device info, lock state with change notification, behaviour listing/details, physical layouts, and keymap layers/bindings
+- [x] The locked persona blocks writes with UNLOCK_REQUIRED and unlocks via its scripted unlock gesture
+- [x] The stock persona answers fork-only probes with RPC_NOT_FOUND
+- [x] The client completes handshake, loads, and an edit-and-read-back cycle against the device, in tests
+- [x] The device reports the Temper layout produced by the layout generator

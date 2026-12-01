@@ -99,7 +99,12 @@ final class EditorSession {
     private(set) var demo: DemoDeviceOption?
 
     /// The client, for the duration of one session.
-    private var client: StudioClient?
+    ///
+    /// Readable outside the session — a route's own model talks to it through
+    /// `behaviourGateway` — and settable only here, so the session still owns the
+    /// session's lifetime. Reading it is not protocol work: every call is
+    /// `await`ed on the client's actor.
+    private(set) var client: StudioClient?
 
     /// The synthetic device session — the thing that owns the in-process link.
     /// Kept for the session's life: dropping it closes the link.

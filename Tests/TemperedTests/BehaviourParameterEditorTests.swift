@@ -19,21 +19,21 @@ final class BehaviourParameterEditorTests: XCTestCase {
     // MARK: - Every shape the protocol can express
 
     func testABoundedIntegerBecomesARangeEditorWithItsOwnBounds() {
-        let parameter = BehaviourFixtures.metadata(
+        let parameter = BehaviourMetadataFixtures.metadata(
             name: "Bluetooth",
-            param1: [BehaviourFixtures.range(0, 4, name: "Command")]
+            param1: [BehaviourMetadataFixtures.range(0, 4, name: "Command")]
         ).parameters[0]
 
         XCTAssertEqual(BehaviourParameterEditor(parameter), .range(minimum: 0, maximum: 4))
     }
 
     func testAFixedSetOfValuesBecomesAnEnumeration() {
-        let parameter = BehaviourFixtures.metadata(
+        let parameter = BehaviourMetadataFixtures.metadata(
             name: "Synthetic Choice",
             param1: [
-                BehaviourFixtures.constant(2, name: "Mode"),
-                BehaviourFixtures.constant(1, name: "Mode"),
-                BehaviourFixtures.constant(4, name: "Mode"),
+                BehaviourMetadataFixtures.constant(2, name: "Mode"),
+                BehaviourMetadataFixtures.constant(1, name: "Mode"),
+                BehaviourMetadataFixtures.constant(4, name: "Mode"),
             ]
         ).parameters[0]
 
@@ -49,9 +49,9 @@ final class BehaviourParameterEditorTests: XCTestCase {
     }
 
     func testALayerParameterIsOfferedByTheLayersDisplayName() {
-        let parameter = BehaviourFixtures.metadata(
+        let parameter = BehaviourMetadataFixtures.metadata(
             name: "Momentary Layer",
-            param1: [BehaviourFixtures.layer()]
+            param1: [BehaviourMetadataFixtures.layer()]
         ).parameters[0]
 
         let editor = BehaviourParameterEditor(parameter)
@@ -64,9 +64,9 @@ final class BehaviourParameterEditorTests: XCTestCase {
     }
 
     func testAUsageParameterIsOfferedByNameAndBoundedByTheDevice() {
-        let parameter = BehaviourFixtures.metadata(
+        let parameter = BehaviourMetadataFixtures.metadata(
             name: "Key Press",
-            param1: [BehaviourFixtures.usage()]
+            param1: [BehaviourMetadataFixtures.usage()]
         ).parameters[0]
 
         let editor = BehaviourParameterEditor(parameter)
@@ -83,10 +83,10 @@ final class BehaviourParameterEditorTests: XCTestCase {
 
     func testAModifiersOnlyDomainExcludesTheConsumerPage() {
         // `&mt`'s first parameter: keyboard usages to 0xE7, and no consumer page.
-        let parameter = BehaviourFixtures.metadata(
+        let parameter = BehaviourMetadataFixtures.metadata(
             name: "Mod Tap",
-            param1: [BehaviourFixtures.modifiers()],
-            param2: [BehaviourFixtures.usage()]
+            param1: [BehaviourMetadataFixtures.modifiers()],
+            param2: [BehaviourMetadataFixtures.usage()]
         ).parameters[0]
 
         let options = BehaviourParameterEditor(parameter)
@@ -102,16 +102,16 @@ final class BehaviourParameterEditorTests: XCTestCase {
     func testACellThatTakesNothingHasNoEditor() {
         // A behaviour that declares no cells at all: no parameters, so nothing on
         // screen. (`&none`, `&trans`, `&studio_unlock`.)
-        let none = BehaviourFixtures.metadata(name: "None", param1: [], param2: [])
+        let none = BehaviourMetadataFixtures.metadata(name: "None", param1: [], param2: [])
         XCTAssertTrue(none.parameters.isEmpty)
         XCTAssertEqual(BehaviourParameterEditor(BehaviourParameter(name: "", domains: [])), .hidden)
 
         // `BehaviorParameterNil` is a cell the keyboard declared and gave no domain
         // to: the behaviour takes no such parameter, so it is not a control.
-        let declaredButNil = BehaviourFixtures.metadata(
+        let declaredButNil = BehaviourMetadataFixtures.metadata(
             name: "Nil Cell",
-            param1: [BehaviourFixtures.nothing()],
-            param2: [BehaviourFixtures.usage()]
+            param1: [BehaviourMetadataFixtures.nothing()],
+            param2: [BehaviourMetadataFixtures.usage()]
         )
         XCTAssertEqual(
             declaredButNil.parameters.count, 2,
@@ -127,9 +127,9 @@ final class BehaviourParameterEditorTests: XCTestCase {
     func testAMixedCellTakesTheBroadestDomainItAdmits() {
         // A cell that admits one constant *and* any usage must not be reduced to a
         // one-option list: that would refuse usage writes the keyboard accepts.
-        let parameter = BehaviourFixtures.metadata(
+        let parameter = BehaviourMetadataFixtures.metadata(
             name: "Mixed",
-            param1: [BehaviourFixtures.constant(1), BehaviourFixtures.usage()]
+            param1: [BehaviourMetadataFixtures.constant(1), BehaviourMetadataFixtures.usage()]
         ).parameters[0]
 
         XCTAssertEqual(
@@ -201,11 +201,11 @@ final class BehaviourParameterEditorTests: XCTestCase {
     // MARK: - Pre-fill
 
     func testDraftingTheKeysOwnBehaviourKeepsItsParameters() {
-        let modTap = BehaviourFixtures.metadata(
+        let modTap = BehaviourMetadataFixtures.metadata(
             id: 7,
             name: "Mod Tap",
-            param1: [BehaviourFixtures.modifiers()],
-            param2: [BehaviourFixtures.usage()]
+            param1: [BehaviourMetadataFixtures.modifiers()],
+            param2: [BehaviourMetadataFixtures.usage()]
         )
         let existing = BindingValue(behaviorID: 7, param1: 0xE3, param2: 0x04)
 
@@ -215,11 +215,11 @@ final class BehaviourParameterEditorTests: XCTestCase {
     }
 
     func testDraftingADifferentBehaviourPrefillsFromTheMetadata() {
-        let layerTap = BehaviourFixtures.metadata(
+        let layerTap = BehaviourMetadataFixtures.metadata(
             id: 6,
             name: "Layer Tap",
-            param1: [BehaviourFixtures.layer()],
-            param2: [BehaviourFixtures.usage()]
+            param1: [BehaviourMetadataFixtures.layer()],
+            param2: [BehaviourMetadataFixtures.usage()]
         )
         // The key currently carries `&kp Q`; that must not leak into `&lt`'s cells.
         let keyPress = BindingValue(behaviorID: 0, param1: 0x14, param2: 0)
@@ -230,18 +230,18 @@ final class BehaviourParameterEditorTests: XCTestCase {
     }
 
     func testABehaviourWithNoParametersWritesZeroes() {
-        let none = BehaviourFixtures.metadata(id: 1, name: "None")
+        let none = BehaviourMetadataFixtures.metadata(id: 1, name: "None")
         let draft = BehaviourDraft(metadata: none, layerIDs: layerIDs)
         XCTAssertTrue(draft.editors.isEmpty)
         XCTAssertEqual(draft.binding, BindingValue(behaviorID: 1, param1: 0, param2: 0))
     }
 
     func testSettingAParameterClampsIt() {
-        let bluetooth = BehaviourFixtures.metadata(
+        let bluetooth = BehaviourMetadataFixtures.metadata(
             id: 10,
             name: "Bluetooth",
-            param1: [BehaviourFixtures.range(0, 4, name: "Command")],
-            param2: [BehaviourFixtures.range(0, 4, name: "Profile")]
+            param1: [BehaviourMetadataFixtures.range(0, 4, name: "Command")],
+            param2: [BehaviourMetadataFixtures.range(0, 4, name: "Profile")]
         )
         var draft = BehaviourDraft(metadata: bluetooth, layerIDs: layerIDs)
         draft.setParameter(at: 1, to: 99)
@@ -259,13 +259,13 @@ final class BehaviourParameterEditorTests: XCTestCase {
     /// name, by family) this behaviour would render an empty editor, appear in no
     /// group, or fail to draft a binding. It does none of those.
     func testAnUnseenBehaviourRendersWithoutACodeChange() {
-        let settled = BehaviourFixtures.range(40, 160, name: "Settle")
+        let settled = BehaviourMetadataFixtures.range(40, 160, name: "Settle")
         let speed = [
-            BehaviourFixtures.constant(1, name: "Speed"),
-            BehaviourFixtures.constant(2, name: "Speed"),
-            BehaviourFixtures.constant(4, name: "Speed"),
+            BehaviourMetadataFixtures.constant(1, name: "Speed"),
+            BehaviourMetadataFixtures.constant(2, name: "Speed"),
+            BehaviourMetadataFixtures.constant(4, name: "Speed"),
         ]
-        let widget = BehaviourFixtures.metadata(
+        let widget = BehaviourMetadataFixtures.metadata(
             id: 4095,
             name: "Synthetic Widget",
             param1: [settled],

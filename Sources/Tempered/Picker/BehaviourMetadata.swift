@@ -14,7 +14,7 @@ import SwiftProtobuf
 ///
 /// A cell may hold more than one domain — the proto's `param1` is a `repeated`
 /// description — so this is one entry in a list rather than the cell itself.
-enum BehaviourParameterDomain: Equatable, Sendable {
+enum BehaviourParameterValueDomain: Equatable, Sendable {
     /// A HID usage (the glossary's **Keycode**). Usages up to `keyboardMax` are
     /// on the keyboard page; usages up to `consumerMax` are on the consumer page.
     /// `consumerMax == 0` means the consumer page is not part of the domain —
@@ -48,14 +48,14 @@ struct BehaviourParameter: Equatable, Sendable {
 
     /// Every domain the metadata admits, in the order the keyboard declared
     /// them. Empty means the cell takes no parameter.
-    let domains: [BehaviourParameterDomain]
+    let domains: [BehaviourParameterValueDomain]
 }
 
 extension BehaviourParameter {
     /// The parameter's domains, with `unspecified` and duplicates removed: what
     /// an editor is actually derived from.
-    var admittedDomains: [BehaviourParameterDomain] {
-        var seen: [BehaviourParameterDomain] = []
+    var admittedDomains: [BehaviourParameterValueDomain] {
+        var seen: [BehaviourParameterValueDomain] = []
         for domain in domains where domain != .unspecified && !seen.contains(domain) {
             seen.append(domain)
         }
@@ -141,12 +141,12 @@ extension BehaviourParameter {
     init(cell descriptions: [Zmk_Behaviors_BehaviorParameterValueDescription]) {
         self.init(
             name: descriptions.first(where: { !$0.name.isEmpty })?.name ?? "",
-            domains: descriptions.map(BehaviourParameterDomain.init)
+            domains: descriptions.map(BehaviourParameterValueDomain.init)
         )
     }
 }
 
-extension BehaviourParameterDomain {
+extension BehaviourParameterValueDomain {
     /// One description's domain.
     init(_ description: Zmk_Behaviors_BehaviorParameterValueDescription) {
         switch description.valueType {

@@ -178,7 +178,7 @@ extension BehaviourParameterEditor {
 
 // MARK: - Domain accessors
 
-extension BehaviourParameterDomain {
+extension BehaviourParameterValueDomain {
     /// The HID usage bounds, when this is a usage domain.
     var hidUsageBounds: (keyboardMax: UInt32, consumerMax: UInt32)? {
         if case let .hidUsage(keyboardMax, consumerMax) = self {

@@ -60,7 +60,7 @@ final class BehaviourCatalogTests: XCTestCase {
     /// A behaviour whose parameter the keyboard did not name still gets a group,
     /// named after what the parameter is.
     func testAnUnnamedParameterFallsBackToItsDomainForTheGroupTitle() {
-        let unnamed = BehaviourFixtures.metadata(id: 1, name: "Unnamed Layer", param1: [
+        let unnamed = BehaviourMetadataFixtures.metadata(id: 1, name: "Unnamed Layer", param1: [
             .with {
                 $0.layerID = Zmk_Behaviors_BehaviorParameterLayerId()
             },

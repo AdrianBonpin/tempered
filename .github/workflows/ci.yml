@@ -1,6 +1,7 @@
 name: CI
 
-# Pull-request gate: generate the project, build, run unit tests.
+# Pull-request gate: check the bundled layout against its vendored firmware
+# source, generate the project, build, run unit tests.
 # XCUITest is deliberately absent — macOS UI tests need a GUI login session
 # (see AGENTS.md) and hosted-runner viability is ticket 23's open question.
 
@@ -35,6 +36,9 @@ jobs:
           xcodebuild -version
           xcodegen --version
           swift --version
+
+      - name: Bundled layout staleness check
+        run: ./scripts/layout-codegen.sh --check
 
       - name: Generate project
         run: ./scripts/generate.sh

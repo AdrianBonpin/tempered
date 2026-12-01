@@ -38,11 +38,12 @@ struct AppIconView: View {
 /// The first-run screen: nothing is connected, so the app offers the two real
 /// transports and Demo Mode.
 ///
-/// Both transport sections are present and honest. Bluetooth LE is live (ticket
-/// 17): it scans filtered on the Studio service, lists the keyboards it found by
-/// their advertised name, and connects the one the user picks. USB serial is still
-/// a placeholder row (ticket 19) and says so rather than being invisible — a
-/// first-run visitor should learn that both exist.
+/// Both transport sections are live and honest. Bluetooth LE (ticket 17) scans
+/// filtered on the Studio service, lists the keyboards it found by their advertised
+/// name, and connects the one the user picks. USB serial (ticket 19) lists the
+/// CDC-ACM ports macOS reports, by the product name the keyboard gives — with no
+/// filter that could pick "the keyboard" for you, because the protocol speaks the
+/// same Frames over any CDC-ACM port, so the section says so and lists them all.
 struct ConnectView: View {
     let session: EditorSession
     @Environment(\.temperTheme) private var theme
@@ -60,6 +61,12 @@ struct ConnectView: View {
             .padding(.vertical, 22)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // The serial section looks for a cable on appearance, because nothing
+        // about enumerating the IORegistry needs consent, and it re-looks while it
+        // is on screen so a cable plugged in afterwards still appears. Looking
+        // stops when the screen does: a shell has no use for a port list.
+        .onAppear { session.serialPorts.start() }
+        .onDisappear { session.serialPorts.stop() }
     }
 
     private var isStarting: Bool {
@@ -177,13 +184,7 @@ struct ConnectView: View {
 
             bluetoothSection
 
-            TransportRow(
-                symbolName: "cable.connector",
-                title: "USB serial",
-                status: "Not available yet",
-                detail: "Listing CDC-ACM ports and connecting over USB arrives in ticket 19.",
-                identifier: "connect.transport.usb"
-            )
+            serialSection
         }
     }
 
@@ -248,7 +249,7 @@ struct ConnectView: View {
                     .accessibilityIdentifier("connect.transport.ble.issue")
             }
 
-            if let connecting = session.connectingDevice {
+            if let connecting = session.connectingDevice, case .bluetooth = connecting {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
@@ -259,7 +260,8 @@ struct ConnectView: View {
                 .accessibilityIdentifier("connect.transport.ble.connecting")
             }
 
-            if let failure = session.failureMessage, isTransportFailure {
+            if let failure = session.failureMessage,
+               case .bluetooth(let target)? = session.reconnectTarget {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(failure)
                         .temperCaption()
@@ -267,14 +269,12 @@ struct ConnectView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("connect.transport.ble.error")
 
-                    if let target = session.reconnectTarget {
-                        Button("Reconnect to \(target.name)") {
-                            Task { await session.connectBLE(target) }
-                        }
-                        .buttonStyle(TemperSecondaryButtonStyle())
-                        .disabled(isStarting)
-                        .accessibilityIdentifier("connect.transport.ble.reconnect")
+                    Button("Reconnect to \(target.name)") {
+                        Task { await session.connectBLE(target) }
                     }
+                    .buttonStyle(TemperSecondaryButtonStyle())
+                    .disabled(isStarting)
+                    .accessibilityIdentifier("connect.transport.ble.reconnect")
                 }
             }
 
@@ -357,6 +357,169 @@ struct ConnectView: View {
             "The scan could not start."
         }
     }
+
+    // MARK: - USB serial
+
+    /// USB serial: the CDC-ACM ports macOS reports, by product name.
+    ///
+    /// This section has no equivalent of the BLE scan filter, and says so instead
+    /// of pretending: ZMK Studio carries the same Frames over any CDC-ACM port and
+    /// the protocol has no way to recognise a keyboard from a cable, so the choice
+    /// of port is the user's. What it does do is refuse to list the serial ports
+    /// macOS makes for itself — the Bluetooth modem port, the debug console — since
+    /// those are not keyboards and a Connect button on one can only fail.
+    private var serialSection: some View {
+        let ports = session.serialPorts
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "cable.connector")
+                    .font(.system(size: TemperTypeScale.emphasis))
+                    .foregroundStyle(theme.color(.textMuted))
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+
+                Text("USB serial")
+                    .temperBody()
+
+                Text(serialStatus(ports))
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .overlay {
+                        Capsule().strokeBorder(theme.color(.border), lineWidth: TemperBorder.width)
+                    }
+                    .accessibilityIdentifier("connect.transport.usb.status")
+
+                Spacer(minLength: 0)
+
+                Button("Refresh") {
+                    ports.start()
+                }
+                .buttonStyle(TemperSecondaryButtonStyle())
+                .disabled(isStarting)
+                .accessibilityIdentifier("connect.transport.usb.refresh")
+            }
+
+            Text(
+                """
+                Tempered lists the CDC-ACM serial ports macOS reports, by the product name the keyboard \
+                gives. Unlike Bluetooth there is nothing to filter on: the protocol speaks the same \
+                messages over any CDC-ACM port, so the port is yours to pick — the one named after your \
+                keyboard. The list refreshes itself, so plugging the cable in is enough.
+                """
+            )
+            .temperCaption()
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("connect.transport.usb.copy")
+
+            if case .failed(let message) = ports.state {
+                Text(message)
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("connect.transport.usb.issue")
+            }
+
+            if let connecting = session.connectingDevice, case .serial = connecting {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(theme.color(.text))
+                    Text("Connecting to \(connecting.name)…")
+                        .temperCaption()
+                }
+                .accessibilityIdentifier("connect.transport.usb.connecting")
+            }
+
+            if let failure = session.failureMessage,
+               case .serial(let port)? = session.reconnectTarget {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(failure)
+                        .temperCaption()
+                        .foregroundStyle(theme.color(.textMuted))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("connect.transport.usb.error")
+
+                    Button("Reconnect to \(port.name)") {
+                        Task { await session.connectSerial(port) }
+                    }
+                    .buttonStyle(TemperSecondaryButtonStyle())
+                    .disabled(isStarting)
+                    .accessibilityIdentifier("connect.transport.usb.reconnect")
+                }
+            }
+
+            if ports.isEmpty {
+                Text(serialEmptyCopy(ports))
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .accessibilityIdentifier("connect.transport.usb.empty")
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(ports.ports) { port in
+                        serialPortRow(port)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .temperPanel(.panel)
+    }
+
+    /// One port, by the product name the keyboard gives.
+    private func serialPortRow(_ port: SerialPort) -> some View {
+        let identifier = SerialPortFilter.nodeName(of: port.devicePath)
+
+        return HStack(spacing: 10) {
+            Image(systemName: "keyboard")
+                .font(.system(size: TemperTypeScale.body))
+                .foregroundStyle(theme.color(.textMuted))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(port.name)
+                    .temperBody()
+                    .accessibilityIdentifier("connect.transport.usb.port.\(identifier)")
+
+                Text(port.hasProductName ? port.devicePath : "No product name reported")
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+            }
+
+            Spacer(minLength: 0)
+
+            Button("Connect") {
+                Task { await session.connectSerial(port) }
+            }
+            .buttonStyle(TemperSecondaryButtonStyle())
+            .disabled(isStarting)
+            .accessibilityIdentifier("connect.transport.usb.connect.\(identifier)")
+        }
+        .padding(8)
+        .temperPanel()
+    }
+
+    private func serialStatus(_ ports: SerialPortDiscovery) -> String {
+        switch ports.state {
+        case .idle: "Not listed yet"
+        case .listing: "Listing…"
+        case .listed: ports.isEmpty ? "No ports" : "\(ports.ports.count) port\(ports.ports.count == 1 ? "" : "s")"
+        case .failed: "Failed"
+        }
+    }
+
+    private func serialEmptyCopy(_ ports: SerialPortDiscovery) -> String {
+        switch ports.state {
+        case .idle, .listing:
+            "Looking for a keyboard on the end of a USB cable…"
+        case .listed:
+            "No serial devices found. Plug the keyboard in with a USB data cable; macOS names the port after the keyboard."
+        case .failed:
+            "macOS did not report any serial devices, so none can be listed."
+        }
+    }
 }
 
 /// One selectable demo persona. A radio row rather than a menu so the three
@@ -408,57 +571,6 @@ private struct DemoOptionRow: View {
         .accessibilityIdentifier("connect.persona.\(option.id)")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .animation(TemperMotion.curve(), value: isSelected)
-    }
-}
-
-/// One transport that a later ticket fills in. Present, disabled and explicit:
-/// "not yet available" is the honest state, and it is visible rather than absent.
-private struct TransportRow: View {
-    @Environment(\.temperTheme) private var theme
-    let symbolName: String
-    let title: String
-    let status: String
-    let detail: String
-    let identifier: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbolName)
-                .font(.system(size: TemperTypeScale.emphasis))
-                .foregroundStyle(theme.color(.textMuted))
-                .frame(width: 20)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(title)
-                        .temperBody()
-
-                    Text(status)
-                        .temperMicro()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .overlay {
-                            Capsule().strokeBorder(theme.color(.border), lineWidth: TemperBorder.width)
-                        }
-                        .accessibilityIdentifier("\(identifier).status")
-                }
-
-                Text(detail)
-                    .temperCaption()
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-
-            Button("Connect") {}
-                .buttonStyle(TemperSecondaryButtonStyle())
-                .disabled(true)
-                .accessibilityIdentifier("\(identifier).connect")
-        }
-        .padding(10)
-        .temperPanel(.panel)
     }
 }
 

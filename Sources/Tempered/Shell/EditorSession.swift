@@ -52,6 +52,29 @@ struct DemoDeviceOption: Identifiable, Equatable, Sendable {
     static let all: [DemoDeviceOption] = [temper, lockedTemper, stockUpstream]
 }
 
+/// The keyboard a session's link reaches — or the one a Reconnect button would
+/// reach.
+///
+/// Named per transport rather than flattened to a name, because everything a drop
+/// needs to say depends on which cable to talk about: a BLE keyboard that left
+/// range and a USB keyboard whose cable came out are different sentences, and
+/// reconnecting one is a different call from reconnecting the other.
+enum SessionLink: Equatable, Sendable {
+    /// A keyboard over Bluetooth LE.
+    case bluetooth(BLEKeyboard)
+
+    /// A keyboard over USB CDC-ACM serial.
+    case serial(SerialPort)
+
+    /// What the link is to, for the "Connecting to …" and drop copy.
+    var name: String {
+        switch self {
+        case .bluetooth(let keyboard): keyboard.name
+        case .serial(let port): port.name
+        }
+    }
+}
+
 /// One editing session: the connect screen's state, the client, and everything
 /// the shell reads.
 ///
@@ -110,11 +133,15 @@ final class EditorSession {
         /// A keyboard over Bluetooth LE.
         case bluetooth(BLEKeyboard)
 
+        /// A keyboard over USB CDC-ACM serial.
+        case serial(SerialPort)
+
         /// The device's name, for the "Connecting to …" copy.
         var name: String {
             switch self {
             case .demo(let option): option.title
             case .bluetooth(let keyboard): keyboard.name
+            case .serial(let port): port.name
             }
         }
 
@@ -191,22 +218,28 @@ final class EditorSession {
     /// what makes the demo banner mandatory.
     private(set) var demo: DemoDeviceOption?
 
-    /// The BLE keyboard this session was opened against, `nil` for a demo session.
-    private(set) var bluetoothKeyboard: BLEKeyboard?
+    /// The keyboard this session's link reaches, `nil` for a demo session. Its
+    /// presence is what makes a failure offer a Reconnect.
+    private(set) var link: SessionLink?
 
-    /// The keyboard a **failed** BLE session can be reconnected to, and the only
-    /// thing that makes the connect screen offer a Reconnect button.
+    /// The keyboard a **failed** session can be reconnected to, and the only thing
+    /// that makes the connect screen offer a Reconnect button.
     ///
     /// Set when a connect fails and when a live link drops; cleared by a new
     /// attempt. It is never acted on automatically: nothing in this class
     /// reconnects, because a session that came back on its own could put an edit
     /// on a keyboard the user believes is disconnected.
-    private(set) var reconnectTarget: BLEKeyboard?
+    private(set) var reconnectTarget: SessionLink?
 
     /// Where BLE keyboards are discovered; the connect screen's BLE section reads
     /// it. Owned here rather than by the view so the radio and any live link
     /// outlive the connect screen, which disappears the moment a session starts.
     let discovery: BLEKeyboardDiscovery
+
+    /// Where USB serial ports come from; the connect screen's serial section reads
+    /// it. Owned here for the same reason `discovery` is, and it holds the driver
+    /// and any live link.
+    let serialPorts: SerialPortDiscovery
 
     /// The client, for the duration of one session.
     ///
@@ -253,10 +286,12 @@ final class EditorSession {
 
     init(
         discovery: BLEKeyboardDiscovery = BLEKeyboardDiscovery(),
+        serialPorts: SerialPortDiscovery = SerialPortDiscovery(),
         lockResyncClock: any DeadlineScheduling = SystemDeadlineScheduler(),
         lockResyncInterval: Duration = .seconds(1)
     ) {
         self.discovery = discovery
+        self.serialPorts = serialPorts
         self.lockResyncClock = lockResyncClock
         self.lockResyncInterval = lockResyncInterval
     }
@@ -322,7 +357,7 @@ final class EditorSession {
         await begin(
             transport: synthetic.clientTransport,
             demo: option,
-            keyboard: nil,
+            link: nil,
             closeLink: { synthetic.disconnect() }
         )
     }
@@ -359,20 +394,54 @@ final class EditorSession {
     func connectBLE(_ keyboard: BLEKeyboard) async {
         leave()
         phase = .connecting(.bluetooth(keyboard))
-        bluetoothKeyboard = keyboard
+        link = .bluetooth(keyboard)
 
         do {
             let transport = try await discovery.connect(to: keyboard)
-            let link = transport
+            let live = transport
             await begin(
                 transport: transport,
                 demo: nil,
-                keyboard: keyboard,
-                closeLink: { (link as? BLETransport)?.close() }
+                link: .bluetooth(keyboard),
+                closeLink: { (live as? BLETransport)?.close() }
             )
         } catch {
             phase = .failed(Self.describe(error))
-            reconnectTarget = keyboard
+            reconnectTarget = .bluetooth(keyboard)
+        }
+    }
+
+    // MARK: - USB serial
+
+    /// Connects to a port the serial section listed, then runs the same handshake
+    /// a demo session and a BLE keyboard do.
+    ///
+    /// One attempt, no retry: an unplugged cable or a port another program holds
+    /// is reported with what to do about it (`SerialReconnectPolicy`), and trying
+    /// again is the user's click. The link itself is opened by `serialPorts`, which
+    /// is the only part of this that knows IOKit and the tty exist.
+    ///
+    /// There is no analogue of BLE's encryption requirement here — a USB link is a
+    /// wire — but the port a user picked is the port that is opened: the protocol
+    /// cannot recognise a keyboard from a CDC-ACM node, so nothing here second-
+    /// guesses the choice.
+    func connectSerial(_ port: SerialPort) async {
+        leave()
+        phase = .connecting(.serial(port))
+        link = .serial(port)
+
+        do {
+            let transport = try await serialPorts.connect(to: port)
+            let live = transport
+            await begin(
+                transport: transport,
+                demo: nil,
+                link: .serial(port),
+                closeLink: { (live as? SerialTransport)?.close() }
+            )
+        } catch {
+            phase = .failed(Self.describe(error))
+            reconnectTarget = .serial(port)
         }
     }
 
@@ -387,7 +456,7 @@ final class EditorSession {
     private func begin(
         transport: any Transport,
         demo: DemoDeviceOption?,
-        keyboard: BLEKeyboard?,
+        link: SessionLink?,
         closeLink: (@Sendable () -> Void)?
     ) async {
         let client = StudioClient(transport: transport)
@@ -403,7 +472,7 @@ final class EditorSession {
             lockState = lock
             capabilities = probed
             self.demo = demo
-            bluetoothKeyboard = keyboard
+            self.link = link
             phase = .connected
             observeSession(of: client)
             // A keyboard that was locked at connect is polled from here on, so
@@ -413,9 +482,9 @@ final class EditorSession {
         } catch {
             tearDownLink()
             phase = .failed(Self.describe(error))
-            if let keyboard {
-                bluetoothKeyboard = keyboard
-                reconnectTarget = keyboard
+            if let link {
+                self.link = link
+                reconnectTarget = link
             }
         }
     }
@@ -426,7 +495,7 @@ final class EditorSession {
         sessionObserver = nil
         tearDownLink()
         demo = nil
-        bluetoothKeyboard = nil
+        link = nil
         reconnectTarget = nil
         phase = .disconnected
     }
@@ -591,25 +660,53 @@ final class EditorSession {
     /// screen, and a Reconnect button appears for the keyboard that dropped.
     /// Nothing reconnects on its own and nothing is left waiting on a reply that
     /// cannot come (`StudioClient` has already failed every request in flight).
+    ///
+    /// Which sentence is shown is decided by **which link died**, because that is
+    /// the difference a person needs: a radio that left range and a cable that
+    /// came out need the same action and a different explanation. The transport is
+    /// not consulted for it — a dropped link's own error can arrive on a second
+    /// stream after the session has already ended, so the copy is written from the
+    /// one fact that is certain (`link`), and the typed reason stays in
+    /// `discovery.lastError` / `serialPorts.lastError`.
     private func reportLinkLoss() {
-        let keyboard = bluetoothKeyboard
-        let name = deviceName.isEmpty ? (keyboard?.name ?? "your keyboard") : deviceName
-        let failure = discovery.lastError
+        let link = self.link
+        let name = deviceName.isEmpty ? (link?.name ?? "your keyboard") : deviceName
 
         sessionObserver?.cancel()
         sessionObserver = nil
         tearDownLink()
         demo = nil
-        bluetoothKeyboard = nil
+        self.link = nil
 
-        if case .encryptionRequired? = failure {
+        switch link {
+        case .bluetooth?:
+            if case .encryptionRequired? = discovery.lastError {
+                phase = .failed(
+                    """
+                    The link to \(name) ended because it could not be encrypted. Pair the keyboard again \
+                    in System Settings › Bluetooth, then reconnect.
+                    """
+                )
+            } else {
+                phase = .failed(
+                    """
+                    The link to \(name) was lost. Reconnect to keep editing — Tempered will not reconnect \
+                    on its own, because an edit written to a keyboard you think is disconnected is worse \
+                    than a session that stops.
+                    """
+                )
+            }
+
+        case .serial?:
             phase = .failed(
                 """
-                The link to \(name) ended because it could not be encrypted. Pair the keyboard again \
-                in System Settings › Bluetooth, then reconnect.
+                The cable to \(name) was disconnected, or the port went away. Reconnect to keep editing \
+                — Tempered will not reconnect on its own, because an edit written to a keyboard you \
+                think is disconnected is worse than a session that stops.
                 """
             )
-        } else {
+
+        case nil:
             phase = .failed(
                 """
                 The link to \(name) was lost. Reconnect to keep editing — Tempered will not reconnect \
@@ -618,7 +715,7 @@ final class EditorSession {
                 """
             )
         }
-        reconnectTarget = keyboard
+        reconnectTarget = link
     }
 
     // MARK: - Failure copy
@@ -628,6 +725,9 @@ final class EditorSession {
     nonisolated static func describe(_ error: any Error) -> String {
         if let ble = error as? BLELinkError {
             return describeBLE(ble)
+        }
+        if let serial = error as? SerialLinkError {
+            return describeSerial(serial)
         }
         guard let error = error as? StudioError else {
             return "The session could not start. Try again."
@@ -681,6 +781,36 @@ final class EditorSession {
             "\(name) refused a request over Bluetooth. Try again."
         case .connectFailed(let name, _):
             "\(name) refused the connection. Try again."
+        }
+    }
+
+    /// A USB serial failure, in the user's terms.
+    ///
+    /// Each case names the thing the person controls: the cable, the other program
+    /// holding the port, or the port itself. There is no pairing to renew and no
+    /// range to close — the device is on the end of a wire, so a failure is almost
+    /// always the wire or a program that already has it.
+    nonisolated static func describeSerial(_ error: SerialLinkError) -> String {
+        switch error {
+        case .portUnavailable(let name):
+            "\(name) is not connected any more. Plug the cable back in, then refresh the list."
+        case .portBusy(let name):
+            """
+            \(name) is open in another program. Quit whatever is using it — often a terminal \
+            emulator, or another editor — then try again.
+            """
+        case .permissionDenied(let name):
+            "Tempered is not allowed to open \(name). Check the port's permissions, then try again."
+        case .openFailed(let name, _):
+            "\(name) could not be opened. Unplug the cable, plug it back in, then try again."
+        case .unplugged(let name):
+            "The cable to \(name) was disconnected before the session started. Plug it back in and try again."
+        case .linkLost(let name):
+            "The link to \(name) was lost before the session started. Unplug the cable and plug it back in, then try again."
+        case .writeFailed(let name, _):
+            "\(name) refused a request. Unplug the cable and plug it back in, then try again."
+        case .enumerationFailed:
+            "Tempered could not read the list of serial devices from macOS. Try Refresh, then reconnect the cable."
         }
     }
 }

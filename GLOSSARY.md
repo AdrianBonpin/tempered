@@ -31,6 +31,15 @@ serial — carrying **Frames**.
 _Avoid_: "connection" when the byte path specifically is meant; "link"
 (that word belongs to the split's halves).
 
+**Serial Port**:
+A CDC-ACM tty macOS creates for a USB device, named by the USB product string
+the device reports — the USB transport's row on the connect screen. Tempered
+never picks one for the user: a CDC-ACM port carries nothing that identifies
+its device as a keyboard, so the port is the user's choice.
+_Avoid_: "device" (that is the keyboard); "COM port" (Windows); "modem port"
+(a dial-up node — and what macOS calls its own Bluetooth serial port, which
+Tempered deliberately does not list).
+
 **Frame**:
 The ZMK Studio wire envelope: SOF/EOF delimited, ESC byte-stuffed,
 containing one serialized protobuf message. It has no length field and no

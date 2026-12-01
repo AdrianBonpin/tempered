@@ -80,7 +80,7 @@ final class BLESessionConnectTests: XCTestCase {
         XCTAssertTrue(fixture.session.isConnected)
         XCTAssertEqual(fixture.driver.connectRequests, [fixture.keyboard])
         XCTAssertFalse(fixture.session.isDemo, "a real keyboard is never banner-marked as a demo")
-        XCTAssertEqual(fixture.session.bluetoothKeyboard, fixture.keyboard)
+        XCTAssertEqual(fixture.session.link, .bluetooth(fixture.keyboard))
         XCTAssertNil(fixture.session.reconnectTarget, "a live session has nothing to reconnect")
         XCTAssertNil(fixture.session.failureMessage)
     }
@@ -229,7 +229,7 @@ final class BLESessionConnectTests: XCTestCase {
         )
 
         // Reconnect is offered, for the keyboard that dropped.
-        XCTAssertEqual(fixture.session.reconnectTarget, fixture.keyboard)
+        XCTAssertEqual(fixture.session.reconnectTarget, .bluetooth(fixture.keyboard))
 
         // And the session holds nothing that pretends to be live.
         XCTAssertEqual(fixture.session.deviceName, "")
@@ -292,8 +292,8 @@ final class BLESessionConnectTests: XCTestCase {
             message.contains("System Settings"),
             "an encryption refusal must send the user to pair, not tell them to retry: \(message)"
         )
-        XCTAssertEqual(session.reconnectTarget, keyboard)
-        XCTAssertEqual(session.bluetoothKeyboard, keyboard)
+        XCTAssertEqual(session.reconnectTarget, .bluetooth(keyboard))
+        XCTAssertEqual(session.link, .bluetooth(keyboard))
     }
 
     func testAFailedHandshakeEndsTheSessionVisiblyAndOffersReconnect() async {
@@ -306,7 +306,7 @@ final class BLESessionConnectTests: XCTestCase {
 
         XCTAssertFalse(fixture.session.isConnected)
         XCTAssertNotNil(fixture.session.failureMessage)
-        XCTAssertEqual(fixture.session.reconnectTarget, fixture.keyboard)
+        XCTAssertEqual(fixture.session.reconnectTarget, .bluetooth(fixture.keyboard))
     }
 
     func testLeavingALiveBLESessionClearsTheReconnectOffer() async {
@@ -318,7 +318,7 @@ final class BLESessionConnectTests: XCTestCase {
 
         XCTAssertEqual(fixture.session.phase, .disconnected)
         XCTAssertNil(fixture.session.reconnectTarget)
-        XCTAssertNil(fixture.session.bluetoothKeyboard)
+        XCTAssertNil(fixture.session.link)
         XCTAssertEqual(fixture.session.capabilities, ProbedCapabilities())
     }
 

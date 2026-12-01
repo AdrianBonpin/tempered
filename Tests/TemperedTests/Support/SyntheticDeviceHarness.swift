@@ -43,6 +43,23 @@ final class SyntheticDeviceHarness {
         let payload: [UInt8] = (try? request.serializedBytes()) ?? []
         return await session.device.receive(payload)
     }
+
+    // MARK: - Reading the client's streams
+    //
+    // Always through a `DeadlinedStream`: an element that was lost and one that
+    // has not arrived look identical to an unbounded read, so the deadline is
+    // what turns "the device dropped the notification" into a failure with a
+    // name instead of a hung suite.
+
+    /// The client's unsolicited notifications, read with a deadline.
+    func notifications() async -> DeadlinedStream<StudioNotification> {
+        await DeadlinedStream(client.notifications())
+    }
+
+    /// The client's lock-state changes, read with a deadline.
+    func lockStateUpdates() async -> DeadlinedStream<StudioLockState> {
+        await DeadlinedStream(client.lockStateUpdates())
+    }
 }
 
 // MARK: - Layer requests
@@ -112,6 +129,37 @@ extension SyntheticDeviceHarness {
     func saveChanges() async throws -> Zmk_Keymap_SaveChangesResponse {
         let response = try await keymap(.with { $0.saveChanges = true })
         guard case .saveChanges(let result) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    /// `keymap.move_layer` — reorder by position in the reported layer list.
+    func moveLayer(from startIndex: UInt32, to destinationIndex: UInt32) async throws
+        -> Zmk_Keymap_MoveLayerResponse
+    {
+        let response = try await keymap(
+            .with {
+                $0.moveLayer = .with {
+                    $0.startIndex = startIndex
+                    $0.destIndex = destinationIndex
+                }
+            }
+        )
+        guard case .moveLayer(let result) = response.responseType else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    /// `keymap.set_active_physical_layout` — index into the reported layout list.
+    func setActivePhysicalLayout(_ index: UInt32) async throws
+        -> Zmk_Keymap_SetActivePhysicalLayoutResponse
+    {
+        let response = try await keymap(
+            .with { $0.setActivePhysicalLayout = index }
+        )
+        guard case .setActivePhysicalLayout(let result) = response.responseType else {
             throw StudioError.unexpectedResponse
         }
         return result

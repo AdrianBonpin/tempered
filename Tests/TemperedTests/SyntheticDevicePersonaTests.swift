@@ -62,15 +62,17 @@ final class SyntheticDevicePersonaTests: XCTestCase {
 
         // Subscribe first: the client seeds a late subscriber with the state it
         // already knows, and buffers everything after it.
-        let updates = await harness.client.lockStateUpdates()
-        var lockStates = updates.makeAsyncIterator()
-        let seeded = await lockStates.next()
+        let updates = await harness.lockStateUpdates()
+        let seeded = await nextElement(from: updates, awaited: "the seeded lock state")
         XCTAssertEqual(seeded, .locked)
 
         // The user pressed `studio_unlock` on the keyboard.
         await harness.session.simulateUnlockGesture()
 
-        let announced = await lockStates.next()
+        let announced = await nextElement(
+            from: updates,
+            awaited: "lock_state_changed announcement for the unlock gesture"
+        )
         XCTAssertEqual(announced, .unlocked, "the change arrives as core.lock_state_changed")
 
         // The same write that was refused above now goes through, over the wire.
@@ -88,13 +90,74 @@ final class SyntheticDevicePersonaTests: XCTestCase {
 
     func testTheUnlockGestureIsAlsoAPublishedNotification() async throws {
         let harness = SyntheticDeviceHarness(persona: .lockedTemper)
-        let notifications = await harness.client.notifications()
-        var received = notifications.makeAsyncIterator()
+        let notifications = await harness.notifications()
 
+        // No client request first, on purpose: this is the flow where the device
+        // acts while nothing has made its serve loop busy — the gesture can beat
+        // the loop, and the announcement must survive that.
         await harness.session.simulateUnlockGesture()
 
-        let first = await received.next()
+        let first = await nextElement(from: notifications, awaited: "unlock notification")
         XCTAssertEqual(first, .lockStateChanged(.unlocked))
+    }
+
+    func testAnAnnouncementMadeBeforeTheServeLoopIsPumpingIsNeverLost() async throws {
+        // The window is real: `SyntheticDeviceSession.init` starts `serve` in an
+        // unstructured task, so a gesture fired immediately after construction
+        // can arrive before the loop has run at all. The device was once
+        // `guard let outbound else { return }` in that state, which silently
+        // dropped the notification; because a lost notification and a pending one
+        // look the same, that showed up as a hung test rather than a red one.
+        //
+        // Each iteration constructs a fresh session — a fresh window — and fires
+        // the gesture with no intervening request whatsoever.
+        for iteration in 0..<25 {
+            let harness = SyntheticDeviceHarness(persona: .lockedTemper)
+            let notifications = await harness.notifications()
+
+            await harness.session.simulateUnlockGesture()
+
+            let announced = await nextElement(
+                from: notifications,
+                awaited: "unlock notification on iteration \(iteration)"
+            )
+            XCTAssertEqual(
+                announced,
+                .lockStateChanged(.unlocked),
+                "iteration \(iteration): the device announced the unlock before its serve loop was pumping"
+            )
+        }
+    }
+
+    func testAnAnnouncementOnAClosedLinkIsCountedRatherThanSilentlyDropped() async throws {
+        let harness = SyntheticDeviceHarness(persona: .lockedTemper)
+
+        // Answering a request is what proves the serve loop has a wire. Without
+        // it the device could still be waiting for one, and an announcement made
+        // then is queued for the flush rather than lost — which is the right
+        // behaviour, and not what this test is about.
+        let lockState = try await harness.client.getLockState()
+        XCTAssertEqual(lockState, .locked)
+        let notifications = await harness.notifications()
+
+        harness.session.disconnect()
+
+        // The gesture still happens — the keyboard is a keyboard — but there is
+        // no wire left to announce it on.
+        await harness.session.simulateUnlockGesture()
+
+        let undelivered = await harness.session.device.undeliveredResponses
+        XCTAssertEqual(
+            undelivered,
+            1,
+            "a notification that could not be delivered is counted, so the loss has a name"
+        )
+
+        // And a client waiting for it is told the stream is over rather than left
+        // parked: "the link is gone" is a different answer from "still waiting",
+        // and the difference is what keeps a mistake from hanging a suite.
+        let outcome = await notifications.next()
+        XCTAssertEqual(outcome, .finished, "a closed link ends the stream, so no waiter parks forever")
     }
 
     func testTheClientCanLockTheKeyboardAndIsRefusedAgain() async throws {
@@ -186,10 +249,12 @@ final class SyntheticDevicePersonaTests: XCTestCase {
             XCTAssertEqual(error as? StudioError, .unlockRequired)
         }
 
-        let updates = await harness.client.lockStateUpdates()
-        var lockStates = updates.makeAsyncIterator()
+        let updates = await harness.lockStateUpdates()
         await harness.session.simulateUnlockGesture()
-        let announced = await lockStates.next()
+        let announced = await nextElement(
+            from: updates,
+            awaited: "lock_state_changed announcement for the unlock gesture"
+        )
         XCTAssertEqual(announced, .unlocked)
 
         let result = try await harness.client.setLayerBinding(

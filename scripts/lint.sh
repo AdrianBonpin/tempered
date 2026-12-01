@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# LINT: source guards that must run as a shell, not inside the test bundle.
+#
+# Why these live here and not in TemperedTests:
+#
+# The unit-test bundle is app-hosted (project.yml: TEST_HOST is Tempered.app), so
+# every file an XCTest reads is read *by the app*, under the app's bundle
+# identifier and its TCC identity. A test that scanned a file in the checkout at
+# run time therefore made Tempered.app ask for "files in your Documents folder"
+# (~/Documents, where this repository usually sits) on every `xcodebuild test` —
+# a prompt loop with nothing to do with anything the app does.
+#
+# A grep in this script runs as the developer's shell, not as the app, so it
+# needs no folder consent, and it still fails the gate on a violation. That is
+# strictly stronger than the assertion it replaced: an in-test assertion only
+# fails a test run, this fails the gate before the build.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
+
+failures=0
+
+fail() {
+    echo "lint: FAIL: $*" >&2
+    failures=$((failures + 1))
+}
+
+# ---------------------------------------------------------------------------
+# 1. The Frame codec (spec seam 1) is bytes in, bytes out.
+# ---------------------------------------------------------------------------
+# FrameCodec.swift must import nothing at all: no CoreBluetooth, no IOKit, no
+# Network, no Foundation, no AppKit/SwiftUI. Transport policy (MTU chunking, GATT
+# indication confirmation, request correlation) belongs to the layers above it,
+# and a codec that cannot name a framework cannot grow one of those concerns by
+# accident. Payload bytes are opaque; whether they parse as protobuf is the RPC
+# layer's question.
+CODEC="$REPO_ROOT/Sources/Tempered/Transport/FrameCodec.swift"
+if [[ ! -f "$CODEC" ]]; then
+    fail "expected the Frame codec at ${CODEC#"$REPO_ROOT"/}"
+else
+    while IFS= read -r violation; do
+        [[ -z "$violation" ]] && continue
+        fail "Sources/Tempered/Transport/FrameCodec.swift must not import anything (found: ${violation#*:}) — the Frame codec is a byte envelope, and transport/framework policy lives above it (spec seam 1)"
+    done < <(grep -nE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]' "$CODEC" || true)
+fi
+
+# ---------------------------------------------------------------------------
+# 2. No test reads the checkout at run time.
+# ---------------------------------------------------------------------------
+# See the header: such a read is made by the app-hosted test host, which trips
+# the ~/Documents TCC prompt. Tests may read the *built product* through
+# `Bundle.main` (that lives in DerivedData, outside any protected folder) and
+# nothing else.
+#
+# The patterns are the ways a test can reach the filesystem or its own source
+# location from inside a bundle. Comment lines are ignored so this rule can be
+# explained in a test file without tripping itself.
+TEST_READ_PATTERNS='#filePath|#fileID|#file\b|FileManager|URL\(fileURLWithPath|URL\(filePath|String\(contentsOf:|Data\(contentsOf:|contentsOfFile'
+while IFS= read -r violation; do
+    [[ -z "$violation" ]] && continue
+    fail "test target reads the checkout at run time (the app-hosted test host would trip the Documents-folder TCC prompt): $violation"
+done < <(grep -rnE "$TEST_READ_PATTERNS" "$REPO_ROOT/Tests" \
+    | grep -vE ':[0-9]+:[[:space:]]*//' || true)
+
+if (( failures > 0 )); then
+    echo "lint: $failures violation(s)" >&2
+    exit 1
+fi
+
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout"

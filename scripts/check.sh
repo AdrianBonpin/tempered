@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The pull-request gate: layout staleness -> generate -> build -> unit tests.
-# Exits non-zero on the first failing stage.
+# The pull-request gate: layout staleness -> lint -> generate -> build -> unit
+# tests. Exits non-zero on the first failing stage.
 set -euo pipefail
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -8,8 +8,13 @@ SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # checked against its vendored firmware source before anything is built.
 "$SCRIPTS_DIR/layout-codegen.sh" --check
 
+# Source guards that must not run inside the app-hosted test bundle (the Frame
+# codec imports nothing; no test reads the checkout at run time). Cheap, so it
+# runs before the build rather than after it.
+"$SCRIPTS_DIR/lint.sh"
+
 "$SCRIPTS_DIR/generate.sh"
 "$SCRIPTS_DIR/build.sh"
 "$SCRIPTS_DIR/test.sh"
 
-echo "==> check passed: layout staleness + generate + build + unit tests"
+echo "==> check passed: layout staleness + lint + generate + build + unit tests"

@@ -13,5 +13,7 @@ require_project
 
 describe_local_build
 echo "==> xcodebuild test (TemperedUITests only)"
-xcodebuild_run test -only-testing:TemperedUITests
+# Serialised machine-wide: UI tests drive the same app the unit-test host is,
+# and a second XCUITest run on the same bundle id fails to attach.
+xcodebuild_test_run test -only-testing:TemperedUITests
 echo "==> UI tests passed"

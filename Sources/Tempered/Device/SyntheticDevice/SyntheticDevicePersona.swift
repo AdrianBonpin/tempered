@@ -1,5 +1,6 @@
 /// How one Synthetic Device behaves: which of the two firmwares it answers as,
-/// whether it starts locked, and how faithfully a locked keyboard refuses.
+/// whether it starts locked, how faithfully a locked keyboard refuses, and
+/// whether a lock change is announced.
 ///
 /// A persona is **composed**, not chosen from a fixed menu — a locked
 /// stock-upstream device is a perfectly ordinary combination, and so is an
@@ -13,8 +14,13 @@
 /// lock gate as "writes are refused, reads always answer" — a simplification that
 /// hid a real client defect. `LockGate` says which rule the device enforces.
 ///
+/// The fourth is not a fifth dimension either: `LockAnnouncement` says whether the
+/// change travels on the wire, which is what the app used to depend on completely.
+/// It exists because every fixture announced, so no test could see the defect a
+/// real keyboard showed (ticket 17 follow-up 1).
+///
 /// The presets below exist for legibility in tests and Demo Mode, and are
-/// nothing but three fields.
+/// nothing but those four fields.
 struct SyntheticDevicePersona: Sendable, Equatable {
     /// Which firmware the device answers as.
     enum Firmware: Sendable, Equatable {
@@ -66,6 +72,35 @@ struct SyntheticDevicePersona: Sendable, Equatable {
     /// so a persona written before this field existed means what it meant then.
     var lockGate: LockGate = .writesOnly
 
+    /// Whether a lock change reaches a connected client as
+    /// `core.lock_state_changed`.
+    ///
+    /// Not a fourth device dimension: the keyboard's state changes either way, and
+    /// `core.get_lock_state` reports the truth either way. This is a fact about
+    /// the announcement, and it exists because an announcement that never arrived
+    /// cost a real session its whole unlock (ticket 17 follow-up 1: the modal stood
+    /// for 240 seconds after the keyboard was unlocked, and a fresh handshake
+    /// straight afterwards said `Unlocked`).
+    ///
+    /// Nothing could tell the two causes apart — the firmware not emitting the
+    /// notification, or the link dropping it — so `.silent` models the observation
+    /// itself: the state changes on the device and the client is told nothing.
+    /// Every preset before this field existed means `.announces`, which is why
+    /// every one of them could not reproduce the defect.
+    var lockAnnouncement: LockAnnouncement = .announces
+
+    /// How a lock change travels.
+    enum LockAnnouncement: Sendable, Equatable {
+        /// The firmware's own behaviour: `core.lock_state_changed` goes out on the
+        /// wire, and a client that reads its lock state updates needs no poll.
+        case announces
+
+        /// The change happens and nothing is emitted. The client only learns about
+        /// it by asking `core.get_lock_state` again — which is legal while locked,
+        /// because it is one of the three unsecured tags.
+        case silent
+    }
+
     /// The Temper as it ships: the fork, unlocked, so a Demo Mode session can
     /// edit immediately.
     static let temper = SyntheticDevicePersona(
@@ -83,6 +118,22 @@ struct SyntheticDevicePersona: Sendable, Equatable {
     static let stockUpstream = SyntheticDevicePersona(
         firmware: .stockUpstream,
         initialLockState: .unlocked
+    )
+
+    /// The Temper as a real session met it on hardware: the fork, freshly booted
+    /// and locked, refusing every secured tag — **and changing its lock state
+    /// without announcing it**.
+    ///
+    /// This is the device that broke a live session (ticket 17 follow-up 1) and
+    /// the only fixture that can: every other persona in this file announces, so a
+    /// client that only listened to `lock_state_changed` passed all of them while
+    /// failing the owner's keyboard. Pair it with a session that re-reads
+    /// `core.get_lock_state`.
+    static let silentLockTemper = SyntheticDevicePersona(
+        firmware: .temperFork,
+        initialLockState: .locked,
+        lockGate: .securedHandlers,
+        lockAnnouncement: .silent
     )
 
     /// A stock keyboard that has not been unlocked.

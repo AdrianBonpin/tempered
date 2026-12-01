@@ -180,11 +180,24 @@ struct SyntheticDeviceState: Sendable {
     /// protocol has no RPC for: it is done on the keyboard itself and announced.
     ///
     /// Returns the notification to send, or nothing if the keyboard was already
-    /// unlocked.
+    /// unlocked — and nothing either when the persona is `.silent`, which models a
+    /// lock change no client is told about (ticket 17 follow-up 1). The state
+    /// changes in both cases; only the announcement is withheld, which is exactly
+    /// the device a client has to re-read to understand.
     mutating func applyUnlockGesture() -> [Zmk_Studio_Response] {
         guard lockState != .unlocked else { return [] }
         lockState = .unlocked
-        return [StudioReply.lockStateChanged(.zmkStudioCoreLockStateUnlocked)]
+        return announceLock(.zmkStudioCoreLockStateUnlocked)
+    }
+
+    /// The announcement for a lock change, if this persona makes one.
+    ///
+    /// The lock state itself has already been changed by the caller: this decides
+    /// only whether the client hears about it, and `.silent` is the hardware case
+    /// in which it does not.
+    private func announceLock(_ state: Zmk_Core_LockState) -> [Zmk_Studio_Response] {
+        guard persona.lockAnnouncement == .announces else { return [] }
+        return [StudioReply.lockStateChanged(state)]
     }
 
     // MARK: - core
@@ -206,11 +219,12 @@ struct SyntheticDeviceState: Sendable {
             // The proto has no `lock` response message, because locking changes
             // state rather than returning any: the acknowledgement is
             // `no_response` and the change travels as a notification, which is
-            // what the client's `lock_state_changed` pump reads.
+            // what the client's `lock_state_changed` pump reads. A `.silent`
+            // persona locks without announcing it, like the unlock case above.
             var responses = [StudioReply.noResponse(requestID)]
             if lockState != .locked {
                 lockState = .locked
-                responses.append(StudioReply.lockStateChanged(.zmkStudioCoreLockStateLocked))
+                responses.append(contentsOf: announceLock(.zmkStudioCoreLockStateLocked))
             }
             return responses
 

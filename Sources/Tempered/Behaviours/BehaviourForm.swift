@@ -36,6 +36,12 @@ import Foundation
 /// reported names, more key positions than the schema allows (and never more
 /// than the fork's fixed `KeyPositions` array capacity), and a value whose type
 /// does not match the schema at all.
+///
+/// A HID usage is the one *known* value shape this file reads and does not edit.
+/// `ConfigValue` carries `hid_usage` and `ConfigSchema` has no variant that
+/// bounds one, so an editor would have to invent the bound the firmware would
+/// then refuse — which is the defect the picker's page-aware clamp exists to
+/// prevent (see `HIDUsage`). The value is named instead, and never written.
 
 // MARK: - Controls
 
@@ -107,6 +113,15 @@ enum BehaviourReadOnlyReason: String, Equatable, Sendable {
     /// the next save.
     case unrecognisedValue
 
+    /// `ConfigValue.hid_usage`: a HID usage — the glossary's **Keycode** — which
+    /// the keyboard reported without a schema that bounds it. A usage is a page
+    /// and an id inside it (`HIDUsage`), and the only bound the protocol ever
+    /// gives one is a binding cell's metadata (`keyboard_max`, `consumer_max`),
+    /// which a config field does not carry. So the value is shown as the key it
+    /// names — never clamped, because clamping it against another page's maxima
+    /// would turn `0x70014` into a number no page has — and is not written.
+    case hidUsage
+
     /// The sentence the UI shows.
     var explanation: String {
         switch self {
@@ -116,6 +131,8 @@ enum BehaviourReadOnlyReason: String, Equatable, Sendable {
             "The keyboard reported no options for this field."
         case .unrecognisedValue:
             "This value is not one Tempered can edit."
+        case .hidUsage:
+            "A HID usage, which the keyboard reports without bounds, so it is shown and not written."
         }
     }
 }
@@ -143,6 +160,16 @@ enum BehaviourFieldValue: Equatable, Sendable {
     /// `ConfigValue.behavior_ref`.
     case behaviourReference(UInt32)
 
+    /// `ConfigValue.hid_usage` — a HID usage (the glossary's **Keycode**),
+    /// carried exactly as the device sent it: a bare id (`0x14`) on the Synthetic
+    /// Temper, or page-prefixed (`0x70014`) on real firmware (`HIDUsage`).
+    ///
+    /// The number is never re-spelled and never clamped here, for the same reason
+    /// the picker stopped doing it: `0x70014` is `Q`, and `min(0x70014, 0x29C)` is
+    /// a number that is not a usage on any page, which the firmware's own
+    /// `validate_hid_usage` refuses.
+    case hidUsage(UInt32)
+
     /// A `ConfigValue` variant this client has no editor for.
     case unrecognised
 
@@ -150,7 +177,8 @@ enum BehaviourFieldValue: Equatable, Sendable {
     func matches(_ control: BehaviourFieldControl) -> Bool {
         switch (control, self) {
         case (.integer, .integer), (.choice, .choice), (.toggle, .toggle),
-             (.keyPositions, .keyPositions), (.readOnly(.behaviourReference), .behaviourReference):
+             (.keyPositions, .keyPositions), (.readOnly(.behaviourReference), .behaviourReference),
+             (.readOnly(.hidUsage), .hidUsage):
             true
         case (.readOnly(.unrecognisedValue), _):
             true
@@ -191,6 +219,30 @@ struct BehaviourFormField: Identifiable, Equatable, Sendable {
 
     /// The range/option hint shown under the control.
     var hint: String { control.hint }
+
+    /// This value in one line, for the read-only variants.
+    ///
+    /// A usage is named by `HIDUsageName.short`, the one decoder the keycaps and
+    /// the Behaviour Picker already use, so the same number reads the same way
+    /// everywhere: `0x70014` and a bare `0x14` both read `Q`, `0x0C00E9` reads
+    /// `VOL+`, and a usage the table does not know is the hex of the whole value
+    /// the device sent — page prefix and all — rather than a shrug.
+    var displayText: String {
+        switch value {
+        case .integer(let number): "\(number)"
+        case .choice(let index):
+            if case .choice(let names) = control, Int(index) < names.count {
+                names[Int(index)]
+            } else {
+                "option \(index)"
+            }
+        case .toggle(let flag): flag ? "On" : "Off"
+        case .keyPositions(let positions): BehaviourPositionList.format(positions)
+        case .behaviourReference(let id): "behaviour \(id)"
+        case .hidUsage(let usage): HIDUsageName.short(usage)
+        case .unrecognised: "—"
+        }
+    }
 
     /// This field's refusal, or `nil` when its value is inside its schema.
     ///

@@ -355,7 +355,7 @@ private struct BehavioursContent: View {
 
         case .readOnly(let reason):
             HStack(spacing: 8) {
-                Text(displayValue(field))
+                Text(field.displayText)
                     .temperTechnical()
                 Text(reason.explanation)
                     .temperMicro()
@@ -383,23 +383,6 @@ private struct BehavioursContent: View {
             },
             set: { flag in model.update(field.key, to: .toggle(flag)) }
         )
-    }
-
-    /// A field's value in one line, for the read-only variants.
-    private func displayValue(_ field: BehaviourFormField) -> String {
-        switch field.value {
-        case .integer(let value): "\(value)"
-        case .choice(let index):
-            if case .choice(let names) = field.control, Int(index) < names.count {
-                names[Int(index)]
-            } else {
-                "option \(index)"
-            }
-        case .toggle(let flag): flag ? "On" : "Off"
-        case .keyPositions(let positions): BehaviourPositionList.format(positions)
-        case .behaviourReference(let id): "behaviour \(id)"
-        case .unrecognised: "—"
-        }
     }
 
     // MARK: Sub-bindings

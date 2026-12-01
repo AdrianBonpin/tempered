@@ -10,11 +10,11 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/16
 **Tracker state:** in_progress
-**Status:** in_progress
+**Status:** done
 
-- [ ] Selecting a key opens the Behaviour Picker: behaviours listed by display name, searchable, grouped
-- [ ] Parameter editors render generically from metadata — ranges, enums, layers, HID usages — with no per-behaviour hard-coding
-- [ ] Assigning writes immediately and the keycap relabels; parameters arrive pre-filled from the behaviour's metadata
-- [ ] Selection auto-advances to the next key in row order after an assign
-- [ ] ⌘Z restores the prior Binding by writing it back; ⇧⌘Z redoes; undo clears on disconnect and discard
-- [ ] Writes are visibly in flight, and no UI interaction blocks on RPC I/O
+- [x] Selecting a key opens the Behaviour Picker: behaviours listed by display name, searchable, grouped
+- [x] Parameter editors render generically from metadata — ranges, enums, layers, HID usages — with no per-behaviour hard-coding
+- [x] Assigning writes immediately and the keycap relabels; parameters arrive pre-filled from the behaviour's metadata
+- [x] Selection auto-advances to the next key in row order after an assign
+- [x] ⌘Z restores the prior Binding by writing it back; ⇧⌘Z redoes; undo clears on disconnect and discard
+- [x] Writes are visibly in flight, and no UI interaction blocks on RPC I/O

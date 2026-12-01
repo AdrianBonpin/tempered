@@ -76,6 +76,35 @@ struct KeymapDocument: Equatable, Sendable {
             behaviours: behaviours
         )
     }
+
+    /// The same document with one binding replaced — what an accepted write does
+    /// to the canvas.
+    ///
+    /// The layer is addressed by its `layer_id` and the key by its position, the
+    /// two identities the wire uses; anything the document does not have is
+    /// returned unchanged rather than invented, so a write that raced a layer
+    /// removal cannot paint a binding onto a layer that is gone. The behaviours
+    /// and geometry are carried through untouched: a binding write changes a
+    /// binding, and nothing else about the keyboard.
+    func replacingBinding(
+        _ binding: BindingValue,
+        at position: Int,
+        inLayer layerID: UInt32
+    ) -> KeymapDocument {
+        let updated = layers.map { layer -> KeymapLayer in
+            guard layer.id == layerID, layer.bindings.indices.contains(position) else { return layer }
+            var bindings = layer.bindings
+            bindings[position] = binding
+            return KeymapLayer(id: layer.id, name: layer.name, bindings: bindings)
+        }
+        return KeymapDocument(
+            layers: updated,
+            availableLayers: availableLayers,
+            layoutName: layoutName,
+            geometry: geometry,
+            behaviours: behaviours
+        )
+    }
 }
 
 /// One layer of the keymap: its identity, its display name and one binding per
@@ -151,42 +180,19 @@ extension KeyPhysicalAttributes {
 }
 
 extension BehaviourDescriptor {
-    /// A behaviour as `behaviors.get_behavior_details` describes it.
+    /// The label's two facts, taken from the picker's description of the same
+    /// behaviour.
     ///
-    /// The parameter kinds come from the metadata's first parameter set — the
-    /// shape the firmware sends for the bindings a keymap can carry — and a
-    /// trailing "no such parameter" is dropped so `parameterKinds` counts the
-    /// cells the behaviour actually takes.
-    init(_ details: Zmk_Behaviors_GetBehaviorDetailsResponse) {
-        let set = details.metadata.first
-        let kinds = [
-            Self.kind(of: set?.param1 ?? []),
-            Self.kind(of: set?.param2 ?? []),
-        ]
-        var declared = kinds
-        while declared.last == BindingParameterKind.none {
-            declared.removeLast()
-        }
-
-        self.init(id: details.id, displayName: details.displayName, parameterKinds: declared)
-    }
-
-    /// How one parameter cell is meant to be read: a HID usage, a layer id, a
-    /// number, or nothing.
-    private static func kind(
-        of descriptions: [Zmk_Behaviors_BehaviorParameterValueDescription]
-    ) -> BindingParameterKind {
-        guard !descriptions.isEmpty else { return .none }
-        var sawNumber = false
-        for description in descriptions {
-            switch description.valueType {
-            case .hidUsage?: return .usage
-            case .layerID?: return .layer
-            case .range?, .constant?: sawNumber = true
-            case .nil?, nil: continue
-            }
-        }
-        return sawNumber ? .number : .none
+    /// The parameter kinds are `BehaviourMetadata`'s, summarised: the picker reads
+    /// the same metadata at full resolution, and deriving the label's one-word
+    /// kinds from it (rather than from a second pass over the protos) is what keeps
+    /// a keycap and the picker from disagreeing about what a parameter is.
+    init(_ metadata: BehaviourMetadata) {
+        self.init(
+            id: metadata.id,
+            displayName: metadata.displayName,
+            parameterKinds: metadata.parameterKinds
+        )
     }
 }
 
@@ -264,13 +270,29 @@ enum KeymapLoader {
     static func describeBehaviours(
         using client: StudioClient
     ) async -> [UInt32: BehaviourDescriptor] {
-        guard let ids = try? await client.listAllBehaviors() else { return [:] }
+        await loadBehaviourCatalog(using: client).descriptors
+    }
 
-        var descriptors: [UInt32: BehaviourDescriptor] = [:]
+    /// Every behaviour the device lists, at the resolution the Behaviour Picker
+    /// needs: display names **and** the parameter metadata its editors are
+    /// generated from.
+    ///
+    /// The same round of requests `describeBehaviours` makes, read once: a
+    /// session pays for the behaviour list once, not once per reader, and the
+    /// keycap labels' descriptors are derived from the same metadata rather than
+    /// asked for again. Returns an empty catalog rather than throwing, for the
+    /// same reason keycaps fall back to `#id` labels: a keyboard that will not
+    /// enumerate its behaviours still has a keymap worth drawing.
+    static func loadBehaviourCatalog(using client: StudioClient) async -> BehaviourCatalog {
+        guard let ids = try? await client.listAllBehaviors() else {
+            return BehaviourCatalog(metadata: [:])
+        }
+
+        var metadata: [UInt32: BehaviourMetadata] = [:]
         for id in ids {
             guard let details = try? await client.getBehaviorDetails(id: id) else { continue }
-            descriptors[id] = BehaviourDescriptor(details)
+            metadata[id] = BehaviourMetadata(details)
         }
-        return descriptors
+        return BehaviourCatalog(metadata: metadata)
     }
 }

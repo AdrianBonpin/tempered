@@ -129,7 +129,9 @@ notarization itself remains unchecked here (unchanged from ticket 17).
 ## Verification record
 
 **Unit tests — `./scripts/check.sh` → `==> check passed`, 497 tests, 0 failures**
-(442 before this ticket; the new 55 are below):
+(442 before this ticket; the new 55 are below). **After merging the integration
+branch's tip into this branch, 514 unit tests, 0 failures** — the extra 17 are
+the label work that landed there, not this ticket's:
 
 | Suite | Tests | What it pins |
 | --- | --- | --- |
@@ -140,7 +142,8 @@ notarization itself remains unchecked here (unchanged from ticket 17).
 | `SerialSessionConnectTests` | 13 | A listed port connects by product name (criterion 1); the full handshake and route availability, a stock keyboard's closed routes, and a locked keyboard's deferred probes settling after unlock (criterion 2); an unplug as a visible failure with the port offered, no self-reconnect, a second connect running the whole handshake again, a busy port and a gone port explaining themselves (criterion 3); leaving and the connecting-phase copy |
 
 **UI tests — `./scripts/ui-test.sh`, `** TEST SUCCEEDED **`, 17 tests, 0
-failures.** The ticket-08 first-launch test now asserts the serial section's live
+failures**, before and after the integration merge. The ticket-08 first-launch
+test now asserts the serial section's live
 behaviour instead of the retired "Not available yet" placeholder: the section is
 present, says it lists CDC-ACM ports by product name, offers an enabled **Refresh**
 (no permission is needed to list), and reaches an answer — a port row, or the
@@ -155,8 +158,9 @@ under `docs/`. With no CDC-ACM device attached the section renders as intended:
 that the port is the user's to pick, and the empty sentence "No serial devices
 found. Plug the keyboard in with a USB data cable; macOS names the port after the
 keyboard." Nothing is clipped at the default window size, and no permission
-prompt appeared. That is the only state this machine can show (see below), so the
-degradation is what was inspected.
+prompt appeared. The same screen was launched again from the post-merge build and
+inspected again, with the same result. That is the only state this machine can show
+(see below), so the degradation is what was inspected.
 
 **The registry walk, run for real.** A throwaway probe using the same IOKit calls
 as `IOKitSerialDriver.descriptions()`:

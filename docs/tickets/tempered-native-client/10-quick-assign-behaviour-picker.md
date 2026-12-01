@@ -9,7 +9,7 @@
 **Seams:** Synthetic Device (seam 3) + device-model validation (seam 4). Catches picker correctness, metadata-derived defaults, undo semantics. Misses hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/16
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] Selecting a key opens the Behaviour Picker: behaviours listed by display name, searchable, grouped

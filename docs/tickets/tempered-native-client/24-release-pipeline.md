@@ -85,8 +85,9 @@ Signed with the Developer ID identity that exists on this machine
 
   and the same `Authority=` line on `Tempered-0.1.0-arm64.dmg` and on both
   `x86_64` artifacts. Exit 0.
-- **FAIL direction** — the same script on the ad-hoc (`CODE_SIGN_IDENTITY "-"`)
-  debug build, and on a DMG ad-hoc signed with `-`:
+- **FAIL direction, ad-hoc** — a debug build forced ad-hoc with
+  `TEMPERED_CODE_SIGN_IDENTITY=none` (the identity resolver added by the
+  integration branch), and a DMG ad-hoc signed with `-`:
 
   ```
   Signature=adhoc
@@ -96,8 +97,19 @@ Signed with the Developer ID identity that exists on this machine
   ```
 
   exit 1 in both cases. An unsigned DMG fails earlier, at
-  `codesign --verify` (`code object is not signed at all`). Ad-hoc-looking
-  builds do not pass.
+  `codesign --verify` (`code object is not signed at all`).
+- **FAIL direction, wrong authority** — a local Debug build signed with an
+  `Apple Development` identity. This one matters more than the ad-hoc case,
+  because it is a *valid* signature chain that `codesign --verify` accepts and
+  that even carries a TeamIdentifier:
+
+  ```
+  Authority=Apple Development: adrianbonpin@gmail.com (C46Q2RVG2Z)
+  verify-release: FAIL: … is signed by 'Apple Development: adrianbonpin@gmail.com
+  (C46Q2RVG2Z)', not by a Developer ID Application identity
+  ```
+
+  exit 1. The assertion is on the authority, not on codesign's exit status.
 - **Entitlements are sufficient** — the hardened-runtime, empty-entitlement
   arm64 build launches and is still alive after 3 s; the minimal set does not
   block startup.
@@ -115,7 +127,15 @@ Signed with the Developer ID identity that exists on this machine
   because the merged integration branch carries tickets 03, 04 and 06.
 - The whole run above was repeated **after** merging the integration tip, so
   it is the merged tree — protos, frame codec and bundled layout included —
-  that produces the artifacts, not the smaller tree ticket 24 began on.
+  that produces the artifacts, not the smaller tree ticket 24 began on, and the
+  DMGs are 2.0 and 2.1 MB rather than the skeleton's 48 KB.
+- **The integration branch's local-signing change does not leak into releases.**
+  `project.yml` now sets `CODE_SIGN_IDENTITY: "$(TEMPERED_LOCAL_SIGN_IDENTITY)"`
+  so local Debug builds use a real development certificate. `scripts/release.sh`
+  overrides `CODE_SIGN_IDENTITY` on the `xcodebuild` command line, and the
+  archive comes out `Authority=Developer ID Application …` with
+  `flags=0x10000(runtime)` — checked on the `.xcarchive` itself, not only on the
+  re-signed artifact that ships.
 
 ## Workflow steps executed
 

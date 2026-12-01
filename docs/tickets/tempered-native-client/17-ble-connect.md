@@ -9,7 +9,7 @@
 **Seams:** Scripted handshake tests ride seam 2; real CoreBluetooth is that seam's stated miss — verified manually against real hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/15
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] A scanning ZMK keyboard appears by name in the connect screen and connects *(observed on the real radio, round 2: `RanTemper` was listed 5.4 s after Scan, row label exactly `RanTemper`, id `3CB06B51-…`; Connect reached the shell in 1.6 s with device name `RanTemper` and no demo banner. Round 1 failed this criterion — see [the round-1 diagnosis](#round-1-the-diagnosis-the-fix-exists-for))*

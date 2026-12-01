@@ -9,8 +9,8 @@
 **Seams:** Scripted handshake rides seam 2; real IOKit enumeration is that seam's stated miss — verified manually with a USB-connected keyboard.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/17
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] A USB-connected Studio keyboard appears in the serial section by product name and connects
 - [ ] The same handshake, lock, and Capability Probe flow completes as over BLE; routes enable identically

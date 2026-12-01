@@ -91,6 +91,24 @@ struct BehaviourPickerPanel: View {
                 .foregroundStyle(theme.color(.textMuted))
                 .accessibilityIdentifier("picker.current")
 
+            // What that binding means in plain English — the sentence
+            // `BindingPhrase` derives from this behaviour's own metadata, so the
+            // panel that edits a binding also reads it back. Here rather than
+            // beside the parameter name below, which already says the
+            // behaviour's display name.
+            if let phrase = model.selectedPhrase {
+                Text("·")
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+
+                Text(phrase)
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.text))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityIdentifier("picker.phrase")
+            }
+
             Spacer(minLength: 8)
 
             if model.isWriting {

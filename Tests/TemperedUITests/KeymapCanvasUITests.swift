@@ -17,7 +17,9 @@ import XCTest
 /// screen to prove them on: the canvas *draws* the device's layout (every keycap,
 /// every spoken label, the layer strip), and the canvas *responds* to the two
 /// controls over it (a layer click redraws, zoom keeps every key). Splitting
-/// those further bought five app launches and no extra assertion.
+/// those further bought five app launches and no extra assertion. A third
+/// method carries ticket 11's own assertion — that selecting a key says what its
+/// binding *means* — because it is a third thing, not a step of either flow.
 ///
 /// Requires a GUI login session (Aqua); there is no headless substitute for
 /// XCUITest on macOS.
@@ -190,5 +192,60 @@ final class KeymapCanvasUITests: XCTestCase {
         XCTAssertTrue(waitUntilValue(readout, is: "156%"))
         app.buttons["keymap.zoom.reset"].click()
         XCTAssertTrue(waitUntilValue(readout, is: "100%", timeout: 10))
+    }
+
+    // MARK: - Ticket 11: the binding in plain English
+
+    /// Selecting a key says what its binding *means*, beside the short keycap
+    /// label: the sentence is derived from the device's own behaviour metadata
+    /// (`BindingPhrase`), so a layer-tap reads as a hold and a tap, and a plain
+    /// key press reads as the key it presses.
+    ///
+    /// The expected sentences are written out by hand — they are what the
+    /// Synthetic Temper's keymap and behaviour table add up to, not what the
+    /// implementation computes.
+    @MainActor
+    func testSelectingAKeyShowsItsBindingInPlainEnglish() throws {
+        let app = startDemoWithCanvas()
+
+        XCTAssertFalse(
+            app.staticTexts["keymap.selection.phrase"].exists,
+            "nothing is selected yet, so there is no sentence to show"
+        )
+
+        // Key 30 is `&lt 1 ESCAPE` on the base layer: the CTL layer is held, the
+        // key tapped.
+        app.buttons["keymap.key.30"].click()
+        XCTAssertTrue(
+            waitUntilExists(app.staticTexts["keymap.selection.phrase"], timeout: 10),
+            "selecting a key names its binding in the footer"
+        )
+        XCTAssertTrue(
+            waitUntilValue(
+                app.staticTexts["keymap.selection.phrase"],
+                is: "Layer Tap: Hold = CTL, Tap = Escape"
+            ),
+            "a layer-tap reads as the layer it holds and the key it taps"
+        )
+
+        // The Behaviour Picker reads the same sentence back, from the same
+        // metadata its parameter editors are generated from.
+        XCTAssertEqual(
+            string(app.staticTexts["picker.phrase"]),
+            "Layer Tap: Hold = CTL, Tap = Escape"
+        )
+
+        // A plain key press reads as the key, by its HID usage name.
+        app.buttons["keymap.key.0"].click()
+        XCTAssertTrue(waitUntilValue(app.staticTexts["keymap.selection.phrase"], is: "Q"))
+
+        // And a mod-tap says which modifier is held and which key is tapped.
+        app.buttons["keymap.key.10"].click()
+        XCTAssertTrue(
+            waitUntilValue(
+                app.staticTexts["keymap.selection.phrase"],
+                is: "Mod Tap: Hold = Left GUI, Tap = A"
+            )
+        )
     }
 }

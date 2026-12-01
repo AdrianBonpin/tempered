@@ -1,0 +1,199 @@
+import Foundation
+
+/// What a binding **means**, in plain English: one sentence per binding, derived
+/// from the behaviour metadata the keyboard itself reports.
+///
+/// This is the sentence beside the keycap, not the keycap (`BindingLabel` owns
+/// that, and it stays short enough to draw inside a 1u key). "`Layer Tap: Hold =
+/// CTL, Tap = Space`" says what the key does; `LT CTL` over `SPC` says which
+/// binding it is. Both are read from the same metadata, and neither is a table of
+/// behaviour ids — the keyboard may have behaviours this client has never heard
+/// of, and one that hard-coded `&lt`'s id would describe the wrong key on a device
+/// that numbered its behaviours differently.
+///
+/// ## The grammar, and where every word of it comes from
+///
+/// The sentence is composed from three things and nothing else: the behaviour's
+/// **display name** (the device's, verbatim), each **parameter's own name** (also
+/// the device's — "Key", "Layer", "Modifiers", "Command"), and each **value**,
+/// rendered by the domain the device declared for that cell. The shapes below are
+/// chosen by the *shape of the metadata*, never by which behaviour it is:
+///
+/// | shape the metadata has | sentence | e.g. |
+/// | --- | --- | --- |
+/// | no parameters | the display name | `Studio Unlock` |
+/// | one usage | the key's name | `Space` |
+/// | one layer | `<name>: <label> = <layer>` | `Momentary Layer: Layer = NAV` |
+/// | one number | `<name>: <label> = <value>` | `Output Selection: Output = 2` |
+/// | two bindable cells (a key or a layer each) | `<name>: Hold = <first>, Tap = <second>` | `Layer Tap: Hold = NAV, Tap = Space` |
+/// | anything else | `<name>: <label1> = <v1>, <label2> = <v2>` | `Bluetooth: Command = 2, Profile = 1` |
+///
+/// Two of those rules deserve their reasoning written down.
+///
+/// **Hold and Tap are shape, not identity.** A ZMK binding cell holds one
+/// `#binding-cells` value per parameter, and the behaviours that take *two*
+/// bindable cells are the hold-tap family: `&mt` (a modifier held, a key tapped),
+/// `&lt` (a layer held, a key tapped) and every `zmk,behavior-hold-tap` the
+/// runtime pool invents. So "the first cell is what holding does, the second is
+/// what tapping does" is a fact about the *shape* the metadata reports, which is
+/// why `Bluetooth` — two cells, both numbers — takes the last row instead: its
+/// cells are not hold-taps and calling them so would be a lie.
+///
+/// **A single usage is the key and nothing else.** `&kp Space` and `&sk Space`
+/// both read "Space": a binding that carries one key *is* the key it carries, the
+/// behaviour's name is already on the keycap's small line, and "Key Press: Space"
+/// would be a sentence that says the same thing twice.
+///
+/// There is deliberately **no** "Hold for …" for a single layer parameter.
+/// `&mo`, `&tog`, `&to` and `&sl` all report "one layer, no second cell" and the
+/// metadata cannot tell them apart; asserting "Hold" for `Toggle Layer` would be
+/// inventing a meaning the device never sent. The sentence says what the
+/// parameter is and lets the behaviour's name say which one it is.
+///
+/// ## Values
+///
+/// - A **HID usage** renders by its plain name (`Space`, `Left GUI`, `Volume
+///   Up`) through `HIDUsageName.plain`, which decodes the page the same way the
+///   keycap label does: `&kp Space` reads `Space` whether the device spelled it
+///   `0x2C` (bare, the Synthetic Temper) or `0x7002C` (page-prefixed, real
+///   firmware). An unnamed usage is the hex value the device sent, never an empty
+///   string.
+/// - A **layer** renders by the display name the keymap reports (`NAV`, `CTL`),
+///   falling back to `Layer <id>` when the layer is not in the document — the
+///   number is the truth, so it is what is said.
+/// - A **number** renders as itself. The metadata carries no names for a range's
+///   values (the protocol has no such field), so naming `&bt`'s commands would
+///   mean inventing them here.
+/// - A usage of **0** is the wire's "no key in this cell". A one-parameter
+///   binding then reads as its behaviour's name rather than as a bare hex zero.
+enum BindingPhrase {
+    /// The sentence for one binding.
+    ///
+    /// - Parameters:
+    ///   - binding: the binding exactly as the layer reported it.
+    ///   - behaviours: every behaviour the device described, by local id, at the
+    ///     resolution the Behaviour Picker uses. A missing entry means the device
+    ///     never answered for that id, and the sentence says `Behaviour #<id>`
+    ///     rather than guessing at one.
+    ///   - layerNames: layer display names by id, from `keymap.get_keymap`.
+    static func phrase(
+        for binding: BindingValue,
+        behaviours: [UInt32: BehaviourMetadata],
+        layerNames: [UInt32: String]
+    ) -> String {
+        guard binding.behaviorID >= 0,
+              let metadata = behaviours[UInt32(binding.behaviorID)]
+        else {
+            // Honest, not empty and not a guess: the id is what the device sent
+            // and all this client knows about the binding.
+            return "Behaviour #\(binding.behaviorID)"
+        }
+
+        let cells = metadata.parameters.enumerated().compactMap { index, parameter in
+            cell(
+                parameter,
+                name: name(of: parameter, index: index),
+                value: value(at: index, of: binding),
+                layerNames: layerNames
+            )
+        }
+
+        guard !cells.isEmpty else {
+            // No bindable cell: the behaviour's name is the whole story
+            // (`&none`, `&trans`, `&studio_unlock`).
+            return metadata.displayName
+        }
+
+        if cells.count == 1, cells[0].kind == .usage {
+            return cells[0].value ?? metadata.displayName
+        }
+
+        if cells.count == 2, cells.allSatisfy({ $0.kind == .usage || $0.kind == .layer }) {
+            let hold = cells[0].value ?? Self.noValue
+            let tap = cells[1].value ?? Self.noValue
+            return "\(metadata.displayName): Hold = \(hold), Tap = \(tap)"
+        }
+
+        let segments = cells.map { cell in
+            "\(cell.name) = \(cell.value ?? Self.noValue)"
+        }
+        if cells.count == 1 {
+            return "\(metadata.displayName): \(segments[0])"
+        }
+        return "\(metadata.displayName): \(segments.joined(separator: ", "))"
+    }
+
+    /// What a cell that holds no value is called. Only a usage can be empty (the
+    /// wire's zero), and saying so is better than a trailing "= ".
+    private static let noValue = "no key"
+
+    // MARK: - Cells
+
+    /// One parameter cell: what it is called, what it holds, and how it is read.
+    private struct Cell {
+        let kind: BindingParameterKind
+        let name: String
+        let value: String?
+    }
+
+    /// One parameter of `metadata`, or `nil` when the behaviour does not take it
+    /// (the metadata's `unspecified`/empty domains) — a cell that takes nothing
+    /// contributes no words.
+    private static func cell(
+        _ parameter: BehaviourParameter,
+        name: String,
+        value: UInt32,
+        layerNames: [UInt32: String]
+    ) -> Cell? {
+        let kind = parameter.kind
+        guard kind != .none else { return nil }
+        return Cell(kind: kind, name: name, value: render(value, kind: kind, layerNames: layerNames))
+    }
+
+    /// The value of parameter `index`, or zero for a cell the protocol cannot
+    /// carry (a behaviour's parameters are `param1` and `param2`; anything the
+    /// metadata describes beyond them has no value on the wire).
+    private static func value(at index: Int, of binding: BindingValue) -> UInt32 {
+        switch index {
+        case 0: binding.param1
+        case 1: binding.param2
+        default: 0
+        }
+    }
+
+    /// One parameter, rendered by the domain the device declared for it.
+    ///
+    /// `nil` means "there is nothing in this cell to name": a usage of zero, which
+    /// is the wire's "no key here".
+    private static func render(
+        _ value: UInt32,
+        kind: BindingParameterKind,
+        layerNames: [UInt32: String]
+    ) -> String? {
+        switch kind {
+        case .none:
+            return nil
+        case .usage:
+            return value == 0 ? nil : HIDUsageName.plain(value)
+        case .layer:
+            return layerNames[value] ?? "Layer \(value)"
+        case .number:
+            return "\(value)"
+        }
+    }
+
+    /// What a parameter is called: the keyboard's own word for it when it gave
+    /// one, and otherwise a word derived from the domain it declared — the same
+    /// derivation `BehaviourCatalog` groups by, so a behaviour listed under "Key"
+    /// also reads "Key = …".
+    private static func name(of parameter: BehaviourParameter, index: Int) -> String {
+        if !parameter.name.isEmpty {
+            return parameter.name
+        }
+        switch parameter.kind {
+        case .usage: return "Key"
+        case .layer: return "Layer"
+        case .number, .none: return "Value \(index + 1)"
+        }
+    }
+}

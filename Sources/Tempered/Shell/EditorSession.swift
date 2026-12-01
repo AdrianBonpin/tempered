@@ -75,6 +75,36 @@ enum SessionLink: Equatable, Sendable {
     }
 }
 
+/// How a session is being asked to end, when it cannot end yet.
+///
+/// Two questions with one answer shape: a **quit** (`NSApplication` asked, and
+/// macOS is holding the termination) and a **disconnect** (the user left Demo
+/// Mode, or a later ticket's Disconnect control) both lose the same thing — the
+/// RAM-only edits — so both raise the same warning and offer the same three
+/// choices. The copy differs; the decision does not.
+enum EndingRequest: Equatable, Sendable {
+    /// The user is leaving the session; the app stays running.
+    case disconnect
+
+    /// macOS asked to terminate; the app is waiting for the answer.
+    case quit
+
+    /// Whether this is the quit question, which is the one macOS is blocked on.
+    var isQuit: Bool { self == .quit }
+}
+
+/// What the user chose when a session was about to end with unsaved changes.
+enum EndingResolution: Equatable, Sendable {
+    /// Write every dirty subsystem to NVS, then end.
+    case save
+
+    /// Reload every dirty subsystem from NVS, then end.
+    case discard
+
+    /// Do not end. The session stays exactly as it was — including the edits.
+    case cancel
+}
+
 /// One editing session: the connect screen's state, the client, and everything
 /// the shell reads.
 ///
@@ -201,14 +231,17 @@ final class EditorSession {
     ///
     /// Monotonic and never reset, so a transition that happened while its route
     /// was off screen cannot be missed by a view that keys on it later. It is
-    /// bumped in exactly two places, and both of them mean "the session can be
-    /// read now" (see `bumpDocumentGeneration()`):
+    /// bumped in exactly three places, and all of them mean "the document on screen
+    /// is not the keyboard's current state" (see `bumpDocumentGeneration()`):
     ///
     /// - a session became live — first connect and reconnect, once the
     ///   handshake's capabilities are in hand (`observeSession`);
     /// - a locked keyboard unlocked, **after** the deferred Capability Probes
     ///   settle, so a route this unlock opens has its capabilities before its
-    ///   load runs.
+    ///   load runs;
+    /// - **Discard Unsaved Changes** landed, because the keyboard's RAM is what
+    ///   its NVS holds again and every document a route is showing describes RAM
+    ///   that no longer exists (`discardUnsavedChanges`).
     ///
     /// Not bumped when the keyboard locks again: the document in hand is still the
     /// keyboard's own, and a re-read now would only be refused.
@@ -262,6 +295,31 @@ final class EditorSession {
     /// The task reading the session's lock state, and noticing when the link
     /// dies. One per session.
     private var sessionObserver: Task<Void, Never>?
+
+    /// **Unsaved Changes**, per subsystem, as the keyboard announces them.
+    ///
+    /// Session state, not a route's: it has to outlive a route change (the canvas
+    /// model comes and goes with the Keymap route, and an edit made there is still
+    /// unsaved after a trip to Combos), and the two verbs it offers — Save and
+    /// Discard — end or persist the whole session's state, not one pane's.
+    ///
+    /// It carries no guesswork: every flag moves on the keyboard's own
+    /// `unsaved_changes_status_changed` and on nothing else, which is why the
+    /// indicator can be trusted and why Save waits for the acknowledgement instead
+    /// of clearing it itself.
+    let unsavedChanges = UnsavedChanges()
+
+    /// What the session is waiting on before it ends, when it cannot end yet.
+    ///
+    /// A quit or a disconnect with unsaved changes is an interruption, not a
+    /// warning in a log: the app asks first, and this is the state that says which
+    /// question is on screen. `nil` when nothing is pending.
+    private(set) var pendingEnding: EndingRequest?
+
+    /// The answer macOS is waiting for, installed by the app delegate for the
+    /// duration of one quit question (`requestQuit`). Called with `true` when the
+    /// app may terminate and `false` when it must not.
+    private var quitDecision: (@MainActor (Bool) -> Void)?
 
     /// The clock the lock-state re-read waits on.
     ///
@@ -474,7 +532,7 @@ final class EditorSession {
             self.demo = demo
             self.link = link
             phase = .connected
-            observeSession(of: client)
+            await observeSession(of: client)
             // A keyboard that was locked at connect is polled from here on, so
             // the user's `studio_unlock` is noticed even if the keyboard never
             // announces it.
@@ -514,6 +572,120 @@ final class EditorSession {
         deviceName = ""
         lockState = nil
         capabilities = ProbedCapabilities()
+        // The keyboard this session was describing is gone, so its RAM no longer
+        // says anything about what is on screen: a later session is a different
+        // keyboard state, and an indicator carried across would be a lie about it.
+        unsavedChanges.reset()
+        // A quit that was waiting on this session can no longer be answered from
+        // it, so it is refused rather than left blocking AppKit forever.
+        pendingEnding = nil
+        let reply = quitDecision
+        quitDecision = nil
+        reply?(false)
+    }
+
+    // MARK: - Unsaved Changes: save, discard, and ending the session
+
+    /// **Save**: write every dirty subsystem to the keyboard's NVS.
+    ///
+    /// The indicator does not clear here, and cannot be made to: `save_changes`
+    /// returning means NVS was written, and the keyboard's own
+    /// `unsaved_changes_status_changed(false)` is what says so on screen. A device
+    /// that answers the save and never announces leaves the bar standing, which is
+    /// the truthful picture rather than a hopeful one.
+    func saveUnsavedChanges() async {
+        guard let client else { return }
+        await unsavedChanges.save(using: client)
+    }
+
+    /// **Discard Unsaved Changes**: reload every dirty subsystem from NVS.
+    ///
+    /// Two consequences beyond the flags, and both matter:
+    ///
+    /// - Every route's document is now stale — the keyboard's RAM is what its NVS
+    ///   holds — so the session publishes a new `documentGeneration` and the canvas
+    ///   re-reads (`KeymapRouteView`).
+    /// - The undo history described state that no longer exists. The canvas drops it
+    ///   as soon as `unsavedChanges.discardGeneration` moves, so ⌘Z cannot resurrect
+    ///   a change the user just discarded (`KeymapModel.discardEdits`).
+    func discardUnsavedChanges() async {
+        guard let client else { return }
+        await unsavedChanges.discard(using: client)
+        guard unsavedChanges.failure == nil else { return }
+        bumpDocumentGeneration()
+    }
+
+    /// The user asked to leave the session.
+    ///
+    /// Ends it immediately when nothing would be lost. When the keyboard is
+    /// holding RAM-only edits it raises the warning instead and returns: the caller
+    /// is a button, and the answer comes back through `resolveEnding`.
+    func requestDisconnect() {
+        guard !unsavedChanges.isClean else {
+            leave()
+            return
+        }
+        pendingEnding = .disconnect
+    }
+
+    /// macOS asked whether Tempered may quit.
+    ///
+    /// - Returns: `true` when the app may terminate now — nothing is connected, or
+    ///   nothing is unsaved — and `false` when the question cannot be answered yet.
+    ///   In the second case the warning is raised on screen and `reply` is called
+    ///   with the answer once the user has chosen, because AppKit is holding the
+    ///   termination open (`.terminateLater`).
+    ///
+    /// The decision is the session's, not the delegate's: only the session knows
+    /// what the keyboard announced, and a delegate that decided for itself would be
+    /// a second source of truth about whether work would be lost.
+    func requestQuit(_ reply: @escaping @MainActor (Bool) -> Void) -> Bool {
+        guard isConnected, !unsavedChanges.isClean else { return true }
+        pendingEnding = .quit
+        quitDecision = reply
+        return false
+    }
+
+    /// Answers the pending quit or disconnect with what the user chose.
+    ///
+    /// A save or discard that did **not** land keeps the session open and shows
+    /// why: ending anyway would lose exactly the work the user asked to keep, and a
+    /// quit that proceeded on a failed save would be the app discarding edits on the
+    /// user's behalf.
+    func resolveEnding(_ resolution: EndingResolution) async {
+        guard let ending = pendingEnding else { return }
+
+        switch resolution {
+        case .cancel:
+            pendingEnding = nil
+            let reply = quitDecision
+            quitDecision = nil
+            reply?(false)
+
+        case .save:
+            await saveUnsavedChanges()
+            guard unsavedChanges.failure == nil else { return }
+            finish(ending)
+
+        case .discard:
+            await discardUnsavedChanges()
+            guard unsavedChanges.failure == nil else { return }
+            finish(ending)
+        }
+    }
+
+    /// Ends the session the way the pending question asked: leaving for a
+    /// disconnect, and releasing AppKit for a quit.
+    private func finish(_ ending: EndingRequest) {
+        pendingEnding = nil
+        switch ending {
+        case .disconnect:
+            leave()
+        case .quit:
+            let reply = quitDecision
+            quitDecision = nil
+            reply?(true)
+        }
     }
 
     // MARK: - Lock updates, deferred probes, and the end of a link
@@ -526,13 +698,20 @@ final class EditorSession {
     /// keyboard and for the USB transport ticket 19 will add, with no extra
     /// plumbing per transport. A `leave()` also ends the loop, which is why the
     /// phase is checked rather than assumed.
-    private func observeSession(of client: StudioClient) {
+    private func observeSession(of client: StudioClient) async {
         sessionObserver?.cancel()
         // A live session is a readable one, and its capabilities are already in
         // hand (`begin` probes before it gets here) — so this is where a first
         // connect and every reconnect publish "read now". A view that is already
         // on screen re-runs its load instead of showing the previous session's.
         bumpDocumentGeneration()
+        // The Unsaved Changes indicator's only source. A separate subscriber on
+        // the same pump the lock stream reads, so a notification arriving between
+        // a request and its reply reaches the indicator exactly as it reaches
+        // anything else — the pump already proves that ordering
+        // (`StudioClientNotificationTests`). Nothing polls
+        // `check_unsaved_changes` for it, and nothing clears it locally.
+        unsavedChanges.observe(await client.notifications())
         sessionObserver = Task { [weak self] in
             for await state in await client.lockStateUpdates() {
                 guard let self else { return }

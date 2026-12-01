@@ -21,6 +21,14 @@ struct EditorShellView: View {
                 DemoBanner(session: session)
             }
 
+            // Under the demo banner and above the routes, for the same reason the
+            // banner is here: it is a fact about the session, not about a route,
+            // and it must be visible from every one of them. It appears only while
+            // the keyboard is holding RAM-only edits (`UnsavedChanges`).
+            if !session.unsavedChanges.isClean {
+                UnsavedChangesBar(session: session)
+            }
+
             NavigationSplitView {
                 sidebar
                     .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 280)
@@ -41,11 +49,40 @@ struct EditorShellView: View {
         .sheet(isPresented: Binding(get: { session.isLocked }, set: { _ in })) {
             LockModalView(session: session)
         }
+        // Quitting or leaving the session with RAM-only edits asks first, and the
+        // three answers are the whole warning: save them, drop them deliberately,
+        // or stay. AppKit is blocked on this when the question is a quit
+        // (`EditorSession.requestQuit`), so Cancel is an answer rather than a
+        // shrug.
+        .alert(
+            session.pendingEnding?.isQuit == true ? "Quit with unsaved changes?" : "\(endingVerb) with unsaved changes?",
+            isPresented: Binding(get: { session.pendingEnding != nil }, set: { _ in })
+        ) {
+            if let ending = session.pendingEnding {
+                Button("Save and \(ending.isQuit ? "Quit" : endingVerb)") {
+                    Task { await session.resolveEnding(.save) }
+                }
+                Button("Discard and \(ending.isQuit ? "Quit" : endingVerb)", role: .destructive) {
+                    Task { await session.resolveEnding(.discard) }
+                }
+                Button("Cancel", role: .cancel) {
+                    Task { await session.resolveEnding(.cancel) }
+                }
+            }
+        } message: {
+            Text(session.unsavedChanges.endingWarning)
+        }
         .onChange(of: session.capabilities) { _, _ in
             // A probe result can never leave a closed route selected.
             route = session.availability.normalizedSelection(route)
         }
     }
+
+    /// How ending the session is spelled in this session's warning: Demo Mode is
+    /// left, a real keyboard is disconnected. The verb is the difference between a
+    /// synthetic device and the user's own hardware, which is why it is not one
+    /// word for both.
+    private var endingVerb: String { session.isDemo ? "Leave" : "Disconnect" }
 
     private var sidebar: some View {
         List(selection: listSelection) {

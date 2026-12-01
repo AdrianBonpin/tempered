@@ -36,12 +36,13 @@ struct AppIconView: View {
 }
 
 /// The first-run screen: nothing is connected, so the app offers the two real
-/// transports (which later tickets fill in) and Demo Mode.
+/// transports and Demo Mode.
 ///
-/// The transport rows are present and honest rather than hidden: a first-run
-/// visitor should learn that BLE and USB exist and are coming, not find a screen
-/// with one button and no explanation. Neither row pretends to scan — there is no
-/// scan behind them yet.
+/// Both transport sections are present and honest. Bluetooth LE is live (ticket
+/// 17): it scans filtered on the Studio service, lists the keyboards it found by
+/// their advertised name, and connects the one the user picks. USB serial is still
+/// a placeholder row (ticket 19) and says so rather than being invisible — a
+/// first-run visitor should learn that both exist.
 struct ConnectView: View {
     let session: EditorSession
     @Environment(\.temperTheme) private var theme
@@ -64,6 +65,12 @@ struct ConnectView: View {
     private var isStarting: Bool {
         if case .connecting = session.phase { return true }
         return false
+    }
+
+    /// Whether the last attempt was a real keyboard, so the connect screen can put
+    /// the failure beside the BLE section instead of the Demo Mode card.
+    private var isTransportFailure: Bool {
+        session.failureMessage != nil && session.reconnectTarget != nil
     }
 
     // MARK: - Header
@@ -146,7 +153,7 @@ struct ConnectView: View {
                 .disabled(isStarting)
                 .accessibilityIdentifier("connect.demo.start")
 
-                if case .failed(let message) = session.phase {
+                if case .failed(let message) = session.phase, !isTransportFailure {
                     Text(message)
                         .temperCaption()
                         .foregroundStyle(theme.color(.textMuted))
@@ -168,13 +175,7 @@ struct ConnectView: View {
                 .tracking(0.8)
                 .accessibilityIdentifier("connect.transports.header")
 
-            TransportRow(
-                symbolName: "antenna.radiowaves.left.and.right",
-                title: "Bluetooth LE",
-                status: "Not available yet",
-                detail: "Scanning for a keyboard over an encrypted BLE link arrives in ticket 17. Tempered will not show a scan it cannot run.",
-                identifier: "connect.transport.ble"
-            )
+            bluetoothSection
 
             TransportRow(
                 symbolName: "cable.connector",
@@ -183,6 +184,175 @@ struct ConnectView: View {
                 detail: "Listing CDC-ACM ports and connecting over USB arrives in ticket 19.",
                 identifier: "connect.transport.usb"
             )
+        }
+    }
+
+    /// Bluetooth LE: scan, the keyboards found by name, and what went wrong.
+    ///
+    /// Everything in here reads `session.discovery`, which owns the radio. The
+    /// section never starts a scan on its own — a first run shows a button, not a
+    /// Bluetooth permission prompt — and it degrades rather than lying when there
+    /// is no radio, no permission, or no keyboard in range.
+    private var bluetoothSection: some View {
+        let discovery = session.discovery
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.system(size: TemperTypeScale.emphasis))
+                    .foregroundStyle(theme.color(.textMuted))
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+
+                Text("Bluetooth LE")
+                    .temperBody()
+
+                Text(bluetoothStatus(discovery))
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .overlay {
+                        Capsule().strokeBorder(theme.color(.border), lineWidth: TemperBorder.width)
+                    }
+                    .accessibilityIdentifier("connect.transport.ble.status")
+
+                Spacer(minLength: 0)
+
+                Button(discovery.isScanning ? "Stop" : "Scan") {
+                    discovery.toggleScan()
+                }
+                .buttonStyle(TemperSecondaryButtonStyle())
+                .disabled(!discovery.canScan || isStarting)
+                .accessibilityIdentifier("connect.transport.ble.scan")
+            }
+
+            Text(
+                """
+                Tempered scans only for the ZMK Studio service, so what is listed is a keyboard that \
+                speaks Studio, never every Bluetooth device nearby. The link is encrypted: pair the \
+                keyboard with this Mac first, once, in System Settings › Bluetooth.
+                """
+            )
+            .temperCaption()
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("connect.transport.ble.copy")
+
+            if let issue = bluetoothIssue(discovery) {
+                Text(issue)
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("connect.transport.ble.issue")
+            }
+
+            if let connecting = session.connectingDevice {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(theme.color(.text))
+                    Text("Connecting to \(connecting.name)…")
+                        .temperCaption()
+                }
+                .accessibilityIdentifier("connect.transport.ble.connecting")
+            }
+
+            if let failure = session.failureMessage, isTransportFailure {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(failure)
+                        .temperCaption()
+                        .foregroundStyle(theme.color(.textMuted))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("connect.transport.ble.error")
+
+                    if let target = session.reconnectTarget {
+                        Button("Reconnect to \(target.name)") {
+                            Task { await session.connectBLE(target) }
+                        }
+                        .buttonStyle(TemperSecondaryButtonStyle())
+                        .disabled(isStarting)
+                        .accessibilityIdentifier("connect.transport.ble.reconnect")
+                    }
+                }
+            }
+
+            if discovery.keyboards.isEmpty {
+                Text(bluetoothEmptyCopy(discovery))
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .accessibilityIdentifier("connect.transport.ble.empty")
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(discovery.keyboards) { keyboard in
+                        keyboardRow(keyboard)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .temperPanel(.panel)
+    }
+
+    /// One keyboard, by its advertised name.
+    private func keyboardRow(_ keyboard: BLEKeyboard) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "keyboard")
+                .font(.system(size: TemperTypeScale.body))
+                .foregroundStyle(theme.color(.textMuted))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(keyboard.name)
+                    .temperBody()
+                    .accessibilityIdentifier("connect.transport.ble.keyboard.\(keyboard.id.uuidString)")
+
+                Text(keyboard.hasAdvertisedName ? "Advertised by the keyboard" : "No name advertised")
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+            }
+
+            Spacer(minLength: 0)
+
+            Button("Connect") {
+                Task { await session.connectBLE(keyboard) }
+            }
+            .buttonStyle(TemperSecondaryButtonStyle())
+            .disabled(isStarting)
+            .accessibilityIdentifier("connect.transport.ble.connect.\(keyboard.id.uuidString)")
+        }
+        .padding(8)
+        .temperPanel()
+    }
+
+    private func bluetoothStatus(_ discovery: BLEKeyboardDiscovery) -> String {
+        switch discovery.state {
+        case .idle: "Not scanning"
+        case .scanning: "Scanning…"
+        case .unavailable: "Unavailable"
+        case .failed: "Failed"
+        }
+    }
+
+    /// The radio's own complaint, or a scan that could not start. `nil` when
+    /// everything is fine, so the section stays quiet.
+    private func bluetoothIssue(_ discovery: BLEKeyboardDiscovery) -> String? {
+        switch discovery.state {
+        case .unavailable(let availability): availability.issue
+        case .failed(let message): message
+        case .idle, .scanning: nil
+        }
+    }
+
+    private func bluetoothEmptyCopy(_ discovery: BLEKeyboardDiscovery) -> String {
+        switch discovery.state {
+        case .scanning:
+            "Looking for a keyboard that speaks ZMK Studio…"
+        case .idle:
+            "No keyboards listed yet. Press Scan; the keyboard must be switched on and paired with this Mac."
+        case .unavailable:
+            "Bluetooth cannot scan right now, so no keyboard can be found."
+        case .failed:
+            "The scan could not start."
         }
     }
 }

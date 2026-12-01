@@ -60,23 +60,72 @@ struct DemoDeviceOption: Identifiable, Equatable, Sendable {
 /// `await`ed on the `StudioClient` actor — the client's work runs on its own
 /// executor and never blocks the main thread (spec: "the UI never blocks on RPC
 /// I/O"). No view body performs protocol work.
+///
+/// ## One connect sequence, two links
+///
+/// A real keyboard (BLE, ticket 17; USB serial, ticket 19) and a Synthetic Device
+/// run the **same** sequence, because it is one method:
+///
+/// 1. `core.get_device_info` — the only unsecured tag that names the keyboard.
+/// 2. `core.get_lock_state` — also unsecured, and what says whether anything else
+///    will answer.
+/// 3. The Capability Probe. On a locked keyboard the two fork-only probes are
+///    refused with `UNLOCK_REQUIRED` (both are secured handlers, checked before
+///    the handler runs), so the client records them as `.unprobed` and lists them
+///    in `ProbedCapabilities.deferredUntilUnlock` rather than failing the connect.
+/// 4. Then, and only then, the session is live. Route availability follows the
+///    probe results and nothing else (ADR 0002).
+/// 5. When the keyboard reports `.unlocked` — the user did the `studio_unlock`
+///    gesture on the hardware, or `runSyntheticUnlock` did it for a demo —
+///    `probeDeferredCapabilities()` settles what was deferred, so the Combos and
+///    Behaviours routes open without a reconnect.
+///
+/// Step 5 is the wiring that makes a **locked** keyboard usable at all: without
+/// it the connection succeeds but every fork-only route stays at `.notConfirmed`
+/// for the session's whole life.
 @MainActor
 @Observable
 final class EditorSession {
+    /// What a session is being started against, so the connect screen can say
+    /// which device it is working on while the handshake runs.
+    enum ConnectingDevice: Equatable, Sendable {
+        /// A Synthetic Device, which is the demo persona's.
+        case demo(DemoDeviceOption)
+
+        /// A keyboard over Bluetooth LE.
+        case bluetooth(BLEKeyboard)
+
+        /// The device's name, for the "Connecting to …" copy.
+        var name: String {
+            switch self {
+            case .demo(let option): option.title
+            case .bluetooth(let keyboard): keyboard.name
+            }
+        }
+
+        /// Whether this attempt is Demo Mode, which is what decides the banner
+        /// before the session has connected.
+        var isDemo: Bool {
+            if case .demo = self { return true }
+            return false
+        }
+    }
+
     /// Where the app is: nothing connected, a session starting, or a live
     /// session.
     enum Phase: Equatable {
         /// No session. The connect screen is showing.
         case disconnected
 
-        /// A Demo Mode session is being started: the synthetic device exists,
-        /// the handshake and Capability Probe have not finished.
-        case connecting(DemoDeviceOption)
+        /// A session is being started: the link exists, the handshake and
+        /// Capability Probe have not finished.
+        case connecting(ConnectingDevice)
 
         /// A live session. The shell is showing.
         case connected
 
-        /// The last attempt failed. The connect screen shows why.
+        /// The last attempt failed, or a live session's link died. The connect
+        /// screen shows why.
         case failed(String)
     }
 
@@ -98,6 +147,23 @@ final class EditorSession {
     /// what makes the demo banner mandatory.
     private(set) var demo: DemoDeviceOption?
 
+    /// The BLE keyboard this session was opened against, `nil` for a demo session.
+    private(set) var bluetoothKeyboard: BLEKeyboard?
+
+    /// The keyboard a **failed** BLE session can be reconnected to, and the only
+    /// thing that makes the connect screen offer a Reconnect button.
+    ///
+    /// Set when a connect fails and when a live link drops; cleared by a new
+    /// attempt. It is never acted on automatically: nothing in this class
+    /// reconnects, because a session that came back on its own could put an edit
+    /// on a keyboard the user believes is disconnected.
+    private(set) var reconnectTarget: BLEKeyboard?
+
+    /// Where BLE keyboards are discovered; the connect screen's BLE section reads
+    /// it. Owned here rather than by the view so the radio and any live link
+    /// outlive the connect screen, which disappears the moment a session starts.
+    let discovery: BLEKeyboardDiscovery
+
     /// The client, for the duration of one session.
     private var client: StudioClient?
 
@@ -105,10 +171,19 @@ final class EditorSession {
     /// Kept for the session's life: dropping it closes the link.
     private var synthetic: SyntheticDeviceSession?
 
-    /// The task reading lock-state changes. One per session.
-    private var lockObserver: Task<Void, Never>?
+    /// How to end the session's link, for a transport that stays open when the
+    /// client is dropped (a BLE peripheral is still connected until it is told
+    /// not to be). A demo session's link is ended by dropping the synthetic
+    /// session, so it has none.
+    private var closeLink: (@Sendable () -> Void)?
 
-    init() {}
+    /// The task reading the session's lock state, and noticing when the link
+    /// dies. One per session.
+    private var sessionObserver: Task<Void, Never>?
+
+    init(discovery: BLEKeyboardDiscovery = BLEKeyboardDiscovery()) {
+        self.discovery = discovery
+    }
 
     // MARK: - Derived state the shell reads
 
@@ -126,6 +201,19 @@ final class EditorSession {
     /// must not offer a write the keyboard would refuse.
     var isLocked: Bool { lockState != .unlocked }
 
+    /// The failure the connect screen should show, when the last attempt ended
+    /// badly. A live session never has one.
+    var failureMessage: String? {
+        if case .failed(let message) = phase { return message }
+        return nil
+    }
+
+    /// The device a start is working on, for "Connecting to …" copy.
+    var connectingDevice: ConnectingDevice? {
+        if case .connecting(let device) = phase { return device }
+        return nil
+    }
+
     /// The lock, in one line, for the always-visible indicator.
     var lockSummary: String {
         switch lockState {
@@ -139,15 +227,87 @@ final class EditorSession {
 
     /// Starts Demo Mode against `option`'s Synthetic Device: device info, lock
     /// state, then the connect-time Capability Probe — the same handshake a real
-    /// keyboard gets (tickets 17/19 reuse this order).
+    /// keyboard gets.
     func startDemo(_ option: DemoDeviceOption) async {
         leave()
-        phase = .connecting(option)
+        phase = .connecting(.demo(option))
 
         let synthetic = SyntheticDeviceSession(persona: option.persona)
-        let client = StudioClient(transport: synthetic.clientTransport)
         self.synthetic = synthetic
+
+        await begin(
+            transport: synthetic.clientTransport,
+            demo: option,
+            keyboard: nil,
+            closeLink: { synthetic.disconnect() }
+        )
+    }
+
+    /// The `studio_unlock` gesture, performed on the synthetic device.
+    ///
+    /// On real hardware the user presses the key bound to `&studio_unlock`; in
+    /// Demo Mode there is no keyboard to press, so the modal offers the gesture
+    /// itself (honestly labelled). The device announces the change, the client
+    /// publishes it, and the session's lock observer applies it here — including
+    /// settling whatever the connected keyboard deferred while it was locked.
+    ///
+    /// The re-read afterwards is deliberate redundancy: the announcement is the
+    /// path the app relies on, and a lock state that never arrived must not leave
+    /// the non-dismissable modal stuck over a session that is in fact editable.
+    func runSyntheticUnlock() async {
+        guard let synthetic else { return }
+        await synthetic.simulateUnlockGesture()
+        if let client, let state = try? await client.getLockState() {
+            applyLockState(state)
+        }
+    }
+
+    // MARK: - Bluetooth LE
+
+    /// Connects to a keyboard the BLE section found, then runs the same handshake
+    /// a demo session does.
+    ///
+    /// One attempt, no retry: a refusal is reported with what to do about it
+    /// (`BLEReconnectPolicy`), and trying again is the user's click. The link
+    /// itself is opened by `discovery`, which is the only part of this that knows
+    /// CoreBluetooth exists.
+    func connectBLE(_ keyboard: BLEKeyboard) async {
+        leave()
+        phase = .connecting(.bluetooth(keyboard))
+        bluetoothKeyboard = keyboard
+
+        do {
+            let transport = try await discovery.connect(to: keyboard)
+            let link = transport
+            await begin(
+                transport: transport,
+                demo: nil,
+                keyboard: keyboard,
+                closeLink: { (link as? BLETransport)?.close() }
+            )
+        } catch {
+            phase = .failed(Self.describe(error))
+            reconnectTarget = keyboard
+        }
+    }
+
+    // MARK: - The one connect sequence
+
+    /// Runs the handshake over any `Transport` and makes the session live.
+    ///
+    /// The order is the firmware's, not a preference: device info and lock state
+    /// are the only unsecured reads (so they answer on a locked keyboard), and
+    /// probing before the unlock defers the fork-only capabilities instead of
+    /// failing.
+    private func begin(
+        transport: any Transport,
+        demo: DemoDeviceOption?,
+        keyboard: BLEKeyboard?,
+        closeLink: (@Sendable () -> Void)?
+    ) async {
+        let client = StudioClient(transport: transport)
         self.client = client
+        self.closeLink = closeLink
 
         do {
             let info = try await client.getDeviceInfo()
@@ -157,67 +317,138 @@ final class EditorSession {
             deviceName = info.name
             lockState = lock
             capabilities = probed
-            demo = option
+            self.demo = demo
+            bluetoothKeyboard = keyboard
             phase = .connected
-            observeLockState(of: client)
+            observeSession(of: client)
         } catch {
-            self.synthetic?.disconnect()
-            self.synthetic = nil
-            self.client = nil
+            tearDownLink()
             phase = .failed(Self.describe(error))
+            if let keyboard {
+                bluetoothKeyboard = keyboard
+                reconnectTarget = keyboard
+            }
         }
     }
 
-    /// The `studio_unlock` gesture, performed on the synthetic device.
-    ///
-    /// On real hardware the user presses the key bound to `&studio_unlock`; in
-    /// Demo Mode there is no keyboard to press, so the modal offers the gesture
-    /// itself (honestly labelled). The device announces the change, the client
-    /// publishes it, and `lockObserver` applies it here.
-    ///
-    /// The re-read afterwards is deliberate redundancy: the announcement is the
-    /// path the app relies on, and a lock state that never arrived must not leave
-    /// the non-dismissable modal stuck over a session that is in fact editable.
-    func runSyntheticUnlock() async {
-        guard let synthetic else { return }
-        await synthetic.simulateUnlockGesture()
-        if let client, let state = try? await client.getLockState() {
-            lockState = state
-        }
-    }
-
-    /// Ends the session — leaving Demo Mode, or giving up on a failed start. The
-    /// synthetic device's link is closed by the session it owns.
+    /// Ends the session — leaving an editor, or giving up on a failed start.
     func leave() {
-        lockObserver?.cancel()
-        lockObserver = nil
-        synthetic?.disconnect()
-        synthetic = nil
-        client = nil
+        sessionObserver?.cancel()
+        sessionObserver = nil
+        tearDownLink()
         demo = nil
-        deviceName = ""
-        lockState = nil
-        capabilities = ProbedCapabilities()
+        bluetoothKeyboard = nil
+        reconnectTarget = nil
         phase = .disconnected
     }
 
-    // MARK: - Lock updates
+    /// Releases everything the session owned *except* the phase, so the two
+    /// callers that end a session — a deliberate leave, and a link that died —
+    /// cannot disagree about what has to be let go.
+    private func tearDownLink() {
+        closeLink?()
+        closeLink = nil
+        synthetic?.disconnect()
+        synthetic = nil
+        client = nil
+        deviceName = ""
+        lockState = nil
+        capabilities = ProbedCapabilities()
+    }
 
-    private func observeLockState(of client: StudioClient) {
-        lockObserver?.cancel()
-        lockObserver = Task { [weak self] in
+    // MARK: - Lock updates, deferred probes, and the end of a link
+
+    /// Watches the one stream that says both things the session needs: the
+    /// keyboard's lock state, and that its link is gone.
+    ///
+    /// `StudioClient` finishes its event streams when the link dies, so the loop
+    /// ending while the session is still live *is* the drop signal — for a BLE
+    /// keyboard and for the USB transport ticket 19 will add, with no extra
+    /// plumbing per transport. A `leave()` also ends the loop, which is why the
+    /// phase is checked rather than assumed.
+    private func observeSession(of client: StudioClient) {
+        sessionObserver?.cancel()
+        sessionObserver = Task { [weak self] in
             for await state in await client.lockStateUpdates() {
                 guard let self else { return }
-                self.lockState = state
+                self.applyLockState(state)
             }
+            guard let self, self.phase == .connected else { return }
+            self.reportLinkLoss()
         }
+    }
+
+    private func applyLockState(_ state: StudioLockState) {
+        lockState = state
+        guard state == .unlocked else { return }
+        // Not awaited here: this runs inside the lock-state stream, and probing
+        // is a conversation of its own whose replies arrive on the client's
+        // pump. Blocking the stream on it would delay every later lock change.
+        Task { await self.settleDeferredProbes() }
+    }
+
+    /// Settles the Capability Probes a **locked** keyboard deferred.
+    ///
+    /// This is the gap the lock fix left open: `StudioClient` records the
+    /// deferral, and without this call nothing ever asked again, so a real
+    /// keyboard that was locked at connect kept its Combos and Behaviours routes
+    /// at "Not confirmed" for the whole session.
+    ///
+    /// Idempotent by construction: `probeDeferredCapabilities()` asks only for
+    /// what is still waiting, and a no-op when nothing is. A probe that fails for
+    /// a reason the client does not treat as a verdict leaves the capability
+    /// deferred — the route stays visibly "Not confirmed" rather than silently
+    /// closing — and the next unlock tries again.
+    private func settleDeferredProbes() async {
+        guard let client, capabilities.awaitsUnlock else { return }
+        guard let probed = try? await client.probeDeferredCapabilities() else { return }
+        capabilities = probed
+    }
+
+    /// A live session's link died.
+    ///
+    /// Visible, terminal and honest: the session is ended, the reason is on
+    /// screen, and a Reconnect button appears for the keyboard that dropped.
+    /// Nothing reconnects on its own and nothing is left waiting on a reply that
+    /// cannot come (`StudioClient` has already failed every request in flight).
+    private func reportLinkLoss() {
+        let keyboard = bluetoothKeyboard
+        let name = deviceName.isEmpty ? (keyboard?.name ?? "your keyboard") : deviceName
+        let failure = discovery.lastError
+
+        sessionObserver?.cancel()
+        sessionObserver = nil
+        tearDownLink()
+        demo = nil
+        bluetoothKeyboard = nil
+
+        if case .encryptionRequired? = failure {
+            phase = .failed(
+                """
+                The link to \(name) ended because it could not be encrypted. Pair the keyboard again \
+                in System Settings › Bluetooth, then reconnect.
+                """
+            )
+        } else {
+            phase = .failed(
+                """
+                The link to \(name) was lost. Reconnect to keep editing — Tempered will not reconnect \
+                on its own, because an edit written to a keyboard you think is disconnected is worse \
+                than a session that stops.
+                """
+            )
+        }
+        reconnectTarget = keyboard
     }
 
     // MARK: - Failure copy
 
     /// A failed start, in the user's terms. The typed error stays the source of
     /// truth; this only chooses the sentence.
-    static func describe(_ error: any Error) -> String {
+    nonisolated static func describe(_ error: any Error) -> String {
+        if let ble = error as? BLELinkError {
+            return describeBLE(ble)
+        }
         guard let error = error as? StudioError else {
             return "The session could not start. Try again."
         }
@@ -240,6 +471,51 @@ final class EditorSession {
             "The device reported an error Tempered does not recognise."
         case .unexpectedResponse:
             "The device answered with something the session did not expect. Try again."
+        }
+    }
+
+    /// A BLE failure, in the user's terms.
+    ///
+    /// Each case says what the person can do, because a link that failed has
+    /// almost always failed for a reason they control: the radio is off, the
+    /// keyboard is asleep, or the pair needs renewing.
+    nonisolated static func describeBLE(_ error: BLELinkError) -> String {
+        switch error {
+        case .radioUnavailable(let availability):
+            availability.issue ?? "Bluetooth is not available, so no keyboard can be reached."
+        case .keyboardUnreachable(let name):
+            "\(name) did not answer. Make sure it is switched on and in range, then try again."
+        case .characteristicMissing(let name):
+            """
+            \(name) connected, but it is not serving ZMK Studio on this link. Check that Studio is \
+            built into the keyboard's firmware and enabled.
+            """
+        case .encryptionRequired(let name):
+            """
+            \(name) refused the link because it is not encrypted. Pair the keyboard in \
+            System Settings › Bluetooth, then connect again.
+            """
+        case .linkLost(let name):
+            "The link to \(name) was lost before the session started. Try again."
+        case .writeRefused(let name, _):
+            "\(name) refused a request over Bluetooth. Try again."
+        case .connectFailed(let name, _):
+            "\(name) refused the connection. Try again."
+        }
+    }
+}
+
+extension BLELinkError {
+    /// The keyboard a failure names, when it names one — for copy that has no
+    /// other way to know which keyboard it is talking about.
+    var keyboardName: String? {
+        switch self {
+        case .radioUnavailable, .characteristicMissing: nil
+        case .keyboardUnreachable(let name): name
+        case .encryptionRequired(let name): name
+        case .linkLost(let name): name
+        case .writeRefused(let name, _): name
+        case .connectFailed(let name, _): name
         }
     }
 }

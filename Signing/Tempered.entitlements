@@ -39,6 +39,16 @@
     different team, or unsigned code. Tempered links the system frameworks and
     nothing else and loads no plugins, so it asks for nothing.
 
+  * com.apple.security.device.bluetooth is a *sandbox* entitlement, and the
+    sandbox is absent — so it is absent with it. CoreBluetooth on a
+    non-sandboxed, hardened-runtime app is gated by TCC
+    (kTCCServiceBluetoothAlways), which is satisfied by the
+    NSBluetoothAlwaysUsageDescription string in the generated Info.plist
+    (`INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription` in project.yml), not by an
+    entitlement. Hardened runtime adds no Bluetooth restriction of its own. The
+    BLE transport (ticket 17) therefore needed one Info.plist key and no change
+    to this file, and scripts/verify-release.sh still asserts the empty set.
+
   * The WKWebView set gridline carries (network.client, sandbox temp-directory
     exceptions, and friends) is absent because there is no WebView: "Native
     macOS only. SwiftUI/AppKit. No WebView, no web UI, no embedded browser for

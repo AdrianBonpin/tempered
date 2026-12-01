@@ -198,6 +198,73 @@ final class BehaviourParameterEditorTests: XCTestCase {
         )
     }
 
+    // MARK: - Usages as real firmware spells them (`page << 16 | id`)
+
+    /// The metadata's bounds are ids **inside a page**, so a page-prefixed value
+    /// is clamped within its own page and never against another page's maximum.
+    /// `min(0x70014, 0x29C)` = `0x29C` was the whole of the spurious-refusal bug:
+    /// a number that is not a usage on any page, written back to a keyboard that
+    /// refuses page 0.
+    func testAPagePrefixedUsageIsClampedInsideItsOwnPage() {
+        let keyboard = BehaviourParameterEditor.hidUsage(keyboardMax: 0xE7, consumerMax: 0x29C)
+
+        XCTAssertEqual(keyboard.clamped(0x70014), 0x70014, "Q on the keyboard page, kept as sent")
+        XCTAssertEqual(
+            keyboard.clamped(0x700E7),
+            0x700E7,
+            "the keyboard page's own maximum is inside the bound"
+        )
+        XCTAssertEqual(
+            keyboard.clamped(0x700F0),
+            0x700E7,
+            "an over-large keyboard id is pulled down to the keyboard bound, and the page survives"
+        )
+        XCTAssertEqual(
+            keyboard.clamped(0x0C00E9),
+            0x0C00E9,
+            "a consumer usage is bounded by consumerMax, not by keyboardMax"
+        )
+        XCTAssertEqual(
+            keyboard.clamped(0x0C0FFF),
+            0x0C029C,
+            "and clamped against the consumer page's own maximum"
+        )
+        XCTAssertEqual(
+            keyboard.clamped(0x010009),
+            0x010009,
+            "a page this client has no bounds for is left exactly as the device sent it"
+        )
+    }
+
+    /// The pre-fill and the offered options are in the **device's** spelling: a
+    /// keyboard that reports `0x70014` for `&kp Q` must be asked for `0x70004`,
+    /// because its own validation refuses a bare id as an unsupported page.
+    func testAPagePrefixedDomainIsPreFilledAndOfferedInTheDevicesSpelling() {
+        let editor = BehaviourParameterEditor.hidUsage(keyboardMax: 0xE7, consumerMax: 0x29C)
+
+        XCTAssertEqual(editor.defaultParameter(layerIDs: layerIDs), 0x04, "the bare device gets a bare id")
+        XCTAssertEqual(
+            editor.defaultParameter(layerIDs: layerIDs, usageEncoding: .pagePrefixed),
+            0x70004,
+            "the page-prefixed device gets the same usage, spelled the way it spells it"
+        )
+
+        let paged = editor.options(layerIDs: layerIDs, layerNames: layerNames, usageEncoding: .pagePrefixed)
+        XCTAssertTrue(paged.contains(BehaviourParameterOption(value: 0x70004, label: "A")))
+        XCTAssertTrue(
+            paged.contains(BehaviourParameterOption(value: 0x0C00E9, label: "VOL+")),
+            "the consumer page is spelled with page 0x0C"
+        )
+        XCTAssertEqual(paged.map(\.value), paged.map(\.value).sorted(), "offered in usage order")
+
+        let bare = editor.options(layerIDs: layerIDs, layerNames: layerNames)
+        XCTAssertTrue(bare.contains(BehaviourParameterOption(value: 0x04, label: "A")))
+        XCTAssertFalse(
+            bare.contains { $0.value == 0x70004 },
+            "the bare spelling is what the Synthetic Temper and the demo fixtures use"
+        )
+    }
+
     // MARK: - Pre-fill
 
     func testDraftingTheKeysOwnBehaviourKeepsItsParameters() {
@@ -212,6 +279,48 @@ final class BehaviourParameterEditorTests: XCTestCase {
         let draft = BehaviourDraft(metadata: modTap, layerIDs: layerIDs, prefill: existing)
         XCTAssertEqual(draft.parameters, [0xE3, 0x04], "the key's own parameters are what the editors show")
         XCTAssertEqual(draft.binding, existing)
+    }
+
+    /// The same, for the spelling real firmware uses: a draft of the key's own
+    /// behaviour must be the binding it started from, or the picker writes a
+    /// parameter nobody chose.
+    func testDraftingTheKeysOwnPagePrefixedBehaviourKeepsItExactly() {
+        let keyPress = BehaviourMetadataFixtures.metadata(
+            id: 4,
+            name: "Key Press",
+            param1: [BehaviourMetadataFixtures.usage()]
+        )
+        let existing = BindingValue(behaviorID: 4, param1: 0x70014, param2: 0)
+
+        let draft = BehaviourDraft(
+            metadata: keyPress,
+            layerIDs: layerIDs,
+            prefill: existing,
+            usageEncoding: .pagePrefixed
+        )
+        XCTAssertEqual(draft.parameters, [0x70014])
+        XCTAssertEqual(draft.binding, existing, "no write is needed, because nothing changed")
+        XCTAssertEqual(draft.usageEncoding, .pagePrefixed)
+    }
+
+    /// A key that carries no usage of its own is pre-filled in the device's
+    /// spelling, so the one-click write is one the keyboard accepts.
+    func testDraftingANewBehaviourOnAPagePrefixedDeviceUsesItsSpelling() {
+        let layerTap = BehaviourMetadataFixtures.metadata(
+            id: 6,
+            name: "Layer Tap",
+            param1: [BehaviourMetadataFixtures.layer()],
+            param2: [BehaviourMetadataFixtures.usage()]
+        )
+        let existing = BindingValue(behaviorID: 4, param1: 0x70014, param2: 0)
+
+        let draft = BehaviourDraft(
+            metadata: layerTap,
+            layerIDs: layerIDs,
+            prefill: existing,
+            usageEncoding: .pagePrefixed
+        )
+        XCTAssertEqual(draft.binding, BindingValue(behaviorID: 6, param1: 0, param2: 0x70004))
     }
 
     func testDraftingADifferentBehaviourPrefillsFromTheMetadata() {

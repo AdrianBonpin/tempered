@@ -257,7 +257,8 @@ struct BehaviourPickerPanel: View {
                         name: parameterName(draft, index: parameter.index),
                         index: parameter.index,
                         editor: parameter.editor,
-                        value: parameter.value
+                        value: parameter.value,
+                        usageEncoding: draft.usageEncoding
                     )
                 }
             } else if model.selectedBehaviour != nil {
@@ -295,7 +296,8 @@ struct BehaviourPickerPanel: View {
         name: String,
         index: Int,
         editor: BehaviourParameterEditor,
-        value: UInt32
+        value: UInt32,
+        usageEncoding: HIDUsageEncoding
     ) -> some View {
         switch editor {
         case .hidden:
@@ -329,7 +331,8 @@ struct BehaviourPickerPanel: View {
         case .enumeration, .layer, .hidUsage:
             let options = editor.options(
                 layerIDs: document.layers.map(\.id),
-                layerNames: document.layerNames
+                layerNames: document.layerNames,
+                usageEncoding: usageEncoding
             )
             HStack(spacing: 8) {
                 Text(name)

@@ -195,7 +195,8 @@ final class KeymapModel {
         return BehaviourDraft(
             metadata: entry.metadata,
             layerIDs: document.layers.map(\.id),
-            prefill: binding
+            prefill: binding,
+            usageEncoding: document.usageEncoding
         )
     }
 
@@ -229,12 +230,16 @@ final class KeymapModel {
         let draft = BehaviourDraft(
             metadata: entry.metadata,
             layerIDs: document.layers.map(\.id),
-            prefill: existing
+            prefill: existing,
+            usageEncoding: document.usageEncoding
         )
         let after = draft.binding
 
         // Choosing the behaviour a key already carries is not an edit: it is the
-        // same request to move on.
+        // same request to move on. The draft is the binding it started from,
+        // parameter for parameter, in the device's own spelling — so this guard
+        // is what keeps a re-chosen behaviour off the wire instead of writing a
+        // parameter the keyboard would refuse.
         guard after != existing else {
             advance(from: position)
             return
@@ -269,7 +274,8 @@ final class KeymapModel {
         var draft = BehaviourDraft(
             metadata: entry.metadata,
             layerIDs: document.layers.map(\.id),
-            prefill: existing
+            prefill: existing,
+            usageEncoding: document.usageEncoding
         )
         draft.setParameter(at: index, to: value)
         let after = draft.binding

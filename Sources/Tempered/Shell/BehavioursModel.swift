@@ -238,6 +238,13 @@ final class BehavioursModel {
         do {
             try await refresh()
             hasLoaded = true
+            // A successful read supersedes a refusal an *earlier* read left
+            // behind: the pool the keyboard just reported is the answer, and a
+            // "the keyboard is locked" card must not outlive the unlock that made
+            // the read work (ticket 17 follow-up 2 — a route that loads again when
+            // the session becomes readable must not keep the old failure on
+            // screen beside the data it now has).
+            notice = nil
         } catch {
             notice = Self.notice(for: error)
         }

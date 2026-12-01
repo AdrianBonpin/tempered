@@ -29,7 +29,12 @@ struct BehavioursView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task { await prepare() }
+        // Keyed on the session's document generation, like the Keymap canvas: the
+        // pool is read through `behaviors.get_custom_behaviors`, which is a
+        // **secured** handler, so a keyboard that was locked when this route's
+        // task first ran answered `UNLOCK_REQUIRED` — and the unlock must re-read
+        // it. The id also re-runs the read when a session is replaced.
+        .task(id: session.documentGeneration) { await prepare() }
     }
 
     @MainActor
@@ -37,8 +42,8 @@ struct BehavioursView: View {
         if model == nil, let gateway = session.behaviourGateway {
             model = BehavioursModel(gateway: gateway)
         }
-        // Re-read on every appearance: availability beside a create control is
-        // what the keyboard says, never a cached guess.
+        // Re-read on every appearance and on every generation bump: availability
+        // beside a create control is what the keyboard says, never a cached guess.
         await model?.load()
     }
 }

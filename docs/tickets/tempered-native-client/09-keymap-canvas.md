@@ -10,10 +10,10 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/13
 **Tracker state:** in_progress
-**Status:** in_progress
+**Status:** done
 
-- [ ] Demo Mode shows the Temper's keys at correct positions, sizes, and rotations
-- [ ] Rotated keys with explicit origins rotate about the declared origin, not the key center
-- [ ] Zoom scales the canvas without layout drift; the canvas reflows to window size
-- [ ] The layer strip lists layers by display name; selecting a layer redraws its bindings
-- [ ] The canvas stays responsive while the synthetic device serves a densely-layered keymap
+- [x] Demo Mode shows the Temper's keys at correct positions, sizes, and rotations
+- [x] Rotated keys with explicit origins rotate about the declared origin, not the key center
+- [x] Zoom scales the canvas without layout drift; the canvas reflows to window size
+- [x] The layer strip lists layers by display name; selecting a layer redraws its bindings
+- [x] The canvas stays responsive while the synthetic device serves a densely-layered keymap

@@ -9,7 +9,7 @@
 **Seams:** Synthetic Device (seam 3) + device-model capability degradation (seam 4) for route availability. Catches the demo session end-to-end, capability-driven routes, and the unlock flow. Misses real transports, which arrive in the BLE and serial tickets.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/11
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] Launch with nothing connected shows a connect screen offering Demo Mode, with transport sections that later tickets populate

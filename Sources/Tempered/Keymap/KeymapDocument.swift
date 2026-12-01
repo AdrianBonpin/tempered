@@ -42,6 +42,36 @@ struct KeymapDocument: Equatable, Sendable {
         Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0.displayName) })
     }
 
+    /// How this keyboard spells a HID usage in a binding parameter — the bare id
+    /// (the Synthetic Temper, `&kp Q` = `0x14`) or `page << 16 | id` (real ZMK
+    /// firmware, `&kp Q` = `0x70014`).
+    ///
+    /// **A fact read from the device, not a version check** (ADR 0002): the keymap
+    /// is the evidence. Any parameter the device itself declared as a HID usage
+    /// whose value names a page settles it, because an id the metadata can bound
+    /// (at most `consumerMax`, 0x29C) has nothing in its upper bits — so the page
+    /// prefix cannot be anything else. A keymap with no usage parameter to learn
+    /// from reads as `bare`, which is the spelling the metadata's bounds are
+    /// written in and the one the Synthetic Device uses.
+    var usageEncoding: HIDUsageEncoding {
+        for layer in layers {
+            for binding in layer.bindings {
+                guard binding.behaviorID >= 0,
+                      let descriptor = behaviours[UInt32(binding.behaviorID)]
+                else { continue }
+
+                let parameters = [binding.param1, binding.param2]
+                let kinds = descriptor.parameterKinds
+                for index in kinds.indices where parameters.indices.contains(index) {
+                    if kinds[index] == .usage, HIDUsage.isPaged(parameters[index]) {
+                        return .pagePrefixed
+                    }
+                }
+            }
+        }
+        return .bare
+    }
+
     /// The layer with this id, or `nil` when the keymap does not have it (a
     /// select that raced a layer removal, for instance).
     func layer(id: UInt32) -> KeymapLayer? {

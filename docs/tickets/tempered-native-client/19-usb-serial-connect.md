@@ -9,7 +9,7 @@
 **Seams:** Scripted handshake rides seam 2; real IOKit enumeration is that seam's stated miss — verified manually with a USB-connected keyboard.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/17
-**Tracker state:** blocked
+**Tracker state:** in_progress
 **Status:** in_review
 
 - [x] A USB-connected Studio keyboard appears in the serial section by product name and connects *(unit-proven, not hardware-observed: `SerialPortListTests` derives the rows from a fake IORegistry surface, `SerialSessionConnectTests.testChoosingAListedPortByNameConnectsIt` connects the listed port. **No CDC-ACM port exists on this machine to try it on** — see [manual verification](#manual-hardware-verification-not-performed))*

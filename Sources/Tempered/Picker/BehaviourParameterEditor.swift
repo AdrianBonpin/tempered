@@ -95,7 +95,7 @@ extension BehaviourParameterEditor {
     var isVisible: Bool { self != .hidden }
 
     /// The value a freshly chosen behaviour starts with — **from the metadata**,
-    /// never from a favourite of ours.
+    /// never from a favourite of ours — and **in the encoding the device uses**.
     ///
     /// - A range starts at its own lower bound (clamped into `UInt32`: a binding
     ///   cell cannot hold a negative number, and the firmware accepts no negative
@@ -108,7 +108,14 @@ extension BehaviourParameterEditor {
     ///   part of the domain, and otherwise the lowest named consumer usage inside
     ///   the bound. The metadata bounds the domain but names no default, so the
     ///   honest pre-fill is the domain's floor rather than a favourite key.
-    func defaultParameter(layerIDs: [UInt32]) -> UInt32 {
+    ///
+    /// `usageEncoding` is the session's (see `HIDUsageEncoding`): a keyboard that
+    /// reports `0x70014` for `&kp Q` is pre-filled with `0x70004` and not with a
+    /// bare `0x04`, which its own validation would refuse as page 0.
+    func defaultParameter(
+        layerIDs: [UInt32],
+        usageEncoding: HIDUsageEncoding = .bare
+    ) -> UInt32 {
         switch self {
         case .hidden:
             return 0
@@ -120,16 +127,27 @@ extension BehaviourParameterEditor {
             return layerIDs.first ?? 0
         case let .hidUsage(keyboardMax, consumerMax):
             if keyboardMax >= HIDUsageName.firstKeyboardUsage {
-                return HIDUsageName.firstKeyboardUsage
+                return usageEncoding.encoded(
+                    id: HIDUsageName.firstKeyboardUsage,
+                    in: HIDUsage.keyboardPage
+                )
             }
             let named = HIDUsageName.consumerPage.keys.filter { $0 <= consumerMax }
-            return named.min() ?? 0
+            return usageEncoding.encoded(id: named.min() ?? 0, in: HIDUsage.consumerPage)
         }
     }
 
     /// `value` brought inside what this editor — and therefore the keyboard —
     /// accepts. The firmware does not range-check a binding parameter, so this is
     /// the gate that keeps an invalid number off the wire.
+    ///
+    /// A usage is clamped **within its own page**, because the metadata's bounds
+    /// are ids inside a page and not whole values. A page-prefixed value is
+    /// therefore kept (`0x70014` stays `0x70014`, and an over-large id is pulled
+    /// down to `0x700E7`, not to `0x29C`), a bare id is clamped exactly as the
+    /// bounds describe, and a page this client cannot bound is left exactly as
+    /// the device sent it — rewriting it against another page's maxima is what
+    /// turned re-choosing a behaviour into a refused parameter.
     func clamped(_ value: UInt32) -> UInt32 {
         switch self {
         case .hidden:
@@ -145,16 +163,36 @@ extension BehaviourParameterEditor {
         case .layer:
             return value
         case let .hidUsage(keyboardMax, consumerMax):
-            return min(value, max(keyboardMax, consumerMax))
+            let page = HIDUsage.page(of: value)
+            let id = HIDUsage.id(of: value)
+            switch page {
+            case 0:
+                // The bare spelling: the id alone, bounded by both page maxima.
+                return min(id, max(keyboardMax, consumerMax))
+            case HIDUsage.keyboardPage:
+                return HIDUsage.usage(page: page, id: min(id, keyboardMax))
+            case HIDUsage.consumerPage:
+                return HIDUsage.usage(page: page, id: min(id, consumerMax))
+            default:
+                // A page this client has no bounds for. Left as sent.
+                return value
+            }
         }
     }
 
     /// The options a control offers, resolved against the session's own facts.
     ///
     /// `layerIDs` and `layerNames` come from `keymap.get_keymap`; the HID names
-    /// come from the tables this app already labels keycaps with. Empty for a
-    /// range, which is a stepper rather than a list.
-    func options(layerIDs: [UInt32], layerNames: [UInt32: String]) -> [BehaviourParameterOption] {
+    /// come from the tables this app already labels keycaps with, spelled the way
+    /// the device spells a usage, so the value a picker writes back is a value the
+    /// keyboard accepts — and the value the picker is *showing* matches the one the
+    /// binding already holds. Empty for a range, which is a stepper rather than a
+    /// list.
+    func options(
+        layerIDs: [UInt32],
+        layerNames: [UInt32: String],
+        usageEncoding: HIDUsageEncoding = .bare
+    ) -> [BehaviourParameterOption] {
         switch self {
         case .hidden, .range:
             return []
@@ -167,10 +205,20 @@ extension BehaviourParameterEditor {
         case let .hidUsage(keyboardMax, consumerMax):
             let keyboard = HIDUsageName.keyboardPage
                 .filter { $0.key <= keyboardMax }
-                .map { BehaviourParameterOption(value: $0.key, label: $0.value) }
+                .map {
+                    BehaviourParameterOption(
+                        value: usageEncoding.encoded(id: $0.key, in: HIDUsage.keyboardPage),
+                        label: $0.value
+                    )
+                }
             let consumer = HIDUsageName.consumerPage
                 .filter { $0.key <= consumerMax }
-                .map { BehaviourParameterOption(value: $0.key, label: $0.value) }
+                .map {
+                    BehaviourParameterOption(
+                        value: usageEncoding.encoded(id: $0.key, in: HIDUsage.consumerPage),
+                        label: $0.value
+                    )
+                }
             return (keyboard + consumer).sorted { $0.value < $1.value }
         }
     }

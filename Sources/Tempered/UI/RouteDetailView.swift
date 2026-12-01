@@ -1,0 +1,195 @@
+import SwiftUI
+
+/// The detail pane: one route, either as a shell waiting for its ticket or as a
+/// closed route that explains itself.
+///
+/// Nothing here is the Keymap canvas, a combo editor or a behaviour form — those
+/// are tickets 09, 15 and 16. What is here is the frame they drop into, and the
+/// two states the shell must get right on its own: available (so the route is
+/// open and says what will fill it) and unavailable (so the app degrades with
+/// copy rather than with a blank pane).
+struct RouteDetailView: View {
+    let route: AppRoute
+    let session: EditorSession
+    @Environment(\.temperTheme) private var theme
+
+    var body: some View {
+        let unavailability = session.availability.unavailability(of: route)
+
+        VStack(alignment: .leading, spacing: 0) {
+            header(unavailability: unavailability)
+
+            TemperRule()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let unavailability {
+                        closedCard(unavailability)
+                    } else {
+                        openCard
+                    }
+                }
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(24)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.color(.canvas))
+    }
+
+    // MARK: - Header
+
+    private func header(unavailability: RouteUnavailability?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(route.title)
+                .temperTitle()
+                .accessibilityIdentifier("detail.title")
+
+            Text(probeDescription)
+                .temperTechnical(size: TemperTypeScale.micro)
+                .foregroundStyle(theme.color(.textMuted))
+                .accessibilityIdentifier("detail.probe-request")
+
+            Spacer(minLength: 8)
+
+            if session.isLocked {
+                Label("Locked", systemImage: "lock.fill")
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .accessibilityIdentifier("detail.lock")
+            } else if let unavailability {
+                Text(unavailability.badge)
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .overlay {
+                        Capsule().strokeBorder(theme.color(.border), lineWidth: TemperBorder.width)
+                    }
+                    .accessibilityIdentifier("detail.badge")
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
+    }
+
+    /// The request that decides this route, named as the protocol names it.
+    private var probeDescription: String {
+        switch route {
+        case .keymap: "keymap.get_keymap"
+        case .combos: "combos.get_combos"
+        case .behaviours: "behaviors.get_custom_behaviors"
+        }
+    }
+
+    // MARK: - Closed
+
+    private func closedCard(_ unavailability: RouteUnavailability) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: unavailability == .notOnThisKeyboard ? "info.circle" : "clock")
+                    .font(.system(size: TemperTypeScale.body))
+                    .foregroundStyle(theme.color(.accentMuted))
+                    .accessibilityHidden(true)
+
+                Text(headline(for: unavailability))
+                    .temperBody()
+                    .foregroundStyle(theme.color(.text))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text(unavailability.explanation(for: route))
+                .temperCaption()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("detail.unavailable")
+
+            Text("Your keymap is unaffected.")
+                .temperMicro()
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .temperPanel()
+    }
+
+    private func headline(for unavailability: RouteUnavailability) -> String {
+        switch unavailability {
+        case .notOnThisKeyboard: "This keyboard does not have \(route.title.lowercased())."
+        case .notConfirmed: "\(route.title) are not confirmed yet."
+        }
+    }
+
+    // MARK: - Open
+
+    private var openCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text("ROUTE SHELL")
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.accentMuted))
+                    .tracking(0.8)
+
+                Spacer(minLength: 8)
+
+                capabilityChip
+            }
+
+            Text(route.contentNote)
+                .temperBody()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("detail.content.note")
+
+            TemperRule()
+
+            Text(capabilitySentence)
+                .temperCaption()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("detail.capability")
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .temperPanel()
+    }
+
+    private var capabilityChip: some View {
+        Text(capabilityStateLabel)
+            .temperMicro()
+            .foregroundStyle(theme.color(.textMuted))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .overlay {
+                Capsule().strokeBorder(theme.color(.border), lineWidth: TemperBorder.width)
+            }
+            .accessibilityIdentifier("detail.capability-chip")
+    }
+
+    private var capabilityStateLabel: String {
+        guard let capability = route.requiredCapability else { return "always available" }
+        switch session.capabilities.support(for: capability) {
+        case .supported: return "probed: supported"
+        case .unsupported: return "probed: not found"
+        case .unprobed: return "probed: not yet"
+        }
+    }
+
+    /// The Capability Probe, in one sentence — the app's whole feature-detection
+    /// story, visible in the pane it decides.
+    private var capabilitySentence: String {
+        guard let capability = route.requiredCapability else {
+            return "Every ZMK Studio keyboard has a keymap, so this route is not gated on a capability probe."
+        }
+        switch session.capabilities.support(for: capability) {
+        case .supported:
+            return "Tempered asked \(probeDescription) when the session connected, and this keyboard answered. Support is what the keyboard proved, never a firmware version."
+        case .unsupported:
+            return "Tempered asked \(probeDescription) when the session connected, and the keyboard answered not found."
+        case .unprobed:
+            return "Tempered has not asked this keyboard for \(probeDescription) yet, so nothing is assumed."
+        }
+    }
+}
+
+#Preview {
+    RouteDetailView(route: .combos, session: EditorSession())
+        .temperTheme()
+        .frame(width: 720, height: 520)
+}

@@ -12,6 +12,7 @@ where this file and the spec disagree, the spec wins.
 | [GLOSSARY.md](GLOSSARY.md) | The project's vocabulary and its retired terms |
 | [ADR 0001](docs/adr/0001-xcodegen-managed-project.md) | `project.yml` is the source of truth; the `.xcodeproj` is generated and never committed |
 | [ADR 0002](docs/adr/0002-capability-probing-not-version-gating.md) | Features are probed at connect, never gated on a firmware version |
+| [Design tokens](docs/design-tokens.md) | The token table with its gridline sources, the font fallbacks, and the generated app icon |
 | [Spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md) | Problem, solution, constraints, testing seams, open questions |
 | [Tickets](docs/tickets/tempered-native-client/README.md) | The build order and per-ticket scope |
 

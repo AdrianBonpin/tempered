@@ -433,7 +433,9 @@ ramp, one blue accent), shape by role (pill buttons, `lg` inputs, `xl` panels,
 `2xl` glass dialogs), 1px borders as the only separation device, Outfit for UI
 with Space Mono reserved for keycap labels, HID usage codes, and layer indices,
 a deliberately tiny type scale, and a 150 ms motion curve. Only values transfer —
-gridline is a Tailwind app, and no class strings come with them.
+gridline is a Tailwind app, and no class strings come with them. The values, with
+the gridline source for each, the font decision, and the icon pipeline, are in
+[docs/design-tokens.md](docs/design-tokens.md).
 
 **Information architecture** — Keychron Launcher's shell: sidebar routes (Keymap
 / Combos / Behaviours), centre canvas, right rail (Physical Layout selector,

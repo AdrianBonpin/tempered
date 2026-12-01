@@ -1,11 +1,33 @@
 import SwiftUI
 
+/// The app: one native window, a native menu bar, no WebView.
+///
+/// The window's size lives on the content (`RootView`), not here: AppKit sizes
+/// a SwiftUI window to its content's fitting size, so `.defaultSize` would be a
+/// hint next to the real answer. The window still resizes like any Mac window —
+/// the content states a minimum, not a fixed size.
+///
+/// The menu bar is mostly the platform's. macOS already gives a SwiftUI app the
+/// App menu (with Quit, ⌘Q), the Edit menu (undo/redo ⌘Z/⇧⌘Z, cut/copy/paste
+/// ⌘X/⌘C/⌘V, select all ⌘A) and the View menu (toggle sidebar), all bound to the
+/// responder chain — re-declaring them by hand is how an app ends up with two
+/// Paste items and one of them disabled. The one replacement here is About:
+/// `CommandGroup(replacing: .appInfo)` points it at the standard panel with
+/// Tempered's name, version and bundle icon (`AboutPanel`), which the platform's
+/// default About item would not populate the same way.
 @main
 struct TemperedApp: App {
     var body: some Scene {
         WindowGroup(AppInfo.displayName) {
             RootView()
         }
-        .defaultSize(width: 720, height: 480)
+        
+        .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About \(AppInfo.displayName)") {
+                    AboutPanel.show()
+                }
+            }
+        }
     }
 }

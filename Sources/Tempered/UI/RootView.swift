@@ -7,6 +7,11 @@ import SwiftUI
 /// branch at the top of the app, so "first run shows the connect screen" and
 /// "Demo Mode shows the editor" are one comparison, not a scattered flag.
 ///
+/// One thing can skip the first branch: the `--ui-test-demo` launch argument,
+/// which asks the app to start Demo Mode on launch so the XCUITest suite does not
+/// pay for the connect screen once per test (`UITestLaunch`). It is `nil` for
+/// every ordinary launch, so nothing above changes for a person.
+///
 /// Accessibility identifiers stay on the individual elements: an identifier on a
 /// SwiftUI container is inherited by its children and clobbers theirs.
 struct RootView: View {
@@ -16,6 +21,20 @@ struct RootView: View {
     var body: some View {
         RootContent(session: session, route: $route)
             .temperTheme()
+            // The UI test affordance, and the only caller of it: `--ui-test-demo
+            // <persona-id>` opens Demo Mode on launch (see `UITestLaunch`), which
+            // is what lets a test that only cares about the editor skip the
+            // connect screen's render, its query and its click.
+            //
+            // Inert without the argument — `UITestLaunch.demoOption()` is `nil`
+            // for every ordinary launch, so the connect screen is the first
+            // screen — and not a second connect path: it calls the same
+            // `startDemo` the connect screen's button does, handshake and
+            // Capability Probe included.
+            .task {
+                guard let option = UITestLaunch.demoOption(), !session.isConnected else { return }
+                await session.startDemo(option)
+            }
     }
 }
 

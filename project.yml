@@ -87,6 +87,19 @@ targets:
         # re-signs explicitly with --options runtime --timestamp, and
         # scripts/verify-release.sh asserts the flag is on the artifact.
         ENABLE_HARDENED_RUNTIME: YES
+        # Why a Bluetooth app needs a usage description and no entitlement:
+        #
+        # CoreBluetooth access is gated by TCC (kTCCServiceBluetoothAlways), and a
+        # non-sandboxed app satisfies that gate with this Info.plist string —
+        # macOS shows it in the consent prompt the first time the app scans. The
+        # `com.apple.security.device.bluetooth` entitlement that people copy for
+        # Bluetooth apps is a *sandbox* entitlement: it is meaningless without
+        # App Sandbox, which Tempered deliberately does not use
+        # (Signing/Tempered.entitlements, spec open question 4). Hardened runtime
+        # imposes no Bluetooth restriction of its own, so the verified
+        # entitlement set stays empty and scripts/verify-release.sh's allow-list
+        # stays empty with it.
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Tempered connects to your ZMK keyboard over Bluetooth to read and edit its keymap. It scans only for keyboards that advertise the ZMK Studio service, and sends nothing anywhere else."
 
   TemperedTests:
     type: bundle.unit-test

@@ -41,14 +41,24 @@ final class AppShellUITests: XCTestCase {
         XCTAssertTrue(startDemo.waitForExistence(timeout: 10), "the connect screen should offer Demo Mode")
         XCTAssertTrue(startDemo.isEnabled)
 
-        // Both transport sections exist, and say they are not available yet
-        // rather than being invisible or pretending to scan.
+        // Bluetooth LE is live since ticket 17, and honest about not having
+        // scanned yet: a first run shows a button, not a permission prompt and
+        // not a list of devices it never looked for.
         let bleStatus = app.staticTexts["connect.transport.ble.status"]
         XCTAssertTrue(bleStatus.waitForExistence(timeout: 10), "the BLE transport section should be present")
-        XCTAssertEqual(string(bleStatus), "Not available yet")
-        let bleConnect = app.buttons["connect.transport.ble.connect"]
-        XCTAssertTrue(bleConnect.exists)
-        XCTAssertFalse(bleConnect.isEnabled, "a transport that does not exist yet must not offer a live Connect")
+        XCTAssertEqual(string(bleStatus), "Not scanning")
+        let scan = app.buttons["connect.transport.ble.scan"]
+        XCTAssertTrue(scan.exists, "the BLE section must offer a scan")
+        XCTAssertTrue(scan.isEnabled, "scanning needs no permission until the button is pressed")
+        XCTAssertTrue(
+            string(app.staticTexts["connect.transport.ble.copy"]).contains("ZMK Studio service"),
+            "the section must say the scan is filtered on the Studio service"
+        )
+        XCTAssertEqual(
+            string(app.staticTexts["connect.transport.ble.empty"]),
+            "No keyboards listed yet. Press Scan; the keyboard must be switched on and paired with this Mac.",
+            "with no scan run, the section says so instead of pretending to have found nothing"
+        )
 
         let usbStatus = app.staticTexts["connect.transport.usb.status"]
         XCTAssertTrue(usbStatus.exists, "the USB serial transport section should be present")

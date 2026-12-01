@@ -9,6 +9,10 @@ import XCTest
 /// the synthetic gesture reopens editing, the stock persona visibly disables the
 /// fork-only routes, and the menu bar carries the app-standard items.
 ///
+/// Entering Demo Mode and leaving it are one test method, not two: leaving is the
+/// second half of the same click, and a second app launch to press one more
+/// button bought no assertion.
+///
 /// Requires a GUI login session (Aqua); there is no headless substitute for
 /// XCUITest on macOS.
 final class AppShellUITests: XCTestCase {
@@ -31,21 +35,29 @@ final class AppShellUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 30), "Tempered should open a native window")
-        XCTAssertTrue(app.staticTexts["app.title"].waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            waitUntilExists(app.windows.firstMatch, timeout: 30),
+            "Tempered should open a native window"
+        )
+        // A restored window frame that lands off the display makes every element
+        // sit at a negative coordinate, which reads as a timeout rather than as a
+        // misplaced window. Name it here instead of leaving it to the next
+        // assertion that happens to time out.
+        if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
+        XCTAssertTrue(waitUntilExists(app.staticTexts["app.title"], timeout: 10))
         XCTAssertTrue(app.staticTexts["app.tagline"].exists)
         XCTAssertTrue(app.staticTexts["app.version"].exists)
 
         // Demo Mode is offered immediately.
         let startDemo = app.buttons["connect.demo.start"]
-        XCTAssertTrue(startDemo.waitForExistence(timeout: 10), "the connect screen should offer Demo Mode")
+        XCTAssertTrue(waitUntilExists(startDemo, timeout: 10), "the connect screen should offer Demo Mode")
         XCTAssertTrue(startDemo.isEnabled)
 
         // Bluetooth LE is live since ticket 17, and honest about not having
         // scanned yet: a first run shows a button, not a permission prompt and
         // not a list of devices it never looked for.
         let bleStatus = app.staticTexts["connect.transport.ble.status"]
-        XCTAssertTrue(bleStatus.waitForExistence(timeout: 10), "the BLE transport section should be present")
+        XCTAssertTrue(waitUntilExists(bleStatus, timeout: 10), "the BLE transport section should be present")
         XCTAssertEqual(string(bleStatus), "Not scanning")
         let scan = app.buttons["connect.transport.ble.scan"]
         XCTAssertTrue(scan.exists, "the BLE section must offer a scan")
@@ -71,20 +83,21 @@ final class AppShellUITests: XCTestCase {
     }
 
     // MARK: - Criteria 2 and 4: Demo Mode runs the shell under a banner
+    // (and leaving it is the second half of the same click)
 
     @MainActor
-    func testEnteringDemoModeShowsTheBannerAndAllThreeRoutes() throws {
+    func testEnteringDemoModeShowsTheBannerAndAllThreeRoutesThenLeavingReturns() throws {
         let app = XCUIApplication()
         app.launch()
 
         let startDemo = app.buttons["connect.demo.start"]
-        XCTAssertTrue(startDemo.waitForExistence(timeout: 30))
+        XCTAssertTrue(waitUntilExists(startDemo, timeout: 30))
         startDemo.click()
 
         // The demo banner is the hard requirement: a synthetic device is never
         // mistakable for the user's keyboard.
         let banner = app.staticTexts["demo.banner"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 30), "entering Demo Mode must show the demo banner")
+        XCTAssertTrue(waitUntilExists(banner, timeout: 30), "entering Demo Mode must show the demo banner")
         XCTAssertEqual(string(banner), "Demo Mode")
 
         let bannerDetail = app.staticTexts["demo.banner.detail"]
@@ -96,7 +109,7 @@ final class AppShellUITests: XCTestCase {
 
         // The shell, with the Temper persona's three routes all open.
         let keymap = app.staticTexts["route.keymap.title"]
-        XCTAssertTrue(keymap.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntilExists(keymap, timeout: 10))
         XCTAssertTrue(app.staticTexts["route.combos.title"].exists)
         XCTAssertTrue(app.staticTexts["route.behaviours.title"].exists)
         XCTAssertFalse(app.staticTexts["route.combos.unavailable"].exists, "the Temper opens the Combos route")
@@ -112,21 +125,11 @@ final class AppShellUITests: XCTestCase {
         // The session facts come from the device, not from the UI.
         XCTAssertEqual(string(app.staticTexts["sidebar.device-name"]), "RanTemper")
         XCTAssertEqual(string(app.staticTexts["shell.lock.state"]), "Unlocked")
-    }
 
-    @MainActor
-    func testLeavingDemoModeReturnsToTheConnectScreen() throws {
-        let app = XCUIApplication()
-        app.launch()
-
-        let startDemo = app.buttons["connect.demo.start"]
-        XCTAssertTrue(startDemo.waitForExistence(timeout: 30))
-        startDemo.click()
-        XCTAssertTrue(app.staticTexts["demo.banner"].waitForExistence(timeout: 30))
-
+        // Leaving: the banner belongs to the session, not to the app.
         app.buttons["demo.leave"].click()
 
-        XCTAssertTrue(app.buttons["connect.demo.start"].waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntilExists(app.buttons["connect.demo.start"], timeout: 10))
         XCTAssertFalse(app.staticTexts["demo.banner"].exists, "the banner belongs to the session, not to the app")
     }
 
@@ -138,12 +141,12 @@ final class AppShellUITests: XCTestCase {
         app.launch()
 
         let lockedPersona = app.buttons["connect.persona.locked-temper"]
-        XCTAssertTrue(lockedPersona.waitForExistence(timeout: 30))
+        XCTAssertTrue(waitUntilExists(lockedPersona, timeout: 30))
         lockedPersona.click()
         app.buttons["connect.demo.start"].click()
 
         let title = app.staticTexts["lock.modal.title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 30), "a locked session must open the unlock modal")
+        XCTAssertTrue(waitUntilExists(title, timeout: 30), "a locked session must open the unlock modal")
 
         let explanation = app.staticTexts["lock.modal.explanation"]
         XCTAssertTrue(explanation.exists)
@@ -154,7 +157,7 @@ final class AppShellUITests: XCTestCase {
 
         // Non-dismissable: Esc must not close it.
         app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
-        XCTAssertTrue(title.waitForExistence(timeout: 3), "the unlock modal must not be dismissable")
+        XCTAssertTrue(waitUntilExists(title, timeout: 3), "the unlock modal must not be dismissable")
 
         // The synthetic gesture is offered explicitly, and reopening editing is
         // what clears the modal.
@@ -162,11 +165,7 @@ final class AppShellUITests: XCTestCase {
         XCTAssertTrue(gesture.exists)
         gesture.click()
 
-        let gone = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: app.staticTexts["lock.modal.title"]
-        )
-        wait(for: [gone], timeout: 20)
+        XCTAssertTrue(waitUntilGone(app.staticTexts["lock.modal.title"], timeout: 20))
 
         XCTAssertEqual(string(app.staticTexts["shell.lock.state"]), "Unlocked")
         XCTAssertTrue(app.staticTexts["demo.banner"].exists, "the demo banner outlives the unlock")
@@ -180,14 +179,14 @@ final class AppShellUITests: XCTestCase {
         app.launch()
 
         let stockPersona = app.buttons["connect.persona.stock-zmk"]
-        XCTAssertTrue(stockPersona.waitForExistence(timeout: 30))
+        XCTAssertTrue(waitUntilExists(stockPersona, timeout: 30))
         stockPersona.click()
         app.buttons["connect.demo.start"].click()
 
-        XCTAssertTrue(app.staticTexts["demo.banner"].waitForExistence(timeout: 30))
+        XCTAssertTrue(waitUntilExists(app.staticTexts["demo.banner"], timeout: 30))
 
         let combosBadge = app.staticTexts["route.combos.unavailable"]
-        XCTAssertTrue(combosBadge.waitForExistence(timeout: 10), "Combos must be visibly disabled on stock firmware")
+        XCTAssertTrue(waitUntilExists(combosBadge, timeout: 10), "Combos must be visibly disabled on stock firmware")
         XCTAssertEqual(string(combosBadge), "Unavailable")
 
         let behavioursBadge = app.staticTexts["route.behaviours.unavailable"]
@@ -220,28 +219,28 @@ final class AppShellUITests: XCTestCase {
     func testMenuBarHasAppStandardItemsAndShortcuts() throws {
         let app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(waitUntilExists(app.windows.firstMatch, timeout: 30))
         app.activate()
 
         let menuBar = app.menuBars
 
         // App menu: About and Quit.
         let appMenu = menuBar.menuBarItems["Tempered"]
-        XCTAssertTrue(appMenu.waitForExistence(timeout: 10), "the app menu should be named after the app")
+        XCTAssertTrue(waitUntilExists(appMenu, timeout: 10), "the app menu should be named after the app")
         appMenu.click()
-        XCTAssertTrue(app.menuItems["About Tempered"].waitForExistence(timeout: 5), "About must be in the app menu")
+        XCTAssertTrue(waitUntilExists(app.menuItems["About Tempered"], timeout: 5), "About must be in the app menu")
         XCTAssertTrue(app.menuItems["Quit Tempered"].exists, "Quit must be in the app menu")
         app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
 
         // Edit menu: the basics. Undo/Redo titles are dynamic ("Undo Typing"),
         // so they are matched by prefix; cut/copy/paste/select all are stable.
         let editMenu = menuBar.menuBarItems["Edit"]
-        XCTAssertTrue(editMenu.waitForExistence(timeout: 5), "a native app has an Edit menu")
+        XCTAssertTrue(waitUntilExists(editMenu, timeout: 5), "a native app has an Edit menu")
         editMenu.click()
 
         let undo = app.menuItems.matching(NSPredicate(format: "title BEGINSWITH 'Undo'")).firstMatch
         let redo = app.menuItems.matching(NSPredicate(format: "title BEGINSWITH 'Redo'")).firstMatch
-        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Undo should be in the Edit menu")
+        XCTAssertTrue(waitUntilExists(undo, timeout: 5), "Undo should be in the Edit menu")
         XCTAssertTrue(redo.exists, "Redo should be in the Edit menu")
         for item in ["Cut", "Copy", "Paste", "Select All"] {
             XCTAssertTrue(app.menuItems[item].exists, "\(item) should be in the Edit menu")

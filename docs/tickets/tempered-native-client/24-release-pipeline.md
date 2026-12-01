@@ -9,7 +9,7 @@
 **Seams:** None of the six — release verification follows the prior-art pattern: assert Authority=Developer ID Application; ad-hoc-looking builds fail.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/6
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] The bundle identifier and display name are decided with the owner (open question 1) and used consistently

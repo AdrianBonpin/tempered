@@ -85,8 +85,9 @@ The web client is not replaced. It remains the fallback, untouched.
   identity and per-kind availability shown truthfully.
 - **Profiles**: save the connected session's full editable state under a name,
   icon and colour, then apply it again in one click through the same validated
-  path Import uses. Profiles live in the app's own data store, export to files,
-  and import with no keyboard connected.
+  path Import uses. Profiles live in the app's own data store and export to
+  files; Import… and Export… sit in the Profiles section, inside a session (see
+  [Profiles](#profiles)).
 - **Layers** selectable, creatable, and removable within the bounds the firmware
   reports — never a layer the keyboard cannot hold.
 - **Save and Discard Unsaved Changes** always visible when changes exist, driven
@@ -159,16 +160,22 @@ validates cleanly or refuses, never partially. Applying over existing Unsaved
 Changes confirms first, naming what it overwrites. An apply is not one undoable
 step, exactly like Import: `⌘Z` still walks back binding edits only.
 
-**Files.** Exporting a Profile writes it through the standard save panel as
-JSON — a Profile titled `Travel board` suggests `Travel-board-profile.json`.
-Import works with **no keyboard connected**: the file is checked against itself
-(schema version, and whether it is one self-consistent keymap) and refused whole
-with named reasons if not, and the import surface says plainly that full
-validation against a keyboard happens at apply time. Import also accepts a bare
-keymap document — what the right rail's Export writes — filling the envelope from
-the facts the file carries. Offline and connected imports land in the same list,
-and a Profile created offline applies later through the same validated path as
-any other.
+**Files.** The two file actions live in the Profiles section, beside "Save
+current state as Profile…", so importing needs a session — the connect screen
+offers your keyboard and Demo Mode and nothing else. Exporting a Profile writes
+it through the standard save panel as JSON — a Profile titled `Travel board`
+suggests `Travel-board-profile.json`.
+
+Importing a file is checked against itself first: the schema version, and
+whether it is one self-consistent keymap, key counts, duplicate layer ids and
+dangling behaviour references included. A file that fails is refused whole with
+named reasons, and nothing is written. That structural check is what makes the
+format portable, and it is deliberately not the whole story: **full validation
+against a keyboard happens at apply time**, which the import surface says
+plainly. Import also accepts a bare keymap document — what the right rail's
+Export writes — filling the envelope from the facts the file carries. An
+imported Profile sits in the same list as one created from a session, and
+applies later through the same validated path as any other.
 
 ## Settings
 
@@ -441,7 +448,7 @@ The suite is organised around one public interface per significant module:
 | Synthetic Device | Client correctness against a faithful server; the fixture for the two seams above and for the UI flows |
 | Device model + capability degradation | Route availability and client-side validation derived from a probed capability set |
 | Keymap document | Export/import round-trip: format stability, diff stability, reject-invalid-without-partial-apply |
-| Profile store + document | Store round-trip, atomic write, offline structural validation, whole-document refusal, the corrupted-store and empty states, and the Profile file round-trip |
+| Profile store + document | Store round-trip, atomic write, a file's structural validation, whole-document refusal, the corrupted-store and empty states, and the Profile file round-trip |
 | Keycode catalogue | Completeness against ZMK's published keycode list, modifier-wrapped decoding, page-aware bare ids, the unknown-usage fallback, and the search aliases |
 | Battery decisions | Every Battery Service instance kept distinct, the two honest absences, the `0%` ambiguity, and the gate that no read exists outside a live Bluetooth session |
 | Keyboard Test decisions | Consent, scoping, capture, glow, inferred layers and unobservable bindings — every verdict driven with the HID driver absent |

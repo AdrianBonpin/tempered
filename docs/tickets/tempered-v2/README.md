@@ -22,7 +22,7 @@
 | 11 | 02 | Profiles: store, create, survive relaunch |
 | 12 | 11 | Profiles: inline management popover |
 | 13 | 11 | Profiles: apply with validation and graceful refusal |
-| 14 | 11 | Profiles: offline file import and export |
+| 14 | 11 | Profiles: file import and export |
 | 15 | 02 | Battery in the Session section during a BLE session |
 | 16 | 02, 07 | Keyboard Test over USB |
 | 17 | 16 | Keyboard Test over BLE |

@@ -1,6 +1,7 @@
 import Foundation
 
-/// The three sidebar routes — Keychron Launcher's shell, with ZMK's vocabulary.
+/// The sidebar's Editor-section routes — Keychron Launcher's shell, with ZMK's
+/// vocabulary.
 ///
 /// A route is a *place in the app*, not a protocol subsystem: `behaviours` in the
 /// UI is the fork's runtime-custom-behaviour surface (`StudioSubsystem.behaviors`

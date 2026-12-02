@@ -11,6 +11,10 @@ import SwiftUI
 struct EditorShellView: View {
     let session: EditorSession
     @Binding var route: AppRoute
+    /// The app's stored Profiles. App-level rather than session-level: profiles outlive a
+    /// session (that is the point of them), so they live where `RootView` keeps the app's
+    /// state and survive a disconnect and a relaunch.
+    let profiles: ProfilesModel
     @Environment(\.temperTheme) private var theme
 
     var body: some View {
@@ -107,6 +111,12 @@ struct EditorShellView: View {
             // A probe result can never leave a closed route selected.
             route = session.availability.normalizedSelection(route)
         }
+        // The store is read when the editor appears. It is a small local file, read off the
+        // main thread (`ProfilesModel.load`), and the section shows the read in flight
+        // rather than an empty list that might be wrong.
+        .task {
+            await profiles.load()
+        }
     }
 
     /// How ending the session is spelled in this session's warning: Demo Mode is
@@ -172,8 +182,8 @@ struct EditorShellView: View {
             }
 
         case .profiles:
-            // Not drawn yet (`isPopulated`); ticket 11 puts the stored rows here.
-            EmptyView()
+            // The third section, in the spec's order: what the app kept from this keyboard.
+            ProfilesSection(profiles: profiles, session: session)
         }
     }
 
@@ -248,7 +258,11 @@ private struct SidebarRow: View {
 }
 
 #Preview {
-    EditorShellView(session: EditorSession(), route: .constant(.keymap))
-        .temperTheme()
-        .frame(width: 1000, height: 700)
+    EditorShellView(
+        session: EditorSession(),
+        route: .constant(.keymap),
+        profiles: ProfilesModel()
+    )
+    .temperTheme()
+    .frame(width: 1000, height: 700)
 }

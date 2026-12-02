@@ -84,10 +84,31 @@ enum UITestLaunch {
     /// A parser and nothing more: whether a directory is *used* is
     /// `KeymapArchiveFiles.resolved`'s decision, and that one also demands Demo Mode.
     static func documentDirectory(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
-        guard let flag = arguments.firstIndex(of: documentDirectoryArgument) else { return nil }
-        let value = arguments.index(after: flag)
-        guard value < arguments.endIndex else { return nil }
-        let directory = arguments[value]
-        return directory.isEmpty ? nil : directory
+        value(after: documentDirectoryArgument, arguments: arguments)
+    }
+
+    /// The argument that points the **Profiles store** at a directory instead of the
+    /// app's own Application Support folder: `--ui-test-profile-directory <path>`.
+    ///
+    /// The same affordance, for the same reason, as `documentDirectoryArgument`: a UI test
+    /// that saves a profile must not write into the store of whoever is using the Mac, and
+    /// a test that asserts the empty state cannot run against a store some earlier run
+    /// filled. It is inert the same way — `ProfileStore.app` honours it only for a launch
+    /// that also asked for Demo Mode, so no ordinary launch can be redirected.
+    static let profileDirectoryArgument = "--ui-test-profile-directory"
+
+    /// The directory following `profileDirectoryArgument`, or `nil` when the argument is
+    /// absent, malformed, or names nothing. A parser only: `ProfileStore.app` decides.
+    static func profileDirectory(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
+        value(after: profileDirectoryArgument, arguments: arguments)
+    }
+
+    /// The non-empty argument value following `flag`, or `nil`.
+    private static func value(after flag: String, arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: flag) else { return nil }
+        let next = arguments.index(after: index)
+        guard next < arguments.endIndex else { return nil }
+        let value = arguments[next]
+        return value.isEmpty ? nil : value
     }
 }

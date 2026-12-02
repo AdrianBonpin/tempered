@@ -79,10 +79,10 @@ The web client is not replaced. It remains the fallback, untouched.
 - **Plain-English tooltips** on behaviours — "Hold = Layer 1, Tap = Space" —
   derived from the firmware's metadata, so choosing one never requires knowing
   ZMK syntax.
-- **Combos** and **Behaviours** as first-class routes alongside Keymap: add,
-  edit, and remove combos (key positions, binding, timeout, prior-idle, layer
-  mask, slow-release) and create hold-tap and sticky-key behaviours, with slot
-  identity and per-kind availability shown truthfully.
+- **Combos** and **Behaviours** as first-class sections of the Editor alongside
+  Keymap: add, edit, and remove combos (key positions, binding, timeout,
+  prior-idle, layer mask, slow-release) and create hold-tap and sticky-key
+  behaviours, with slot identity and per-kind availability shown truthfully.
 - **Profiles**: save the connected session's full editable state under a name,
   icon and colour, then apply it again in one click through the same validated
   path Import uses. Profiles live in the app's own data store and export to
@@ -108,8 +108,8 @@ The web client is not replaced. It remains the fallback, untouched.
   keyboard's battery over the Bluetooth Battery Service, and keystrokes for the
   **Keyboard Test** through IOKit HID — each device-scoped, consent-first where
   consent is needed, and honest when absent ([ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md)).
-- **Degrade gracefully**: on a stock ZMK keyboard, fork-only routes are absent or
-  visibly disabled rather than broken. Transport drops are surfaced with
+- **Degrade gracefully**: on a stock ZMK keyboard, the fork-only sections are
+  absent or visibly disabled rather than broken. Transport drops are surfaced with
   reconnect offered; protocol errors become visible errors, never a hang.
 - **Be fully navigable** by VoiceOver: the key canvas carries labels, values,
   actions, and row and layer rotors.
@@ -246,7 +246,7 @@ the conf comment in `boards/shields/temper/temper_left.conf`, and it stands at
 
 ## The Keyboard Test
 
-The **Keyboard Test** is a route in the Editor section: the keymap canvas, lit by
+The **Keyboard Test** is a surface in the Editor section: the keymap canvas, lit by
 the keys a person actually presses on the keyboard being edited. It is offered
 during a live session over a cable **and** over Bluetooth, and it is absent — not
 disabled — in Demo Mode and with no session, because a Synthetic Device has no
@@ -254,7 +254,7 @@ HID device and there would be nothing to test.
 
 **Consent first, in context.** The test reads keystrokes through IOKit HID, which
 macOS gates behind **Input Monitoring** (`kTCCServiceListenEvent`). That is a
-user consent, not an entitlement. Opening the route pre-flights the current
+user consent, not an entitlement. Opening it pre-flights the current
 answer without prompting, then asks in context — or, when the answer is already
 "no", offers the exact System Settings pane, because asking again will not
 re-prompt. Nothing requests input permission at launch, at connect, or anywhere
@@ -318,7 +318,7 @@ binding can read `⌘`, `⊞` or `LGUI` — but never a different *key*.
 ### The Key Selector
 
 There is one way to pick a keycode: the **Key Selector**, a modal opened from the
-keycode parameter control in the editor and in the Combos route. The flat keycode
+keycode parameter control in the editor and in the Combos section. The flat keycode
 menu is gone. The selector has two view modes, toggled in its header, sharing one
 catalogue and one write path:
 
@@ -352,7 +352,7 @@ against an in-process Synthetic Device that models a Temper, with the bundled
 Temper layout and realistic defaults.
 
 That makes the app useful on the first launch, before any hardware exists: you
-can explore every route, take screenshots, and evaluate the editor on a Mac with
+can explore every section, take screenshots, and evaluate the editor on a Mac with
 nothing plugged in. The synthetic device is also the fixture the test suite
 drives, and it can be scripted into personas — a stock upstream keyboard that
 answers `RPC_NOT_FOUND` to fork-only requests, or a locked keyboard — so
@@ -365,14 +365,14 @@ mistake the synthetic device for their own keyboard.
 
 | Target | Support |
 | --- | --- |
-| Stock ZMK firmware with ZMK Studio | Full core surface; fork-only routes disabled |
+| Stock ZMK firmware with ZMK Studio | Full core surface; fork-only sections disabled |
 | `danielsvane/zmk@customkeyboards` (what Temper runs) | Full surface: combos, runtime behaviours |
 | Temper | Recognised at connect by name; bundled Physical Layout and Temper-appropriate picker defaults |
 
 There is no version negotiation in this protocol, so Tempered never gates a
 feature on a firmware version. At connect it **probes capability**: it asks for
 fork-only subsystems and reads `RPC_NOT_FOUND` as "unsupported", which disables
-the corresponding route. The consequence, and the design intent, is that "your
+the corresponding section. The consequence, and the design intent, is that "your
 firmware is too old" is a message the app cannot produce — it can only say "this
 keyboard does not do that". See
 [ADR 0002](docs/adr/0002-capability-probing-not-version-gating.md).
@@ -644,7 +644,7 @@ anything reaches the wire:
 - `hold_trigger_key_positions` is capped at 32 positions.
 - Slot capacity must be counted per kind, from a total.
 
-Errors map to visible outcomes: `RPC_NOT_FOUND` disables a route,
+Errors map to visible outcomes: `RPC_NOT_FOUND` disables a section,
 `MSG_DECODE_FAILED` and oversized or slow responses surface as errors, and
 `UNLOCK_REQUIRED` sends the user to the unlock instruction rather than a dead
 end.

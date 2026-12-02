@@ -109,15 +109,44 @@ final class RouteAvailabilityTests: XCTestCase {
 
     // MARK: - Selection
 
+    /// The shipping path, not a helper beside it: `SidebarRoutes.selected(_:)` is what the
+    /// editor calls when a click lands and when capabilities change, and it is the only place
+    /// a selection is normalised. It holds both gates — a route that closes falls back to
+    /// Keymap, and so does a row this session does not draw at all.
     func testSelectionFallsBackToTheKeymapWhenARouteCloses() {
-        let stock = RouteAvailability(capabilities: capabilities(combos: .unsupported, customBehaviors: .unsupported))
-        XCTAssertEqual(stock.normalizedSelection(.combos), .keymap)
-        XCTAssertEqual(stock.normalizedSelection(.behaviours), .keymap)
-        XCTAssertEqual(stock.normalizedSelection(.keymap), .keymap)
+        let stock = SidebarRoutes(
+            availability: RouteAvailability(
+                capabilities: capabilities(combos: .unsupported, customBehaviors: .unsupported)
+            )
+        )
+        XCTAssertEqual(stock.selected(.combos), .keymap)
+        XCTAssertEqual(stock.selected(.behaviours), .keymap)
+        XCTAssertEqual(stock.selected(.keymap), .keymap)
 
-        let temper = RouteAvailability(capabilities: capabilities(combos: .supported, customBehaviors: .supported))
-        XCTAssertEqual(temper.normalizedSelection(.combos), .combos)
-        XCTAssertEqual(temper.normalizedSelection(.behaviours), .behaviours)
+        let temper = SidebarRoutes(
+            availability: RouteAvailability(
+                capabilities: capabilities(combos: .supported, customBehaviors: .supported)
+            )
+        )
+        XCTAssertEqual(temper.selected(.combos), .combos)
+        XCTAssertEqual(temper.selected(.behaviours), .behaviours)
+    }
+
+    /// The second gate the old helper lacked: a route this session does not draw is not
+    /// somewhere a selection may land, even though nothing about the keyboard closed it.
+    func testSelectionFallsBackWhenTheRouteIsNotDrawn() {
+        let capabilities = capabilities(combos: .supported, customBehaviors: .supported)
+
+        let demo = SidebarRoutes(availability: RouteAvailability(capabilities: capabilities, keyboardTest: .absentDemoMode))
+        XCTAssertEqual(demo.selected(.keyboardTest), .keymap)
+
+        let usb = SidebarRoutes(
+            availability: RouteAvailability(
+                capabilities: capabilities,
+                keyboardTest: .offered(.usb(name: "RanTemper", identity: .keyboard()))
+            )
+        )
+        XCTAssertEqual(usb.selected(.keyboardTest), .keyboardTest)
     }
 
     // MARK: - Copy

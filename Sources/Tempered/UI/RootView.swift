@@ -28,7 +28,7 @@ struct RootView: View {
     @State private var route: AppRoute = .keymap
 
     /// The app's stored Profiles. Created once, at the root, because a Profile outlives a
-    /// session: it is the app's data ([ADR 0003](../docs/adr/0003-profiles-stored-app-side.md)),
+    /// session: it is the app's data ([ADR 0003](../../../docs/adr/0003-profiles-stored-app-side.md)),
     /// not the session's state, and a disconnect must not forget the list.
     ///
     /// `ProfileStore.app()` resolves the app's own Application Support folder, or — for a

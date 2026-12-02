@@ -142,11 +142,6 @@ struct EditorShellView: View {
         }
     }
 
-    /// How ending the session is spelled in this session's warning: Demo Mode is
-    /// left, a real keyboard is disconnected. The verb is the session's, not this
-    /// view's (`EditorSession.endingVerb`) — the confirm, the toolbar button and the
-    /// app menu's item all read it, so the three cannot say different words.
-
     /// What the rail's toggle offers next. The label is the **action**, so VoiceOver
     /// hears what a click will do rather than a state it cannot change from here.
     private var railToggleLabel: String {
@@ -182,8 +177,10 @@ struct EditorShellView: View {
 
         case .editor:
             // The rows this session draws: every Editor route, minus the Keyboard Test
-            // where it does not exist at all (Demo Mode, Bluetooth) — see
-            // `SidebarRoutes`.
+            // where it does not exist at all — Demo Mode, and a session with no link
+            // (`SidebarRoutes.draws`). Over Bluetooth it *is* drawn (ticket 17): the offer
+            // scopes the test to the keyboard's own HID node and confirms it by a press,
+            // so a wireless session has the row rather than a shade of doubt about it.
             ForEach(session.sidebarRoutes.rows(in: section)) { candidate in
                 SidebarRow(route: candidate, availability: session.availability)
                     .tag(candidate)

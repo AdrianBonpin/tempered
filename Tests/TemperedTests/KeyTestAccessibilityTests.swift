@@ -66,7 +66,7 @@ final class KeyTestAccessibilityTests: XCTestCase {
 
     // MARK: - The observing canvas
 
-    private func observation(pressed: [KeyTestUsage]) -> KeyTestObservation? {
+    private func observation(pressed: [KeyTestUsage], display: ModifierDisplay = .appDefault) -> KeyTestObservation? {
         let document = KeymapDocument(
             layers: [
                 KeymapLayer(
@@ -89,14 +89,13 @@ final class KeyTestAccessibilityTests: XCTestCase {
             layoutName: "Test Layout",
             geometry: KeymapGeometry(keys: []),
             behaviours: Self.behaviours,
-            modifierDisplay: .appDefault
+            modifierDisplay: display
         )
-        var state = KeyTestState(offer: .offered(.usb(name: "RanTemper", identity: .keyboard())))
-        state.apply(.access(.granted))
-        state.apply(.interfaces([.usbKeyboard()]))
-        state.apply(.capture(.observing(interfaceCount: 1)))
-        state.apply(.pressed(pressed))
-        return KeyTestReporter.present(state: state, index: document.keyTestBindings).observation
+        return KeyTestReporter.present(
+            state: observingState(pressed: pressed),
+            index: document.keyTestBindings,
+            display: document.modifierDisplay
+        ).observation
     }
 
     /// The canvas reads as: which layer it is, saying **inferred** when it is, and what is
@@ -172,5 +171,96 @@ final class KeyTestAccessibilityTests: XCTestCase {
         let empty = KeyTestUnobservable(bindings: [])
         XCTAssertEqual(empty.accessibilityValue(), "")
         XCTAssertTrue(empty.accessibilityValue(includeStanding: true).contains("&none"))
+    }
+
+    // MARK: - Modifier display (the Settings pane's one preference)
+
+    /// **One press, two conventions.** The Keyboard Test is a surface like any other, so
+    /// GLOSSARY's *Modifier display* applies to it: a keycap, the sentence beside it and the
+    /// pickers' option lists all read the one choice. This test holds the surface to it by
+    /// pressing the same usage under both conventions through the same reporter the app ships:
+    /// `&kp LGUI` is `⌘` under the macOS default and `Left GUI` under Text.
+    ///
+    /// It is the review finding this pins (the surface used to call the label layer with no
+    /// convention at all and therefore always read macOS glyphs).
+    func testTheSamePressReadsInTheSessionsModifierConvention() throws {
+        // `&kp LGUI`: the keyboard page's left GUI key, bound on NAV only — so the press also
+        // infers that layer, which is the second sentence the convention has to reach.
+        let gui = KeyTestUsage(page: HIDUsage.keyboardPage, id: 0xE3)
+
+        let mac = KeyTestReporter.present(
+            state: observingState(pressed: [gui]),
+            index: document(display: .macOS).keyTestBindings,
+            display: .macOS
+        )
+        let text = KeyTestReporter.present(
+            state: observingState(pressed: [gui]),
+            index: document(display: .text).keyTestBindings,
+            display: .text
+        )
+
+        let macObservation = try XCTUnwrap(mac.observation)
+        let textObservation = try XCTUnwrap(text.observation)
+
+        XCTAssertEqual(macObservation.glows.first?.usageName, "⌘")
+        XCTAssertEqual(textObservation.glows.first?.usageName, "Left GUI")
+        XCTAssertTrue(
+            macObservation.glows.first?.sentence.contains("⌘") ?? false,
+            "the macOS sentence names the glyph: \(macObservation.glows.first?.sentence ?? "")"
+        )
+        XCTAssertTrue(
+            textObservation.glows.first?.sentence.contains("Left GUI") ?? false,
+            "and the text one names the key: \(textObservation.glows.first?.sentence ?? "")"
+        )
+        XCTAssertFalse(
+            textObservation.glows.first?.sentence.contains("⌘") ?? true,
+            "no surface may fall back to macOS glyphs over the person's choice"
+        )
+
+        // The inferred-layer sentence is the other place the surface names the press.
+        XCTAssertTrue(
+            macObservation.layer.reason?.contains("⌘") ?? false,
+            "\(macObservation.layer.reason ?? "")"
+        )
+        XCTAssertTrue(
+            textObservation.layer.reason?.contains("Left GUI") ?? false,
+            "\(textObservation.layer.reason ?? "")"
+        )
+    }
+
+    /// A keymap whose `&kp LGUI` lives on NAV only, so pressing it forces the inferred layer —
+    /// the second sentence the modifier convention has to reach. Both layers carry the
+    /// convention the document was built with.
+    private func document(display: ModifierDisplay) -> KeymapDocument {
+        KeymapDocument(
+            layers: [
+                KeymapLayer(
+                    id: 0,
+                    name: "KEY",
+                    bindings: [BindingValue(behaviorID: 0, param1: usage(HIDUsage.keyboardPage, 0x04), param2: 0)]
+                ),
+                KeymapLayer(
+                    id: 1,
+                    name: "NAV",
+                    bindings: [BindingValue(behaviorID: 0, param1: usage(HIDUsage.keyboardPage, 0xE3), param2: 0)]
+                ),
+            ],
+            availableLayers: 0,
+            maxLayerNameLength: 32,
+            layoutName: "Test Layout",
+            geometry: KeymapGeometry(keys: []),
+            behaviours: Self.behaviours,
+            modifierDisplay: display
+        )
+    }
+
+    /// The state a press arrives in: consent granted, one scoped interface, observing.
+    private func observingState(pressed: [KeyTestUsage]) -> KeyTestState {
+        var state = KeyTestState(offer: .offered(.usb(name: "RanTemper", identity: .keyboard())))
+        state.apply(.access(.granted))
+        state.apply(.interfaces([.usbKeyboard()]))
+        state.apply(.capture(.observing(interfaceCount: 1)))
+        state.apply(.pressed(pressed))
+        return state
     }
 }

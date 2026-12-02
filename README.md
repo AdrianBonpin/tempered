@@ -79,14 +79,15 @@ The web client is not replaced. It remains the fallback, untouched.
 - **Plain-English tooltips** on behaviours — "Hold = Layer 1, Tap = Space" —
   derived from the firmware's metadata, so choosing one never requires knowing
   ZMK syntax.
-- **Combos** and **Behaviours** as first-class routes alongside Keymap: add,
-  edit, and remove combos (key positions, binding, timeout, prior-idle, layer
-  mask, slow-release) and create hold-tap and sticky-key behaviours, with slot
-  identity and per-kind availability shown truthfully.
+- **Combos** and **Behaviours** as first-class sections of the Editor alongside
+  Keymap: add, edit, and remove combos (key positions, binding, timeout,
+  prior-idle, layer mask, slow-release) and create hold-tap and sticky-key
+  behaviours, with slot identity and per-kind availability shown truthfully.
 - **Profiles**: save the connected session's full editable state under a name,
   icon and colour, then apply it again in one click through the same validated
-  path Import uses. Profiles live in the app's own data store, export to files,
-  and import with no keyboard connected.
+  path Import uses. Profiles live in the app's own data store and export to
+  files; Import… and Export… sit in the Profiles section, inside a session (see
+  [Profiles](#profiles)).
 - **Layers** selectable, creatable, and removable within the bounds the firmware
   reports — never a layer the keyboard cannot hold.
 - **Save and Discard Unsaved Changes** always visible when changes exist, driven
@@ -107,8 +108,8 @@ The web client is not replaced. It remains the fallback, untouched.
   keyboard's battery over the Bluetooth Battery Service, and keystrokes for the
   **Keyboard Test** through IOKit HID — each device-scoped, consent-first where
   consent is needed, and honest when absent ([ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md)).
-- **Degrade gracefully**: on a stock ZMK keyboard, fork-only routes are absent or
-  visibly disabled rather than broken. Transport drops are surfaced with
+- **Degrade gracefully**: on a stock ZMK keyboard, the fork-only sections are
+  absent or visibly disabled rather than broken. Transport drops are surfaced with
   reconnect offered; protocol errors become visible errors, never a hang.
 - **Be fully navigable** by VoiceOver: the key canvas carries labels, values,
   actions, and row and layer rotors.
@@ -159,16 +160,22 @@ validates cleanly or refuses, never partially. Applying over existing Unsaved
 Changes confirms first, naming what it overwrites. An apply is not one undoable
 step, exactly like Import: `⌘Z` still walks back binding edits only.
 
-**Files.** Exporting a Profile writes it through the standard save panel as
-JSON — a Profile titled `Travel board` suggests `Travel-board-profile.json`.
-Import works with **no keyboard connected**: the file is checked against itself
-(schema version, and whether it is one self-consistent keymap) and refused whole
-with named reasons if not, and the import surface says plainly that full
-validation against a keyboard happens at apply time. Import also accepts a bare
-keymap document — what the right rail's Export writes — filling the envelope from
-the facts the file carries. Offline and connected imports land in the same list,
-and a Profile created offline applies later through the same validated path as
-any other.
+**Files.** The two file actions live in the Profiles section, beside "Save
+current state as Profile…", so importing needs a session — the connect screen
+offers your keyboard and Demo Mode and nothing else. Exporting a Profile writes
+it through the standard save panel as JSON — a Profile titled `Travel board`
+suggests `Travel-board-profile.json`.
+
+Importing a file is checked against itself first: the schema version, and
+whether it is one self-consistent keymap, key counts, duplicate layer ids and
+dangling behaviour references included. A file that fails is refused whole with
+named reasons, and nothing is written. That structural check is what makes the
+format portable, and it is deliberately not the whole story: **full validation
+against a keyboard happens at apply time**, which the import surface says
+plainly. Import also accepts a bare keymap document — what the right rail's
+Export writes — filling the envelope from the facts the file carries. An
+imported Profile sits in the same list as one created from a session, and
+applies later through the same validated path as any other.
 
 ## Settings
 
@@ -217,6 +224,18 @@ A reported `0%` is labelled as ambiguous rather than printed bare: ZMK's central
 half reports 0 for a peripheral it has not heard from, so `0%` may mean this
 battery is flat or that the other half is not connected.
 
+**What has been verified, and what has not.** Two different claims, kept apart. The
+**firmware** flip is confirmed on hardware: after the LEFT half was flashed, macOS
+reported `RanTemper … Battery Level: 100%` with Tempered closed, which is the
+Battery Service being back and OS-visible (this repository's
+[ticket 05](docs/tickets/tempered-v2/05-firmware-battery-flip.md) records the
+readback). Tempered's own side is proven as **decisions** with the radio absent —
+enumerating every instance, the two honest absences, the `0%` ambiguity, and the
+rule that no read exists outside a live session — and seeing *both* halves' levels
+rendered in a live Bluetooth session is the one item still open on hardware
+([ticket 15](docs/tickets/tempered-v2/15-battery-session.md), whose hardware
+criterion is unticked). Nothing here claims otherwise.
+
 **Firmware prerequisite for a Temper.** A Temper needs the battery config flip in
 its own repository before it serves a level over the host-facing (LEFT) half:
 the BLE Battery Service, split battery-level fetching, and the per-half battery
@@ -239,7 +258,7 @@ the conf comment in `boards/shields/temper/temper_left.conf`, and it stands at
 
 ## The Keyboard Test
 
-The **Keyboard Test** is a route in the Editor section: the keymap canvas, lit by
+The **Keyboard Test** is a surface in the Editor section: the keymap canvas, lit by
 the keys a person actually presses on the keyboard being edited. It is offered
 during a live session over a cable **and** over Bluetooth, and it is absent — not
 disabled — in Demo Mode and with no session, because a Synthetic Device has no
@@ -247,7 +266,7 @@ HID device and there would be nothing to test.
 
 **Consent first, in context.** The test reads keystrokes through IOKit HID, which
 macOS gates behind **Input Monitoring** (`kTCCServiceListenEvent`). That is a
-user consent, not an entitlement. Opening the route pre-flights the current
+user consent, not an entitlement. Opening it pre-flights the current
 answer without prompting, then asks in context — or, when the answer is already
 "no", offers the exact System Settings pane, because asking again will not
 re-prompt. Nothing requests input permission at launch, at connect, or anywhere
@@ -311,7 +330,7 @@ binding can read `⌘`, `⊞` or `LGUI` — but never a different *key*.
 ### The Key Selector
 
 There is one way to pick a keycode: the **Key Selector**, a modal opened from the
-keycode parameter control in the editor and in the Combos route. The flat keycode
+keycode parameter control in the editor and in the Combos section. The flat keycode
 menu is gone. The selector has two view modes, toggled in its header, sharing one
 catalogue and one write path:
 
@@ -345,7 +364,7 @@ against an in-process Synthetic Device that models a Temper, with the bundled
 Temper layout and realistic defaults.
 
 That makes the app useful on the first launch, before any hardware exists: you
-can explore every route, take screenshots, and evaluate the editor on a Mac with
+can explore every section, take screenshots, and evaluate the editor on a Mac with
 nothing plugged in. The synthetic device is also the fixture the test suite
 drives, and it can be scripted into personas — a stock upstream keyboard that
 answers `RPC_NOT_FOUND` to fork-only requests, or a locked keyboard — so
@@ -358,14 +377,14 @@ mistake the synthetic device for their own keyboard.
 
 | Target | Support |
 | --- | --- |
-| Stock ZMK firmware with ZMK Studio | Full core surface; fork-only routes disabled |
+| Stock ZMK firmware with ZMK Studio | Full core surface; fork-only sections disabled |
 | `danielsvane/zmk@customkeyboards` (what Temper runs) | Full surface: combos, runtime behaviours |
 | Temper | Recognised at connect by name; bundled Physical Layout and Temper-appropriate picker defaults |
 
 There is no version negotiation in this protocol, so Tempered never gates a
 feature on a firmware version. At connect it **probes capability**: it asks for
 fork-only subsystems and reads `RPC_NOT_FOUND` as "unsupported", which disables
-the corresponding route. The consequence, and the design intent, is that "your
+the corresponding section. The consequence, and the design intent, is that "your
 firmware is too old" is a message the app cannot produce — it can only say "this
 keyboard does not do that". See
 [ADR 0002](docs/adr/0002-capability-probing-not-version-gating.md).
@@ -441,7 +460,7 @@ The suite is organised around one public interface per significant module:
 | Synthetic Device | Client correctness against a faithful server; the fixture for the two seams above and for the UI flows |
 | Device model + capability degradation | Route availability and client-side validation derived from a probed capability set |
 | Keymap document | Export/import round-trip: format stability, diff stability, reject-invalid-without-partial-apply |
-| Profile store + document | Store round-trip, atomic write, offline structural validation, whole-document refusal, the corrupted-store and empty states, and the Profile file round-trip |
+| Profile store + document | Store round-trip, atomic write, a file's structural validation, whole-document refusal, the corrupted-store and empty states, and the Profile file round-trip |
 | Keycode catalogue | Completeness against ZMK's published keycode list, modifier-wrapped decoding, page-aware bare ids, the unknown-usage fallback, and the search aliases |
 | Battery decisions | Every Battery Service instance kept distinct, the two honest absences, the `0%` ambiguity, and the gate that no read exists outside a live Bluetooth session |
 | Keyboard Test decisions | Consent, scoping, capture, glow, inferred layers and unobservable bindings — every verdict driven with the HID driver absent |
@@ -637,7 +656,7 @@ anything reaches the wire:
 - `hold_trigger_key_positions` is capped at 32 positions.
 - Slot capacity must be counted per kind, from a total.
 
-Errors map to visible outcomes: `RPC_NOT_FOUND` disables a route,
+Errors map to visible outcomes: `RPC_NOT_FOUND` disables a section,
 `MSG_DECODE_FAILED` and oversized or slow responses surface as errors, and
 `UNLOCK_REQUIRED` sends the user to the unlock instruction rather than a dead
 end.

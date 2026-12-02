@@ -177,12 +177,28 @@ struct RouteAvailability: Equatable, Sendable {
         self.keyboardTest = keyboardTest
     }
 
+    /// Whether this session draws a row for `route` at all.
+    ///
+    /// **The one place "which routes this session draws" is decided.** The sidebar's row list
+    /// (`SidebarRoutes.draws`, `EditorSidebarSection.drawn`), its selectability
+    /// (`SidebarRoutes.selected`) and this type's own `isEnabled` all read it, so the three
+    /// cannot drift into a row that draws but cannot be selected, or a selection that
+    /// survives into a session that no longer draws it.
+    ///
+    /// Every route is drawn from the moment its section exists; the Keyboard Test is the one
+    /// exception, and it is drawn only where the session offers it (`KeyboardTestOffer`) —
+    /// absent, not disabled, in Demo Mode and with no link, because there is no HID device to
+    /// test and a row with a reason would imply the person could change something.
+    func draws(_ route: AppRoute) -> Bool {
+        route != .keyboardTest || keyboardTest.isOffered
+    }
+
     /// Whether the route may open. Only `.supported` counts for a capability: one that
     /// was not probed is not supported. The Keyboard Test has no capability gate — it reads
-    /// the platform's HID side instead (ADR 0004) — and is enabled exactly when a session
-    /// offers it.
+    /// the platform's HID side instead (ADR 0004) — and is enabled exactly when this session
+    /// draws it.
     func isEnabled(_ route: AppRoute) -> Bool {
-        guard route != .keyboardTest else { return keyboardTest.isOffered }
+        guard draws(route) else { return false }
         guard let capability = route.requiredCapability else { return true }
         return capabilities.supports(capability)
     }
@@ -227,14 +243,5 @@ struct RouteAvailability: Equatable, Sendable {
     func rowHelp(for route: AppRoute) -> String {
         unavailability(of: route)?.explanation(for: route)
             ?? "\(route.title) is available on this keyboard."
-    }
-
-    /// Keeps the sidebar's selection legal: a route that closes under the current
-    /// session falls back to Keymap, which every keyboard has.
-    ///
-    /// Called when a selection is made *and* when capabilities change, so a
-    /// probe result can never leave a disabled route on screen.
-    func normalizedSelection(_ requested: AppRoute) -> AppRoute {
-        isEnabled(requested) ? requested : .keymap
     }
 }

@@ -224,6 +224,18 @@ A reported `0%` is labelled as ambiguous rather than printed bare: ZMK's central
 half reports 0 for a peripheral it has not heard from, so `0%` may mean this
 battery is flat or that the other half is not connected.
 
+**What has been verified, and what has not.** Two different claims, kept apart. The
+**firmware** flip is confirmed on hardware: after the LEFT half was flashed, macOS
+reported `RanTemper … Battery Level: 100%` with Tempered closed, which is the
+Battery Service being back and OS-visible (this repository's
+[ticket 05](docs/tickets/tempered-v2/05-firmware-battery-flip.md) records the
+readback). Tempered's own side is proven as **decisions** with the radio absent —
+enumerating every instance, the two honest absences, the `0%` ambiguity, and the
+rule that no read exists outside a live session — and seeing *both* halves' levels
+rendered in a live Bluetooth session is the one item still open on hardware
+([ticket 15](docs/tickets/tempered-v2/15-battery-session.md), whose hardware
+criterion is unticked). Nothing here claims otherwise.
+
 **Firmware prerequisite for a Temper.** A Temper needs the battery config flip in
 its own repository before it serves a level over the host-facing (LEFT) half:
 the BLE Battery Service, split battery-level fetching, and the per-half battery

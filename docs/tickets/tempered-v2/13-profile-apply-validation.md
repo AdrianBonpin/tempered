@@ -9,12 +9,12 @@
 **Seams:** Profile store + document (apply path) — catches refusal on mismatched and corrupt payloads and the apply-through-the-applier path; misses the sidebar click, covered by the profiles XCUITest critical flow. RPC client + Synthetic Device — apply traffic runs against personas.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/46
-**Tracker state:** in_progress
-**Status:** in_progress
+**Tracker state:** done
+**Status:** done
 
-- [ ] Applying a Profile during a session validates the whole payload against the connected keyboard first; any issue refuses the whole Profile with named reasons and writes nothing.
-- [ ] A successful apply writes through the same path as Import, produces Unsaved Changes, and only an explicit Save persists to NVS.
-- [ ] A Profile whose origin device differs from the connected keyboard either validates cleanly or refuses with named reasons — never a silent partial apply.
-- [ ] Applying over existing Unsaved Changes confirms first, naming what it overwrites.
-- [ ] The profiles XCUITest critical flow (create from a session, apply, refuse on mismatch) joins the lint-enforced flow map.
-- [ ] Apply is not undoable as a unit, exactly like Import; the undo stack remains binding-edits-only, and the copy says so where relevant.
+- [x] Applying a Profile during a session validates the whole payload against the connected keyboard first; any issue refuses the whole Profile with named reasons and writes nothing.
+- [x] A successful apply writes through the same path as Import, produces Unsaved Changes, and only an explicit Save persists to NVS.
+- [x] A Profile whose origin device differs from the connected keyboard either validates cleanly or refuses with named reasons — never a silent partial apply.
+- [x] Applying over existing Unsaved Changes confirms first, naming what it overwrites.
+- [x] The profiles XCUITest critical flow (create from a session, apply, refuse on mismatch) joins the lint-enforced flow map.
+- [x] Apply is not undoable as a unit, exactly like Import; the undo stack remains binding-edits-only, and the copy says so where relevant.

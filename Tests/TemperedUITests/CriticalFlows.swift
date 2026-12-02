@@ -1,5 +1,6 @@
-/// Ticket 23's definition of done, in one place: the critical flows, each mapped
-/// onto the one XCUITest that proves it against Demo Mode.
+/// Ticket 23's definition of done, in one place: the critical flows, each mapped onto the
+/// one XCUITest that proves it against Demo Mode. It was five; v2's Profiles flow (ticket
+/// 13) joined them, and a flow added later belongs here too rather than beside the suite.
 ///
 /// ## Why this is a file and not a pile of new tests
 ///
@@ -53,9 +54,11 @@ enum CriticalFlows {
         let test: String
     }
 
-    /// The flows, in the order the tickets list them: ticket 23's five, then the v2
-    /// flows in the order the spec's seam 7 names them (profiles, key selector,
-    /// settings, exit-editor).
+    /// The flows, in the order the tickets list them: ticket 23's five, then v2's, by the
+    /// fixed slot each holds in the spec's seam 7 list — 6 exit-editor (ticket 06), 7 the
+    /// Key Selector (ticket 09), 8 settings (ticket 08), 9 Profiles (ticket 13). A slot is
+    /// reserved before its ticket lands, so an arriving flow takes its own number and no
+    /// other flow is renumbered.
     static let all: [Flow] = [
         Flow(
             number: 1,
@@ -89,6 +92,17 @@ enum CriticalFlows {
             number: 7,
             name: "the Key Selector (open, search, pick)",
             test: "KeySelectorUITests/testTheKeycodeControlOpensTheSelectorSearchNarrowsItAndAPickLands"
+        ),
+        // v2's flow (ticket 13): a Profile created from a live session, applied in one click
+        // through the Unsaved Changes flow, and refused with named reasons by a keyboard that
+        // cannot hold it. One test, three launches — create on the Temper, apply there, refuse
+        // on a stock keyboard — because that is the whole of what the ticket calls a flow.
+        // Slot 9: 6 (exit-editor), 7 (key selector) and 8 (settings) are the seam's other
+        // three, so this entry takes the slot its ticket holds rather than the next one free.
+        Flow(
+            number: 9,
+            name: "profiles: create from a session, apply, refuse on mismatch",
+            test: "ProfilesUITests/testProfilesCreateApplyAndRefuseOnMismatch"
         ),
     ]
 }

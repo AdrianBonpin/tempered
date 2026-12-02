@@ -150,12 +150,21 @@ extension StudioClient {
     ///
     /// The proto has no reset response message: the acknowledgement is `no_response`,
     /// so a call that returns says the keyboard accepted the request and nothing more.
-    /// What the keyboard holds afterwards is read back — `EditorSession
-    /// .documentStateDidChange()` re-reads every route's document, and each subsystem's
-    /// own `unsaved_changes_status_changed` says whether anything is left unsaved.
+    /// What the keyboard holds afterwards is **read back** — `StockSettingsReadBack`
+    /// re-reads the keymap, the Physical Layouts, the combo pool and the
+    /// runtime-behaviour pool, and `DocumentRailModel` reports the verdict from what the
+    /// keyboard says rather than from this acknowledgement.
+    ///
+    /// Its deadline is `configuration.resetSettingsTimeout` (30 s), not the everyday
+    /// `requestTimeout`: rewriting every subsystem's NVS is legitimately slower than an
+    /// everyday read, and the old five-second budget is what reported a successful reset
+    /// as a failure.
     ///
     /// A write, so a locked keyboard refuses it before a frame exists.
     func restoreStockSettings() async throws {
-        _ = try await request(.with { $0.core = .with { $0.resetSettings = true } })
+        _ = try await request(
+            .with { $0.core = .with { $0.resetSettings = true } },
+            timeout: configuration.resetSettingsTimeout
+        )
     }
 }

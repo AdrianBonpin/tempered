@@ -196,6 +196,14 @@ struct EditorShellView: View {
             .temperCaption()
             .foregroundStyle(theme.color(.textMuted))
             .accessibilityIdentifier("sidebar.lock")
+
+        // The battery, beside the device and its lock: a fact about the keyboard in
+        // front of you. It draws nothing at all for a session with no battery channel
+        // (Demo Mode), and names the absence for one that has none to read
+        // (`BatterySessionView`).
+        if session.battery.isShown {
+            BatterySessionView(session: session)
+        }
     }
 
     /// The list's selection as SwiftUI's optional, routed through

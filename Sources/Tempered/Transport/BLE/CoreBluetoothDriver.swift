@@ -245,7 +245,13 @@ extension CoreBluetoothDriver: @preconcurrency CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        peripheral.discoverServices([CBUUID(string: StudioBLEService.service.value)])
+        // **Every** service, not just Studio's. The two GATT channels this app reads
+        // are different services: the Studio profile (frames) and the Bluetooth SIG
+        // Battery Service (a level, read on demand inside the session). Discovering
+        // all of them costs one round trip at connect and is what lets the transport
+        // enumerate battery later without a second service discovery — and a firmware
+        // that serves no Battery Service simply contributes nothing to the list.
+        peripheral.discoverServices(nil)
     }
 
     func centralManager(

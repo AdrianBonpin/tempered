@@ -154,10 +154,18 @@ final class KeyTestScopingTests: XCTestCase {
         XCTAssertFalse(scoping.isScoped)
     }
 
-    /// macOS states two spellings for a Bluetooth HID device; either is this join's transport,
-    /// and neither may depend on the other being absent.
-    func testEitherSpellingOfTheBluetoothTransportJoins() {
-        for transport in ["Bluetooth", "BluetoothLowEnergy"] {
+    /// macOS does not spell a Bluetooth HID device one way. A real RanTemper over BLE states
+    /// `Transport = "Bluetooth Low Energy"` — with spaces — while a BR/EDR keyboard states
+    /// `Bluetooth` and the registry's enum spelling is `BluetoothLowEnergy`. All three are this
+    /// join's transport, and none may depend on another being absent.
+    func testEverySpellingOfTheBluetoothTransportJoins() {
+        let spellings = [
+            "Bluetooth",
+            "BluetoothLowEnergy",
+            "Bluetooth Low Energy",
+            "bluetooth low energy",
+        ]
+        for transport in spellings {
             let scoping = HIDScoping.resolve(
                 join: .bluetooth,
                 interfaces: [.bluetoothKeyboard(registryID: 8001, transport: transport)]
@@ -165,7 +173,25 @@ final class KeyTestScopingTests: XCTestCase {
             guard case .needsConfirmation(let candidates) = scoping else {
                 return XCTFail("\(transport) was not recognised as a Bluetooth HID node: \(scoping)")
             }
-            XCTAssertEqual(candidates.map(\.registryID), [8001])
+            XCTAssertEqual(candidates.map(\.registryID), [8001], "\(transport)")
+        }
+    }
+
+    /// The Bluetooth rule stays narrow: a node that states no transport is not guessed to be
+    /// Bluetooth, and neither is a keyboard on a cable or another app's virtual keyboard — even
+    /// one whose transport merely *mentions* Bluetooth. The match is the transport's whole
+    /// normalised name, not a substring: "Virtual Bluetooth" is still a virtual node.
+    func testANodeWithoutABluetoothTransportIsNeverACandidate() {
+        for transport in [nil, "USB", "Virtual", "Virtual Bluetooth"] as [String?] {
+            let node = HIDDeviceDescription.keyboardNode(registryID: 8101, transport: transport)
+            let stated = transport ?? "no transport"
+
+            XCTAssertFalse(node.isBluetooth, "\(stated) is not a Bluetooth transport")
+            XCTAssertEqual(
+                HIDScoping.resolve(join: .bluetooth, interfaces: [node]),
+                .noBluetoothInterface,
+                "\(stated) must not enter the candidate set"
+            )
         }
     }
 

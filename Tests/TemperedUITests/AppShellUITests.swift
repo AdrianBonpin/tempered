@@ -32,17 +32,17 @@ final class AppShellUITests: XCTestCase {
     /// port, or it says none were found. Written this way so the assertion does not
     /// depend on whether a USB cable happens to be plugged into the machine running
     /// the test — the state machine is what is under test, not the hardware.
+    ///
+    /// A condition rather than an element, so it goes through
+    /// `UITestSupport`'s poll loop (`waitUntil`) like every other wait in the
+    /// suite: the run loop has to be pumped for the automation session to answer
+    /// the next query, and a `Thread.sleep` here would stop it being serviced.
     private func waitForSerialListing(in app: XCUIApplication, timeout: TimeInterval = 30) -> Bool {
         let portRows = app.staticTexts.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "connect.transport.usb.port.")
         )
         let empty = app.staticTexts["connect.transport.usb.empty"]
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if portRows.count > 0 || empty.exists { return true }
-            Thread.sleep(forTimeInterval: 0.2)
-        }
-        return false
+        return waitUntil(timeout: timeout) { portRows.count > 0 || empty.exists }
     }
 
     // MARK: - Criterion 1: first run is the connect screen

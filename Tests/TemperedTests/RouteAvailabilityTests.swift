@@ -122,7 +122,6 @@ final class RouteAvailabilityTests: XCTestCase {
         for route in AppRoute.allCases {
             XCTAssertFalse(route.title.isEmpty)
             XCTAssertFalse(route.symbolName.isEmpty)
-            XCTAssertFalse(route.contentNote.isEmpty, "a route shell must say what will fill it")
         }
         XCTAssertEqual(AppRoute.allCases.map(\.title), ["Keymap", "Combos", "Behaviours"])
     }

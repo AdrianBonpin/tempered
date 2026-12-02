@@ -60,20 +60,6 @@ enum AppRoute: String, CaseIterable, Identifiable, Sendable {
         case .behaviours: .customBehaviors
         }
     }
-
-    /// What will fill this route, and which ticket brings it. The shell is
-    /// honest about being a shell; nothing here pretends to be the canvas or the
-    /// picker.
-    var contentNote: String {
-        switch self {
-        case .keymap:
-            "The keymap canvas arrives in ticket 09: keycaps drawn from the keyboard's own Physical Layout, with layers, zoom and selection."
-        case .combos:
-            "Sparse combo slots with their capacity, and a form that picks the chord on the keyboard's own Physical Layout and the binding from the Behaviour Picker."
-        case .behaviours:
-            "Runtime behaviour editing arrives in ticket 16: schema-driven forms, one slot per behaviour kind."
-        }
-    }
 }
 
 /// Why a route is not open, in the words the shell uses.

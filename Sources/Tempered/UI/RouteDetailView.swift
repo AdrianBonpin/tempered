@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// The detail pane: one route, either as a shell waiting for its ticket or as a
-/// closed route that explains itself.
+/// The detail pane: one route's content view, or a closed route that explains
+/// itself.
 ///
-/// The Keymap route is no longer a shell: ticket 09 fills it with the canvas
-/// (`KeymapRouteView`), and Combos (15) and Behaviours (16) will fill their own
-/// the same way — one branch each, inside the frame this view owns. What is left
-/// here is that frame, and the two states the shell must get right on its own:
-/// available (so the route is open and says what will fill it) and unavailable
-/// (so the app degrades with copy rather than with a blank pane).
+/// Every route has a content view of its own (`KeymapRouteView`, `CombosView`,
+/// `BehavioursView`), so the switch below is exhaustive by route and has no
+/// "nothing here yet" card: a new route case is a compile error in this view, which
+/// is a better prompt than a note that named an internal ticket to whoever opened
+/// it. What is left here is the frame those three live in, and the second state the
+/// shell must get right on its own: unavailable, so the app degrades with copy
+/// rather than with a blank pane.
 struct RouteDetailView: View {
     let route: AppRoute
     let session: EditorSession
@@ -22,43 +23,51 @@ struct RouteDetailView: View {
 
             TemperRule()
 
-            if route == .keymap, unavailability == nil {
-                KeymapRouteView(session: session)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let unavailability {
-                            closedCard(unavailability)
-                        } else if route == .behaviours {
-                            // Ticket 16: the runtime-behaviour pool, its
-                            // per-kind availability and the form generated
-                            // from the keyboard's own ConfigSchema.
-                            BehavioursView(session: session)
-                        } else if route == .combos {
-                            // Ticket 15: the sparse combo pool and the add/edit
-                            // form. Its model loads keyed on
-                            // `session.documentGeneration`, because
-                            // `combos.get_combos` is a **secured** handler too —
-                            // a route that opened while the keyboard was locked got
-                            // `UNLOCK_REQUIRED`, and the unlock has to re-read it.
-                            CombosView(session: session)
-                        } else {
-                            // Every route now has a content view of its own
-                            // (`KeymapRouteView`, `CombosView`, `BehavioursView`),
-                            // so this card is the shell's fallback for a route that
-                            // is open but has nothing to fill it yet. It stays
-                            // deliberately: a new route case must open onto an
-                            // honest note rather than a blank pane.
-                            openCard
-                        }
+            switch route {
+            case .keymap:
+                if let unavailability {
+                    scrollable { closedCard(unavailability) }
+                } else {
+                    KeymapRouteView(session: session)
+                }
+
+            case .combos, .behaviours:
+                scrollable {
+                    if let unavailability {
+                        closedCard(unavailability)
+                    } else if route == .behaviours {
+                        // Ticket 16: the runtime-behaviour pool, its
+                        // per-kind availability and the form generated
+                        // from the keyboard's own ConfigSchema.
+                        BehavioursView(session: session)
+                    } else {
+                        // Ticket 15: the sparse combo pool and the add/edit
+                        // form. Its model loads keyed on
+                        // `session.documentGeneration`, because
+                        // `combos.get_combos` is a **secured** handler too —
+                        // a route that opened while the keyboard was locked got
+                        // `UNLOCK_REQUIRED`, and the unlock has to re-read it.
+                        CombosView(session: session)
                     }
-                    .frame(maxWidth: 620, alignment: .leading)
-                    .padding(24)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.color(.canvas))
+    }
+
+    /// The pane's scrolling column, shared by every route that shows more than a
+    /// canvas: the closed card, the combo pool and the behaviour pool.
+    private func scrollable<Content: View>(
+        @ViewBuilder _ content: () -> Content
+    ) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                content()
+            }
+            .frame(maxWidth: 620, alignment: .leading)
+            .padding(24)
+        }
     }
 
     // MARK: - Header
@@ -142,74 +151,6 @@ struct RouteDetailView: View {
         }
     }
 
-    // MARK: - Open
-
-    private var openCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text("ROUTE SHELL")
-                    .temperMicro()
-                    .foregroundStyle(theme.color(.accentMuted))
-                    .tracking(0.8)
-
-                Spacer(minLength: 8)
-
-                capabilityChip
-            }
-
-            Text(route.contentNote)
-                .temperBody()
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("detail.content.note")
-
-            TemperRule()
-
-            Text(capabilitySentence)
-                .temperCaption()
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("detail.capability")
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .temperPanel()
-    }
-
-    private var capabilityChip: some View {
-        Text(capabilityStateLabel)
-            .temperMicro()
-            .foregroundStyle(theme.color(.textMuted))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .overlay {
-                Capsule().strokeBorder(theme.color(.border), lineWidth: TemperBorder.width)
-            }
-            .accessibilityIdentifier("detail.capability-chip")
-    }
-
-    private var capabilityStateLabel: String {
-        guard let capability = route.requiredCapability else { return "always available" }
-        switch session.capabilities.support(for: capability) {
-        case .supported: return "probed: supported"
-        case .unsupported: return "probed: not found"
-        case .unprobed: return "probed: not yet"
-        }
-    }
-
-    /// The Capability Probe, in one sentence — the app's whole feature-detection
-    /// story, visible in the pane it decides.
-    private var capabilitySentence: String {
-        guard let capability = route.requiredCapability else {
-            return "Every ZMK Studio keyboard has a keymap, so this route is not gated on a capability probe."
-        }
-        switch session.capabilities.support(for: capability) {
-        case .supported:
-            return "Tempered asked \(probeDescription) when the session connected, and this keyboard answered. Support is what the keyboard proved, never a firmware version."
-        case .unsupported:
-            return "Tempered asked \(probeDescription) when the session connected, and the keyboard answered not found."
-        case .unprobed:
-            return "Tempered has not asked this keyboard for \(probeDescription) yet, so nothing is assumed."
-        }
-    }
 }
 
 #Preview {

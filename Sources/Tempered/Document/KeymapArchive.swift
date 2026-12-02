@@ -284,37 +284,10 @@ extension KeymapArchive {
         }
     }
 
-    /// A decoding failure as a sentence a person can act on.
-    ///
-    /// `DecodingError`'s own description says things like "The data couldn't be read
-    /// because it is missing" and names the coding path in Swift's spelling; this
-    /// says which part of the document is wrong, in the document's own field names.
+    /// A decoding failure as a sentence a person can act on, in the document's own field
+    /// names (`JSONDecodingFailure`, shared with the Profiles store's format).
     private static func describeDecodingFailure(_ error: any Error) -> String {
-        /// The path to a value, in the document's own field names — ending with `last`
-        /// when the failure is about a field that is absent, because `codingPath` stops at
-        /// the container that should have held it.
-        func path(_ context: DecodingError.Context, endingWith last: String? = nil) -> String {
-            var steps = context.codingPath.map { key -> String in
-                if let index = key.intValue { return "item \(index + 1)" }
-                return key.stringValue
-            }
-            if let last { steps.append(last) }
-            return steps.isEmpty ? "the document" : steps.joined(separator: " › ")
-        }
-
-        guard let error = error as? DecodingError else {
-            return "It is not a Tempered keymap document: \(error.localizedDescription)"
-        }
-        switch error {
-        case .keyNotFound(let key, let context):
-            return "It is not a Tempered keymap document: \(path(context, endingWith: key.stringValue)) is missing."
-        case .typeMismatch(_, let context), .valueNotFound(_, let context):
-            return "It is not a Tempered keymap document: \(path(context)) has a value of the wrong kind."
-        case .dataCorrupted(let context):
-            return "It is not a Tempered keymap document: \(path(context)) could not be read."
-        @unknown default:
-            return "It is not a Tempered keymap document."
-        }
+        JSONDecodingFailure.describe(error, subject: "It is not a Tempered keymap document")
     }
 }
 

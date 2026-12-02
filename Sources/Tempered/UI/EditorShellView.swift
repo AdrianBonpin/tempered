@@ -11,6 +11,10 @@ import SwiftUI
 struct EditorShellView: View {
     let session: EditorSession
     @Binding var route: AppRoute
+    /// The app's stored Profiles. App-level rather than session-level: profiles outlive a
+    /// session (that is the point of them), so they live where `RootView` keeps the app's
+    /// state and survive a disconnect and a relaunch.
+    let profiles: ProfilesModel
     @Environment(\.temperTheme) private var theme
 
     var body: some View {
@@ -113,6 +117,12 @@ struct EditorShellView: View {
             // on screen when it is not drawn in the sidebar.
             route = session.sidebarRoutes.selected(route)
         }
+        // The store is read when the editor appears. It is a small local file, read off the
+        // main thread (`ProfilesModel.load`), and the section shows the read in flight
+        // rather than an empty list that might be wrong.
+        .task {
+            await profiles.load()
+        }
     }
 
     /// How ending the session is spelled in this session's warning: Demo Mode is
@@ -181,8 +191,8 @@ struct EditorShellView: View {
             }
 
         case .profiles:
-            // Not drawn yet (`isPopulated`); ticket 11 puts the stored rows here.
-            EmptyView()
+            // The third section, in the spec's order: what the app kept from this keyboard.
+            ProfilesSection(profiles: profiles, session: session)
         }
     }
 
@@ -205,6 +215,14 @@ struct EditorShellView: View {
             .temperCaption()
             .foregroundStyle(theme.color(.textMuted))
             .accessibilityIdentifier("sidebar.lock")
+
+        // The battery, beside the device and its lock: a fact about the keyboard in
+        // front of you. It draws nothing at all for a session with no battery channel
+        // (Demo Mode), and names the absence for one that has none to read
+        // (`BatterySessionView`).
+        if session.battery.isShown {
+            BatterySessionView(session: session)
+        }
     }
 
     /// The list's selection as SwiftUI's optional, routed through
@@ -259,7 +277,11 @@ private struct SidebarRow: View {
 }
 
 #Preview {
-    EditorShellView(session: EditorSession(), route: .constant(.keymap))
-        .temperTheme()
-        .frame(width: 1000, height: 700)
+    EditorShellView(
+        session: EditorSession(),
+        route: .constant(.keymap),
+        profiles: ProfilesModel()
+    )
+    .temperTheme()
+    .frame(width: 1000, height: 700)
 }

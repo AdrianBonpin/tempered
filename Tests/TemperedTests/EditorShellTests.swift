@@ -35,18 +35,19 @@ final class EditorShellTests: XCTestCase {
     /// the v1 shell had it last, under the routes.
     func testSessionIsTheFirstSectionAndEditorTheSecond() {
         let drawn = EditorSidebarSection.allCases.filter(\.isPopulated)
-        XCTAssertEqual(drawn, [.session, .editor])
+        XCTAssertEqual(drawn, [.session, .editor, .profiles])
         XCTAssertEqual(drawn.first, .session)
         XCTAssertEqual(drawn.dropFirst().first, .editor)
     }
 
-    /// Profiles exists in the order from the start and is not drawn until ticket 11
-    /// stores something: a heading over an empty list would promise a feature the
-    /// app does not have yet.
-    func testProfilesIsDeclaredButNotDrawnUntilItHasRows() {
-        XCTAssertFalse(EditorSidebarSection.profiles.isPopulated)
+    /// Profiles was declared in the order before it had rows; ticket 11 gave it a store, so
+    /// the third section is drawn — with rows, or with the empty state that explains itself.
+    /// A section is never a heading over nothing.
+    func testEverySectionIsDrawnNowThatProfilesHasAStore() {
+        XCTAssertTrue(EditorSidebarSection.profiles.isPopulated)
         XCTAssertTrue(EditorSidebarSection.session.isPopulated)
         XCTAssertTrue(EditorSidebarSection.editor.isPopulated)
+        XCTAssertEqual(EditorSidebarSection.allCases.filter(\.isPopulated), EditorSidebarSection.allCases)
     }
 
     /// A route belongs to the Editor section by `AppRoute.allCases`, so ticket 16's

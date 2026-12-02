@@ -119,17 +119,29 @@ final class TemperedSettings {
     /// The settings a launch uses.
     ///
     /// An ordinary launch reads and writes the app's own preferences. A UI-test
-    /// launch (`--ui-test-demo`, `UITestLaunch`) gets a domain of its own, cleared
-    /// as it starts: the suite drives the real Settings pane, so it has to be able
-    /// to change the preference — and it must never be this Mac's, nor inherit a
-    /// convention an interrupted run left behind. Persistence across relaunches is
-    /// proved where it belongs, in `TemperedSettingsTests`, over a store two
-    /// instances share.
+    /// launch gets a domain of its own, cleared as it starts: the suite drives the
+    /// real Settings pane, so it has to be able to change the preference — and it
+    /// must never be this Mac's, nor inherit a convention an interrupted run left
+    /// behind. Persistence across relaunches is proved where it belongs, in
+    /// `TemperedSettingsTests`, over a store two instances share.
+    ///
+    /// The gate is the **validated persona** (`UITestLaunch.demoOption`), not the raw
+    /// `--ui-test-demo` argument: an argument naming a persona this build does not have
+    /// starts nothing (`ProfileStore.app` demands the same validated option before it
+    /// honours a test directory), so a launch that shows the connect screen must not be
+    /// handed a UI test's preferences.
+    ///
+    /// It fails **closed**. A suite `UserDefaults(suiteName:)` refuses to create is an
+    /// in-memory store: a test launch then writes preference changes nowhere they survive,
+    /// which is the wrong way to be wrong, rather than falling back to `.standard` and
+    /// writing over this Mac's real choice.
     static func forLaunch(arguments: [String] = ProcessInfo.processInfo.arguments) -> TemperedSettings {
-        guard UITestLaunch.demoPersonaID(arguments: arguments) != nil else {
+        guard UITestLaunch.demoOption(arguments: arguments) != nil else {
             return TemperedSettings()
         }
-        let defaults = UserDefaults(suiteName: uiTestSuite) ?? .standard
+        guard let defaults = UserDefaults(suiteName: uiTestSuite) else {
+            return TemperedSettings(store: InMemoryPreferenceStore())
+        }
         defaults.removePersistentDomain(forName: uiTestSuite)
         return TemperedSettings(store: UserDefaultsPreferenceStore(defaults: defaults))
     }

@@ -143,4 +143,33 @@ final class TemperedSettingsTests: XCTestCase {
         XCTAssertEqual(uiTest.modifierDisplay, .macOS, "a UI test starts from the default")
         XCTAssertEqual(defaults.string(forKey: TemperedSettings.modifierDisplayKey), nil)
     }
+
+    /// The gate is the **validated persona**, not the raw argument — and the failure is the
+    /// safe direction.
+    ///
+    /// `--ui-test-demo` naming a persona this build does not have starts nothing
+    /// (`UITestLaunch.demoOption` is `nil`, so the app shows the connect screen). Such a
+    /// launch must not be handed the UI test's preferences either, which is proved without
+    /// touching this Mac's real ones: a value left in the test domain is still there after a
+    /// launch that went the ordinary way, because the ordinary way never clears — or reads —
+    /// it.
+    func testAnUnrecognisedPersonaIsNotGivenTheUITestPreferences() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: TemperedSettings.uiTestSuite))
+        defaults.set("windows", forKey: TemperedSettings.modifierDisplayKey)
+        defer { defaults.removePersistentDomain(forName: TemperedSettings.uiTestSuite) }
+
+        for arguments in [
+            ["Tempered", "--ui-test-demo", "no-such-persona"],
+            ["Tempered", "--ui-test-demo"],
+        ] {
+            _ = TemperedSettings.forLaunch(arguments: arguments)
+            XCTAssertEqual(
+                defaults.string(forKey: TemperedSettings.modifierDisplayKey),
+                "windows",
+                "\(arguments) is not a UI test, so the UI test's domain was neither read nor cleared"
+            )
+        }
+
+        defaults.removePersistentDomain(forName: TemperedSettings.uiTestSuite)
+    }
 }

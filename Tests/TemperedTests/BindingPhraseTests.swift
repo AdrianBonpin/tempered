@@ -193,17 +193,21 @@ final class BindingPhraseTests: XCTestCase {
         XCTAssertEqual(sentence, "Volume Up")
     }
 
-    /// An unknown usage shows the value the device sent — never an empty string,
-    /// never a confident guess.
-    func testAnUnknownUsageShowsItsHexValue() {
+    /// An unknown usage reads "Unknown usage" — never an empty string, never a
+    /// confident guess, and never hex as the sentence's subject. The value the
+    /// device sent stays available as technical micro copy
+    /// (`HIDUsageName.technical`), which is what a tooltip or a keycap's small
+    /// line shows beside it.
+    func testAnUnknownUsageReadsAsUnknownUsage() {
         XCTAssertEqual(
-            phrase(BindingValue(behaviorID: 0, param1: 0x9F, param2: 0)),
-            "0x9F"
+            phrase(BindingValue(behaviorID: 0, param1: 0xA5, param2: 0)),
+            "Unknown usage"
         )
         XCTAssertEqual(
-            phrase(BindingValue(behaviorID: 0, param1: 0x7009F, param2: 0)),
-            "0x7009F"
+            phrase(BindingValue(behaviorID: 0, param1: 0x700A5, param2: 0)),
+            "Unknown usage"
         )
+        XCTAssertEqual(HIDUsageName.technical(0x700A5), "0x700A5", "the value is not lost")
     }
 
     /// `&kp 0` — the wire's "no key in this cell" is not a hex zero on a key's

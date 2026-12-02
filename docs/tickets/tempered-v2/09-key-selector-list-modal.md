@@ -9,8 +9,8 @@
 **Seams:** Keycode naming + selection — catches option completeness (tied to the catalogue), search aliases, and the write-through; misses modal visuals. The key-selector XCUITest critical flow — catches the joined-up open/search/pick path.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/40
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The keycode parameter control in the editor opens the modal; the flat menu is gone from both the editor and the Combos route — there is exactly one way to pick a keycode.
 - [ ] The list renders the catalogue's groups with every keycode offered — an option-completeness test ties the modal's options to the catalogue so nothing can go missing silently.

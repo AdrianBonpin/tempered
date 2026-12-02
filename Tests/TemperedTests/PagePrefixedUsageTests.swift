@@ -47,6 +47,7 @@ final class PagePrefixedUsageTests: XCTestCase {
     /// owner's keyboard did.
     private func makeFixture(
         spelling: HIDUsageEncoding = .bare,
+        extraBindings: [(position: Int, usage: UInt32)] = [],
         answering answer: (@Sendable (Zmk_Studio_Request) -> Zmk_Studio_Response?)? = nil
     ) async throws -> Fixture {
         let session = SyntheticDeviceSession(persona: .temper)
@@ -60,18 +61,19 @@ final class PagePrefixedUsageTests: XCTestCase {
         _ = try await client.getLockState()
         _ = try await client.probeCapabilities()
 
-        if spelling == .pagePrefixed {
-            for (position, usage) in [(0, UInt32(0x70014)), (1, UInt32(0x7001A))] {
-                try await client.setLayerBinding(
-                    layerID: 0,
-                    keyPosition: Int32(position),
-                    binding: .with {
-                        $0.behaviorID = 0
-                        $0.param1 = usage
-                        $0.param2 = 0
-                    }
-                )
-            }
+        let seeded = spelling == .pagePrefixed
+            ? [(0, UInt32(0x70014)), (1, UInt32(0x7001A))] + extraBindings
+            : extraBindings
+        for (position, usage) in seeded {
+            try await client.setLayerBinding(
+                layerID: 0,
+                keyPosition: Int32(position),
+                binding: .with {
+                    $0.behaviorID = 0
+                    $0.param1 = usage
+                    $0.param2 = 0
+                }
+            )
         }
 
         let model = KeymapModel()
@@ -142,6 +144,27 @@ final class PagePrefixedUsageTests: XCTestCase {
         )
         XCTAssertEqual(options.map(\.value), options.map(\.value).sorted(), "offered in usage order")
         XCTAssertEqual(draft.usageEncoding, .pagePrefixed)
+    }
+
+    /// The ticket's headline defect, end to end: the Temper's `&kp K_PP` is
+    /// `0x700E8` on the wire, and it used to render as that number on the keycap,
+    /// in the footer's tooltip and in the sentence beside it. All three are
+    /// asserted here against a device that reports the binding the firmware does.
+    func testTheTemperPlayPauseKeyIsNamedOnTheKeycapInTheTooltipAndInTheSentence() async throws {
+        let fixture = try await makeFixture(spelling: .pagePrefixed, extraBindings: [(2, 0x700E8)])
+
+        let keycap = try label(fixture, key: 2)
+        XCTAssertEqual(keycap.primary, "Play/Pause", "not 0x700E8")
+        XCTAssertEqual(keycap.secondary, "KP")
+        XCTAssertNil(keycap.technicalDetail, "there is nothing left to explain")
+
+        fixture.model.select(key: 2)
+        XCTAssertEqual(fixture.model.selectedPhrase, "Play/Pause", "the sentence beside the keycap")
+        XCTAssertEqual(
+            fixture.model.selectedKeySummary,
+            "Key 2, Play/Pause, KP, Key Press",
+            "and the one-line form the footer's tooltip carries"
+        )
     }
 
     // MARK: - Defect B: a re-chosen behaviour is not a write

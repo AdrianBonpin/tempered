@@ -33,6 +33,37 @@ enum ConnectScreenLayout {
     }
 }
 
+/// What a start in flight is starting, as the connect screen has to say it.
+///
+/// The session already knows, and says it where it says everything else about a
+/// start: `EditorSession.Phase.connecting` carries the `ConnectingDevice`, and
+/// only a Demo Mode start carries `.demo`. This type is that fact in the connect
+/// screen's vocabulary, so the Demo card can ask "is the **demo** starting?"
+/// instead of "is anything starting?" — the owner's bug was the second question
+/// being asked in the demo card's name, which made connecting a real keyboard
+/// render "Starting Demo Mode…".
+///
+/// Two cases and no "unknown": a start names the device it is working on, so
+/// there is nothing else a start could be.
+enum SessionStart: Equatable, Sendable {
+    /// Demo Mode's own start, against a Synthetic Device.
+    case demo
+
+    /// A real keyboard's start, over either transport. A keyboard is not a demo,
+    /// whichever way it is reached.
+    case keyboard
+
+    /// The start the session is in, or `nil` when it is not starting one.
+    ///
+    /// One read of `phase`, and the only place the phase becomes this vocabulary:
+    /// the Demo card, the transports' one-start-at-a-time rule and the scan button
+    /// all ask this, so none of them can drift into a second reading of "busy".
+    static func of(_ phase: EditorSession.Phase) -> SessionStart? {
+        guard case .connecting(let device) = phase else { return nil }
+        return device.isDemo ? .demo : .keyboard
+    }
+}
+
 /// The compact Demo Mode card's state: one line of copy, one persona in a picker,
 /// one button.
 ///
@@ -54,8 +85,19 @@ struct DemoCard: Equatable, Sendable {
         options.first { $0.id == selectionID } ?? .temper
     }
 
-    /// A start is in flight: the button says so and neither control is usable.
-    var isStarting: Bool = false
+    /// The start in flight, and what it is starting. `nil` is the card's resting
+    /// state; a non-`nil` value makes both controls unusable, because the session
+    /// runs one start at a time.
+    var start: SessionStart?
+
+    /// Whether **this card's own** start is in flight: the button says so, spins,
+    /// and neither control is usable.
+    ///
+    /// Deliberately not "a session is starting": a keyboard's start is
+    /// `start == .keyboard`, and it must not read as a demo start. That conflation
+    /// is what made connecting to a real keyboard say "Starting Demo Mode…" while
+    /// the keyboard connected perfectly well.
+    var isStarting: Bool { start == .demo }
 
     /// Why a **Demo Mode** start failed, in the session's own words. `nil` when
     /// nothing failed — and when what failed was a real keyboard, which the banner
@@ -76,10 +118,23 @@ struct DemoCard: Equatable, Sendable {
     var options: [DemoDeviceOption] { DemoDeviceOption.all }
 
     /// The one button's title, which is also the card's only progress statement.
-    var actionTitle: String { isStarting ? "Starting Demo Mode…" : "Enter Demo Mode" }
+    ///
+    /// The keyboard case is why this is a `switch` and not a flag: while a real
+    /// keyboard connects, the button says what is actually happening, so a disabled
+    /// picker and button are explained instead of being greyed out under "Enter Demo
+    /// Mode".
+    var actionTitle: String {
+        switch start {
+        case .demo: "Starting Demo Mode…"
+        case .keyboard: "Connecting to a keyboard…"
+        case nil: "Enter Demo Mode"
+        }
+    }
 
-    /// Whether the picker and the button can be used.
-    var isEnabled: Bool { !isStarting }
+    /// Whether the picker and the button can be used: one start at a time, the same
+    /// rule the transports follow. A second start would abandon the first
+    /// mid-handshake.
+    var isEnabled: Bool { start == nil }
 
     /// The card a fresh connect screen shows: the Temper, nothing in flight, no
     /// failure to explain.
@@ -94,13 +149,13 @@ struct DemoCard: Equatable, Sendable {
     /// card that offered it explains it in place.
     static func forSession(
         selectionID: String,
-        isStarting: Bool,
+        start: SessionStart?,
         failureMessage: String?,
         hasReconnectTarget: Bool
     ) -> DemoCard {
         DemoCard(
             selectionID: selectionID,
-            isStarting: isStarting,
+            start: start,
             failure: hasReconnectTarget ? nil : failureMessage
         )
     }

@@ -83,9 +83,71 @@ final class ConnectScreenModelTests: XCTestCase {
         XCTAssertEqual(card.actionTitle, "Enter Demo Mode")
         XCTAssertTrue(card.isEnabled)
 
-        card.isStarting = true
+        card.start = .demo
         XCTAssertEqual(card.actionTitle, "Starting Demo Mode…")
         XCTAssertFalse(card.isEnabled, "an in-flight start must not be startable twice")
+    }
+
+    // MARK: - Criterion 4: a start in flight is named by what it is starting
+
+    /// The owner's report: connecting to a **real keyboard** made the Demo card say
+    /// "Starting Demo Mode…" and go grey. The start in flight is the keyboard's;
+    /// the card must not claim it as its own.
+    func testAKeyboardsStartInFlightDoesNotPutTheDemoCardInItsStartingState() {
+        let card = DemoCard.forSession(
+            selectionID: DemoDeviceOption.temper.id,
+            start: .keyboard,
+            failureMessage: nil,
+            hasReconnectTarget: false
+        )
+
+        XCTAssertFalse(card.isStarting, "no demo is starting: the keyboard is")
+        XCTAssertNotEqual(
+            card.actionTitle, "Starting Demo Mode…",
+            "the card must not announce a demo start that is not happening"
+        )
+        XCTAssertEqual(
+            card.actionTitle, "Connecting to a keyboard…",
+            "a disabled action has to say what it is waiting for, not sit under a lie"
+        )
+        XCTAssertFalse(card.isEnabled, "one start at a time: a second would abandon the first")
+        XCTAssertNil(card.failure)
+    }
+
+    /// The converse: the demo's own start still reads as one, because the point is
+    /// to tell the two apart rather than to stop saying "starting" at all.
+    func testTheDemosOwnStartPutsTheCardInItsStartingState() {
+        let card = DemoCard.forSession(
+            selectionID: DemoDeviceOption.temper.id,
+            start: .demo,
+            failureMessage: nil,
+            hasReconnectTarget: false
+        )
+
+        XCTAssertTrue(card.isStarting)
+        XCTAssertEqual(card.actionTitle, "Starting Demo Mode…")
+        XCTAssertFalse(card.isEnabled)
+    }
+
+    /// The discriminator is the session's own: the phase names the device being
+    /// started, and only a Demo Mode start carries `.demo`. Nothing here guesses
+    /// from a reconnect target or a persona id.
+    func testTheStartInFlightIsNamedByTheDeviceBeingStarted() {
+        let keyboard = BLEKeyboard(id: UUID(), name: "RanTemper", signalStrength: -50)
+        let port = SerialPort(
+            id: "/dev/cu.usbmodem1101",
+            name: "RanTemper",
+            devicePath: "/dev/cu.usbmodem1101",
+            hasProductName: true
+        )
+
+        XCTAssertEqual(SessionStart.of(.connecting(.demo(.temper))), .demo)
+        XCTAssertEqual(SessionStart.of(.connecting(.bluetooth(keyboard))), .keyboard)
+        XCTAssertEqual(SessionStart.of(.connecting(.serial(port))), .keyboard)
+
+        XCTAssertNil(SessionStart.of(.disconnected), "nothing is starting")
+        XCTAssertNil(SessionStart.of(.connected), "the start finished")
+        XCTAssertNil(SessionStart.of(.failed("The cable came out.")), "the start is over, badly")
     }
 
     func testTheCardStartsOnTheTemperPersona() {
@@ -107,7 +169,7 @@ final class ConnectScreenModelTests: XCTestCase {
         // the top (which is about a real keyboard) is the wrong place for it.
         let card = DemoCard.forSession(
             selectionID: DemoDeviceOption.lockedTemper.id,
-            isStarting: false,
+            start: nil,
             failureMessage: "The Synthetic Device did not answer.",
             hasReconnectTarget: false
         )
@@ -118,7 +180,7 @@ final class ConnectScreenModelTests: XCTestCase {
     func testATransportFailureBelongsToTheBannerNotTheCard() {
         let card = DemoCard.forSession(
             selectionID: DemoDeviceOption.temper.id,
-            isStarting: false,
+            start: nil,
             failureMessage: "The cable came out.",
             hasReconnectTarget: true
         )
@@ -129,7 +191,7 @@ final class ConnectScreenModelTests: XCTestCase {
     func testAHealthySessionLeavesTheCardQuiet() {
         let card = DemoCard.forSession(
             selectionID: DemoDeviceOption.temper.id,
-            isStarting: false,
+            start: nil,
             failureMessage: nil,
             hasReconnectTarget: false
         )

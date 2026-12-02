@@ -23,6 +23,11 @@ struct KeyboardTestView: View {
     let session: EditorSession
     @Environment(\.temperTheme) private var theme
 
+    /// The Settings pane's modifier convention, read from the window's root like every other
+    /// surface that names a modifier: the keycaps this test lights and the sentences that say
+    /// what was pressed must spell `⌘` (or `⊞`, or `LGUI`) the way the rest of the app does.
+    @Environment(\.modifierDisplay) private var modifierDisplay
+
     @State private var model = KeyboardTestModel()
 
     var body: some View {
@@ -61,7 +66,12 @@ struct KeyboardTestView: View {
         // generation so an unlock re-runs it (the keymap is a secured handler).
         .task(id: session.documentGeneration) {
             guard let client = session.studioClient else { return }
-            await model.loadKeymap(using: client)
+            await model.loadKeymap(using: client, modifierDisplay: modifierDisplay)
+        }
+        // The convention changing under an open test: the document is re-rendered from the
+        // keymap in hand, never re-read (the canvas's own rule, and no Frame is spent).
+        .onChange(of: modifierDisplay) { _, display in
+            model.applyModifierDisplay(display)
         }
         // A press, said out loud. Keyed on a token so a HID report that repeats while a
         // key is held announces once.

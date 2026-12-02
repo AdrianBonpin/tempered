@@ -20,8 +20,23 @@ struct KeyTestGlow: Equatable, Sendable {
     /// order. Never empty: a glow that hit nothing is `nil`, not an empty glow.
     let hits: [KeyTestBindingIndex.Binding]
 
+    /// The convention the surfaces name a modifier in — the session's own
+    /// (`KeymapDocument.modifierDisplay`), carried into the sentences so the glow and the
+    /// keycap it lights cannot disagree about how `LGUI` is spelled.
+    let display: ModifierDisplay
+
+    /// A glow for one usage, in the session's modifier convention.
+    ///
+    /// `display` defaults so a test can build the ordinary case without repeating the app's
+    /// default; every production caller (`resolve`) passes the document's own.
+    init(usage: KeyTestUsage, hits: [KeyTestBindingIndex.Binding], display: ModifierDisplay = .appDefault) {
+        self.usage = usage
+        self.hits = hits
+        self.display = display
+    }
+
     /// The usage as a sentence calls it: `A`, `Volume Up`, `Unknown usage`.
-    var usageName: String { usage.name }
+    var usageName: String { usage.name(display) }
 
     /// Whether more than one key produces this usage — the ambiguity the surface
     /// states rather than hides.
@@ -66,10 +81,14 @@ struct KeyTestGlow: Equatable, Sendable {
     /// `nil` is a real answer and the surface says it: a usage nothing binds is another
     /// keyboard's key, a mouse button, or a key whose binding is unobservable — never a
     /// reason to draw a blank canvas.
-    static func resolve(_ usage: KeyTestUsage, in index: KeyTestBindingIndex) -> KeyTestGlow? {
+    static func resolve(
+        _ usage: KeyTestUsage,
+        in index: KeyTestBindingIndex,
+        display: ModifierDisplay = .appDefault
+    ) -> KeyTestGlow? {
         let hits = index.producing(usage)
         guard !hits.isEmpty else { return nil }
-        return KeyTestGlow(usage: usage, hits: hits)
+        return KeyTestGlow(usage: usage, hits: hits, display: display)
     }
 
     /// `a`, `a and b`, `a, b and c` — the shape the rest of the app's sentences use.

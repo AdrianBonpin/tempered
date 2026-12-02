@@ -57,11 +57,22 @@ struct KeyTestUsage: Hashable, Sendable {
     /// keycode catalogue.
     var keymapValue: UInt32 { HIDUsage.usage(page: page, id: id) }
 
-    /// What a **sentence** calls it: `A`, `Left Shift`, `Volume Up`, `Unknown usage`.
+    /// What a **sentence** calls it, in the session's own modifier convention: `A`, `Left
+    /// Shift`, `Volume Up`, `Unknown usage` — and `⌘` / `⊞` / `Left GUI` for the eight modifier
+    /// keys, depending on the Settings pane's choice.
     ///
-    /// The catalogue's own naming, so the surface and a keycap cannot disagree about
-    /// what a key is called.
-    var name: String { HIDUsageName.sentence(keymapValue) }
+    /// The convention is required rather than defaulted, because the Keyboard Test is a
+    /// surface like any other: GLOSSARY's *Modifier display* says a keycap, the sentence
+    /// beside it and the pickers' option lists all read the one choice, and a call that fell
+    /// back to `.appDefault` here would read macOS glyphs on a Mac set to Text. `display`
+    /// therefore travels from the document the surface loaded (`KeymapDocument.modifierDisplay`)
+    /// to every sentence it composes.
+    ///
+    /// The catalogue's own naming, so the surface and a keycap cannot disagree about what a
+    /// key is called.
+    func name(_ display: ModifierDisplay) -> String {
+        HIDUsageName.sentence(keymapValue, display: display)
+    }
 
     /// The value's technical spelling, when the catalogue cannot name it.
     var technicalValue: String? { HIDUsageName.technical(keymapValue) }

@@ -72,8 +72,18 @@ final class KeyboardTestModel {
     }
 
     /// What the surface draws and says, right now.
+    ///
+    /// The modifier convention is the loaded document's — the session's own choice, carried
+    /// from the Settings pane through the keymap load — so the sentences this surface
+    /// composes and the keycaps it lights spell a modifier the same way. A test that has not
+    /// read a keymap yet has no document to ask, and a first-run default is the right answer
+    /// for copy that names no modifier anyway.
     var presentation: KeyTestPresentation {
-        KeyTestReporter.present(state: state, index: index)
+        KeyTestReporter.present(
+            state: state,
+            index: index,
+            display: loadedDocument?.modifierDisplay ?? .appDefault
+        )
     }
 
     /// Whether the test is offered at all in this session.
@@ -88,9 +98,18 @@ final class KeyboardTestModel {
     /// document the canvas draws. Nothing in the test *asks the keyboard which layer is
     /// on*: the protocol has no such request, and the inferred layer exists because of
     /// that (ADR 0004).
-    func loadKeymap(using client: StudioClient) async {
+    /// - Parameter modifierDisplay: the Settings pane's convention, carried into the
+    ///   document so this surface names modifiers the way every other one does (the editor
+    ///   passes the same value to the same loader). It is the caller's environment value,
+    ///   not a default, for the reason GLOSSARY's *Modifier display* gives: one choice, every
+    ///   surface.
+    func loadKeymap(using client: StudioClient, modifierDisplay: ModifierDisplay = .appDefault) async {
         do {
-            let document = try await KeymapLoader.load(using: client, profile: nil)
+            let document = try await KeymapLoader.load(
+                using: client,
+                profile: nil,
+                modifierDisplay: modifierDisplay
+            )
             loadedDocument = document
             index = document.keyTestBindings
             keymapFailure = nil
@@ -109,6 +128,17 @@ final class KeyboardTestModel {
         index = document.keyTestBindings
         keymapFailure = nil
         hasLoadedKeymap = true
+    }
+
+    /// The Settings pane's choice, applied to a test that is already on screen.
+    ///
+    /// A copy, not a reload — the same rule the canvas keeps: the keyboard said nothing new,
+    /// and re-reading a keymap to rename a modifier would be a request the person did not ask
+    /// for. The keycaps and the sentences both come from `loadedDocument`, so one copy keeps
+    /// them from disagreeing.
+    func applyModifierDisplay(_ display: ModifierDisplay) {
+        guard let document = loadedDocument else { return }
+        loadedDocument = document.withModifierDisplay(display)
     }
 
     // MARK: - Opening and closing

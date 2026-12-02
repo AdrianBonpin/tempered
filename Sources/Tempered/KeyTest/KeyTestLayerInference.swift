@@ -43,10 +43,14 @@ enum KeyTestLayerChoice {
     ///   - index: the keymap, classified.
     ///   - pinned: the layer the person chose to look at, or `nil` for the keymap's own
     ///     first layer.
+    ///   - display: the modifier convention the explanatory sentence names a modifier in —
+    ///     the session's own, because a sentence this surface composes is a surface like
+    ///     any other (GLOSSARY: *Modifier display*).
     static func resolve(
         pressed: [KeyTestUsage],
         index: KeyTestBindingIndex,
-        pinned: UInt32?
+        pinned: UInt32?,
+        display: ModifierDisplay = .appDefault
     ) -> Resolution {
         let base = pinned ?? index.layerIDs.first ?? 0
 
@@ -100,7 +104,8 @@ enum KeyTestLayerChoice {
                     reason: inferrenceReason(
                         usage: firstHit.usage,
                         layerName: name,
-                        holders: holders
+                        holders: holders,
+                        display: display
                     ),
                     holders: holders
                 ),
@@ -109,7 +114,7 @@ enum KeyTestLayerChoice {
         }
 
         let names = explainingLayers.map(index.layerName)
-        var note = "\(firstHit.usage.name) is bound on \(Self.list(names)), so more than one layer could be on. "
+        var note = "\(firstHit.usage.name(display)) is bound on \(Self.list(names)), so more than one layer could be on. "
         note += "The test will not guess which one; pick a layer above to look at."
         return Resolution(
             view: KeyTestLayerView(layerID: base, layerName: index.layerName(base), isInferred: false, reason: nil),
@@ -122,9 +127,10 @@ enum KeyTestLayerChoice {
     private static func inferrenceReason(
         usage: KeyTestUsage,
         layerName: String,
-        holders: [LayerSwitchMarker]
+        holders: [LayerSwitchMarker],
+        display: ModifierDisplay
     ) -> String {
-        var sentence = "Showing \(layerName), inferred: \(usage.name) is only bound on \(layerName), "
+        var sentence = "Showing \(layerName), inferred: \(usage.name(display)) is only bound on \(layerName), "
         sentence += "so your keyboard must be on it."
         if !holders.isEmpty {
             let named = holders.map { "Key \($0.position) (\($0.behaviourName))" }

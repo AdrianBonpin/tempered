@@ -68,6 +68,31 @@ struct KeyTestPresentation: Equatable, Sendable {
     /// The live observation, when something is being watched.
     let observation: KeyTestObservation?
 
+    /// The card, with the two pieces of copy and everything a stage does not have defaulted
+    /// away.
+    ///
+    /// Most stages are a headline and a paragraph and nothing else — thirteen of the
+    /// reporter's cards pass `consent: nil, action: nil, code: nil, observation: nil` — so
+    /// the initialiser defaults them, and `nil` is said once here instead of thirteen times
+    /// at the call sites. A stage that has one of them still passes it by name.
+    init(
+        stage: Stage,
+        headline: String,
+        detail: String,
+        consent: InputMonitoringConsent? = nil,
+        action: KeyTestAction? = nil,
+        code: String? = nil,
+        observation: KeyTestObservation? = nil
+    ) {
+        self.stage = stage
+        self.headline = headline
+        self.detail = detail
+        self.consent = consent
+        self.action = action
+        self.code = code
+        self.observation = observation
+    }
+
     /// The stage as an accessibility identifier: `keytest.stage.observing`.
     var accessibilityIdentifier: String { "keytest.stage.\(stage.rawValue)" }
 
@@ -128,6 +153,10 @@ struct KeyTestObservation: Equatable, Sendable {
     /// Why the drawn layer could not be kept (several layers would explain the press).
     let ambiguityNote: String?
 
+    /// The convention this reading names a modifier in — the session's own, carried from the
+    /// document so `unresolved`'s usages are spelled the way every other surface spells them.
+    let display: ModifierDisplay
+
     /// One layer in the strip: its name, and whether it is the one drawn.
     struct LayerChip: Equatable, Sendable, Identifiable {
         let layerID: UInt32
@@ -156,7 +185,7 @@ struct KeyTestObservation: Equatable, Sendable {
             parts.append(ambiguityNote)
         }
         if !unresolved.isEmpty {
-            let names = unresolved.map(\.name)
+            let names = unresolved.map { $0.name(display) }
             parts.append("\(Self.list(names)) \(names.count == 1 ? "is" : "are") not bound on this keymap.")
         }
         if let summary = unobservable.summary {
@@ -192,7 +221,11 @@ enum KeyTestReporter {
     ///
     /// `index` is the keymap, classified; it is `nil` while the keymap is still loading,
     /// which is also a state worth saying (the glow has nothing to glow).
-    static func present(state: KeyTestState, index: KeyTestBindingIndex?) -> KeyTestPresentation {
+    static func present(
+        state: KeyTestState,
+        index: KeyTestBindingIndex?,
+        display: ModifierDisplay = .appDefault
+    ) -> KeyTestPresentation {
         let deviceName = state.offer.device?.name
 
         // 1. The permission. Nothing below can be true before it is granted.
@@ -200,11 +233,7 @@ enum KeyTestReporter {
             return KeyTestPresentation(
                 stage: .checkingConsent,
                 headline: "Checking Input Monitoring",
-                detail: "Tempered is asking macOS whether it may watch this keyboard's keystrokes. Nothing is captured until you allow it.",
-                consent: nil,
-                action: nil,
-                code: nil,
-                observation: nil
+                detail: "Tempered is asking macOS whether it may watch this keyboard's keystrokes. Nothing is captured until you allow it."
             )
         }
         if !state.access.allowsObservation {
@@ -214,9 +243,7 @@ enum KeyTestReporter {
                 headline: consent.headline,
                 detail: consent.detail,
                 consent: consent,
-                action: consent.needsSettings ? .openSettings : .requestConsent,
-                code: nil,
-                observation: nil
+                action: consent.needsSettings ? .openSettings : .requestConsent
             )
         }
 
@@ -225,11 +252,7 @@ enum KeyTestReporter {
             return KeyTestPresentation(
                 stage: .scoping,
                 headline: "Looking for this keyboard's HID interface",
-                detail: "Tempered is reading macOS's HID device list to find the interface that belongs to \(deviceName ?? "this keyboard").",
-                consent: nil,
-                action: nil,
-                code: nil,
-                observation: nil
+                detail: "Tempered is reading macOS's HID device list to find the interface that belongs to \(deviceName ?? "this keyboard")."
             )
         }
         switch state.scoping {
@@ -241,11 +264,7 @@ enum KeyTestReporter {
                 Tempered scopes the test by joining the serial port's USB device to its HID interface, and this \
                 port reported no USB location or vendor/product ids to join on. Nothing is watched rather than \
                 watching the wrong keyboard. Unplug and reconnect the cable, then open the test again.
-                """,
-                consent: nil,
-                action: nil,
-                code: nil,
-                observation: nil
+                """
             )
 
         case .noInterface:
@@ -256,11 +275,7 @@ enum KeyTestReporter {
                 The USB device behind this port has no HID interface, so macOS never receives its keystrokes \
                 and the test has nothing to observe. That is a fact about the keyboard's USB configuration, \
                 not about Tempered, and editing the keymap still works.
-                """,
-                consent: nil,
-                action: nil,
-                code: nil,
-                observation: nil
+                """
             )
 
         case .noBluetoothInterface:
@@ -273,11 +288,7 @@ enum KeyTestReporter {
                 — but this Mac sees no Bluetooth HID keyboard, which means it is paired with another Mac, switched \
                 to another host, or not paired here. Pair it with this Mac in System Settings › Bluetooth, or test \
                 it over a USB cable.
-                """,
-                consent: nil,
-                action: nil,
-                code: nil,
-                observation: nil
+                """
             )
 
         case .needsConfirmation(let candidates):
@@ -312,11 +323,7 @@ enum KeyTestReporter {
                 return KeyTestPresentation(
                     stage: .scoping,
                     headline: "Starting the observation",
-                    detail: "Tempered found \(Self.describe(interfaces)) for \(deviceName ?? "this keyboard") and is opening it observer-only — the keyboard is never seized, so nothing else on this Mac stops working.",
-                    consent: nil,
-                    action: nil,
-                    code: nil,
-                    observation: nil
+                    detail: "Tempered found \(Self.describe(interfaces)) for \(deviceName ?? "this keyboard") and is opening it observer-only — the keyboard is never seized, so nothing else on this Mac stops working."
                 )
             }
             // 4. What is pressed.
@@ -324,7 +331,8 @@ enum KeyTestReporter {
                 state: state,
                 index: index,
                 interfaceCount: count,
-                deviceName: deviceName
+                deviceName: deviceName,
+                display: display
             )
         }
     }
@@ -352,11 +360,7 @@ enum KeyTestReporter {
                 \(deviceName ?? "the keyboard you are editing"): the peripheral-to-node mapping is not something \
                 Tempered can verify. Press a key on the keyboard you are editing — the first one that reports a \
                 keystroke is the keyboard the test will follow, and the others are left alone.
-                """,
-                consent: nil,
-                action: nil,
-                code: nil,
-                observation: nil
+                """
             )
         }
 
@@ -367,11 +371,7 @@ enum KeyTestReporter {
             \(candidates.count) HID interfaces report this keyboard's vendor and product ids, and this \
             port reports no USB location to tell them apart. Press a key on the keyboard you are editing: \
             the first interface that reports a keystroke is the one the test will follow.
-            """,
-            consent: nil,
-            action: nil,
-            code: nil,
-            observation: nil
+            """
         )
     }
 
@@ -395,10 +395,7 @@ enum KeyTestReporter {
                 a keyboard utility, or a virtual machine capturing the keyboard's input. Quit that app, then open \
                 the test again. Tempered never seizes the device, so it cannot take it back for you.
                 """,
-                consent: nil,
-                action: nil,
-                code: HIDOpenOutcome.describe(code: HIDOpenOutcome.exclusiveAccess),
-                observation: nil
+                code: HIDOpenOutcome.describe(code: HIDOpenOutcome.exclusiveAccess)
             )
 
         case .notPermitted:
@@ -410,10 +407,8 @@ enum KeyTestReporter {
                 kIOReturnNotPermitted. Check that Tempered is switched on in \(InputMonitoringConsent.settingsPath), \
                 then open the test again — macOS applies a change on the next launch of the app.
                 """,
-                consent: nil,
                 action: .openSettings,
-                code: HIDOpenOutcome.describe(code: HIDOpenOutcome.notPermittedCode),
-                observation: nil
+                code: HIDOpenOutcome.describe(code: HIDOpenOutcome.notPermittedCode)
             )
 
         case .failed(let code):
@@ -427,10 +422,7 @@ enum KeyTestReporter {
                 Tempered found \(describe(interfaces)) but could not open it. Nothing is being watched, so \
                 nothing on this screen would glow. \(retry); the code below is what macOS said.
                 """,
-                consent: nil,
-                action: nil,
-                code: code,
-                observation: nil
+                code: code
             )
 
         case .idle, .starting, .observing:
@@ -443,27 +435,25 @@ enum KeyTestReporter {
         state: KeyTestState,
         index: KeyTestBindingIndex?,
         interfaceCount: Int,
-        deviceName: String?
+        deviceName: String?,
+        display: ModifierDisplay
     ) -> KeyTestPresentation {
         guard let index else {
             return KeyTestPresentation(
                 stage: .observing,
                 headline: "Watching \(deviceName ?? "the keyboard")",
-                detail: "Keystrokes are being observed. The keymap is still loading, so there is nothing to light up yet.",
-                consent: nil,
-                action: nil,
-                code: nil,
-                observation: nil
+                detail: "Keystrokes are being observed. The keymap is still loading, so there is nothing to light up yet."
             )
         }
 
         let choice = KeyTestLayerChoice.resolve(
             pressed: state.pressed,
             index: index,
-            pinned: state.pinnedLayerID
+            pinned: state.pinnedLayerID,
+            display: display
         )
-        let resolved = state.pressed.compactMap { KeyTestGlow.resolve($0, in: index) }
-        let unresolved = state.pressed.filter { KeyTestGlow.resolve($0, in: index) == nil }
+        let resolved = state.pressed.compactMap { KeyTestGlow.resolve($0, in: index, display: display) }
+        let unresolved = state.pressed.filter { KeyTestGlow.resolve($0, in: index, display: display) == nil }
         let glowingPositions = resolved
             .flatMap { glow in glow.hits.filter { $0.layerID == choice.view.layerID }.map(\.position) }
             .sorted()
@@ -491,16 +481,14 @@ enum KeyTestReporter {
             layers: layers,
             ambiguityNotes: resolved.compactMap(\.ambiguitySentence),
             unobservable: index.unobservable(onLayer: choice.view.layerID),
-            ambiguityNote: choice.ambiguityNote
+            ambiguityNote: choice.ambiguityNote,
+            display: display
         )
 
         return KeyTestPresentation(
             stage: .observing,
             headline: "Watching \(deviceName ?? "the keyboard")",
             detail: detail,
-            consent: nil,
-            action: nil,
-            code: nil,
             observation: observation
         )
     }

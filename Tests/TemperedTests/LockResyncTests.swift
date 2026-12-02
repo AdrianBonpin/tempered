@@ -94,7 +94,11 @@ final class LockResyncTests: XCTestCase {
         XCTAssertEqual(fixture.session.lockState, .locked)
         XCTAssertTrue(fixture.session.isLocked)
         XCTAssertTrue(fixture.session.capabilities.awaitsUnlock)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, [.keymap])
+        XCTAssertEqual(
+            fixture.session.availability.enabledRoutes,
+            [.keymap, .keyboardTest],
+            "the fork-only routes await the unlock; the Keyboard Test needs no probe"
+        )
 
         // And, being locked, it is polling — on the injected interval, so this is
         // provable without waiting for it.
@@ -122,7 +126,7 @@ final class LockResyncTests: XCTestCase {
         XCTAssertFalse(fixture.session.capabilities.awaitsUnlock)
         XCTAssertEqual(
             fixture.session.availability.enabledRoutes,
-            AppRoute.allCases,
+            ExpectedRoutes.forkOverBluetooth,
             "Combos and Behaviours open without a reconnect"
         )
         XCTAssertEqual(fixture.session.phase, .connected, "noticing the unlock does not disturb the session")
@@ -146,7 +150,7 @@ final class LockResyncTests: XCTestCase {
         await expectEventually("the deferred probes to settle from the announcement") {
             fixture.session.capabilities.combos == .supported
         }
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.forkOverBluetooth)
         XCTAssertTrue(fixture.clock.armedTimeouts.isEmpty, "the announcement disarmed the poll")
 
         let readsAfterUnlock = await lockReads(fixture)
@@ -169,7 +173,11 @@ final class LockResyncTests: XCTestCase {
         XCTAssertTrue(fixture.session.isLocked)
         XCTAssertEqual(fixture.session.capabilities.combos, .unprobed, "nothing is inferred from asking again")
         XCTAssertTrue(fixture.session.capabilities.awaitsUnlock)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, [.keymap])
+        XCTAssertEqual(
+            fixture.session.availability.enabledRoutes,
+            [.keymap, .keyboardTest],
+            "the fork-only routes await the unlock; the Keyboard Test needs no probe"
+        )
 
         var reads = await lockReads(fixture)
         XCTAssertEqual(reads, readsAtConnect + 1, "one interval is one core.get_lock_state")
@@ -304,7 +312,7 @@ final class LockResyncTests: XCTestCase {
         await expectEventually("the deferred probes to settle") {
             session.capabilities.combos == .supported
         }
-        XCTAssertEqual(session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(session.availability.enabledRoutes, ExpectedRoutes.forkWithoutKeyboardTest)
         XCTAssertTrue(clock.armedTimeouts.isEmpty, "one unlock path, so the poll ends here too")
     }
 

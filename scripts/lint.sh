@@ -62,15 +62,19 @@ done < <(grep -rnE "$TEST_READ_PATTERNS" "$REPO_ROOT/Tests" \
     | grep -vE ':[0-9]+:[[:space:]]*//' || true)
 
 # ---------------------------------------------------------------------------
-# 3. Ticket 23's five critical flows are still there, under the names they are
-#    documented by.
+# 3. The critical flows are still there, under the names and numbers they are documented by.
+#    (Five when the gate was written; v2's join them as their tickets land — the
+#    exit editor under ticket 06, the Key Selector under ticket 09, settings under
+#    ticket 08, Profiles under ticket 13 — and the map is the count.)
 # ---------------------------------------------------------------------------
-# `Tests/TemperedUITests/CriticalFlows.swift` is the ticket's definition of done in
-# code: five flows, each naming the one XCUITest that proves it. A map that can rot is
+# `Tests/TemperedUITests/CriticalFlows.swift` is the definition of done in code:
+# every flow, each naming the one XCUITest that proves it. A map that can rot is
 # worse than no map, so every entry is resolved here against the test file it names —
 # a renamed or deleted test fails the gate instead of leaving a green suite that no
-# longer covers the ticket. It is a grep for the same reason as the rules above: no
-# test bundle reads the checkout at run time.
+# longer covers the flow — and the numbers are checked for uniqueness, because two
+# flows sharing one slot still resolve while the list stops matching the ticket. It is
+# a grep for the same reason as the rules above: no test bundle reads the checkout at
+# run time.
 FLOWS="$REPO_ROOT/Tests/TemperedUITests/CriticalFlows.swift"
 if [[ ! -f "$FLOWS" ]]; then
     fail "expected ticket 23's critical-flow map at ${FLOWS#"$REPO_ROOT"/}"
@@ -86,11 +90,168 @@ else
             fail "critical flow $entry: $class.swift has no test method named $method (Tests/TemperedUITests/CriticalFlows.swift must name a test that exists)"
         fi
     done < <(grep -oE '"[A-Za-z][A-Za-z0-9]*UITests/[A-Za-z0-9_]+"' "$FLOWS" | tr -d '"')
+
+    # …and no two entries may claim the same number. The number is the ticket's own slot in
+    # the spec's seam list, reserved before its ticket lands so an arriving flow takes its own
+    # slot and renumbers nothing (settings is 8 and Profiles 9 for that reason). A duplicated
+    # number still resolves — both entries name real tests — so the stage above would stay
+    # green while "which flow is 6?" acquired two answers and a reader could no longer match
+    # this list to the ticket checklist. Numbers are read as text for the same reason as the
+    # test names: the gate must not build a test bundle to answer a question about source.
+    numbers=$(grep -oE 'number:[[:space:]]*[0-9]+' "$FLOWS" | grep -oE '[0-9]+' || true)
+    duplicates=$(printf '%s\n' "$numbers" | sort | uniq -d)
+    while IFS= read -r number; do
+        [[ -z "$number" ]] && continue
+        fail "critical flow $number is claimed by more than one entry in Tests/TemperedUITests/CriticalFlows.swift — each flow takes its own slot in the ticket's list, so a duplicate leaves two answers to \"which flow is $number?\""
+    done <<< "$duplicates"
 fi
+
+# ---------------------------------------------------------------------------
+# 4. The Key Selector's drawn keyboard is authored data, not a generated artefact.
+# ---------------------------------------------------------------------------
+# The spec says this twice, so it is a gate rather than a code-comment nit: the
+# Keyboard view's geometry is hand-authored *data* for the selector, and it must
+# never be presented as firmware-derived. `Sources/Tempered/Device/Generated` and the
+# device's Physical Layout are the firmware's own geometry; a drawn keycode board that
+# read them would be a generated artefact wearing a hand-authored comment, and one
+# that lost the comment would leave a reader guessing which of the two geometries is
+# the keyboard's.
+#
+# Two halves, both greps for the same reason as the rules above: the provenance note
+# has to exist, and no *code* line may reach a firmware layout (comment lines are
+# ignored, because the note itself names what it is not).
+DRAWN_LAYOUT="$REPO_ROOT/Sources/Tempered/Picker/KeySelectorKeyboardLayout.swift"
+if [[ ! -f "$DRAWN_LAYOUT" ]]; then
+    fail "expected the Key Selector's drawn-keyboard layout at ${DRAWN_LAYOUT#"$REPO_ROOT"/}"
+else
+    for phrase in "hand-authored" "not generated" "never presented as firmware-derived"; do
+        if ! grep -qF "$phrase" "$DRAWN_LAYOUT"; then
+            fail "Sources/Tempered/Picker/KeySelectorKeyboardLayout.swift does not record its provenance (missing \"$phrase\") — the drawn keyboard is hand-authored data for the selector, never presented as firmware-derived (spec: generated-artefact discipline)"
+        fi
+    done
+
+    # Comment lines are skipped rather than filtered by a `//` column pattern: the note
+    # itself names the layouts it is *not*, and awk can tell a comment from a code line
+    # in one place. A code line naming any of them is the violation.
+    while IFS= read -r violation; do
+        [[ -z "$violation" ]] && continue
+        fail "Sources/Tempered/Picker/KeySelectorKeyboardLayout.swift reads a firmware layout (line ${violation%%:*}) — the drawn keyboard's geometry is authored data, not a generated artefact (spec: generated-artefact discipline)"
+    done < <(awk '
+        /TemperLayout|PhysicalLayout|KeycapGeometry|keycapGeometry|Bundle\.main/ \
+        && $0 !~ /^[[:space:]]*(\/\/|\/\*|\*)/ { print FNR ": " $0 }
+    ' "$DRAWN_LAYOUT" || true)
+fi
+
+# ---------------------------------------------------------------------------
+# 5. A test class cannot declare the same test method name twice.
+# ---------------------------------------------------------------------------
+# Swift accepts a duplicated `func test…` name in one class as an async/throws
+# overload and emits no warning. XCTest keys a class's children by test name, so the
+# result tree reports fewer children than the class declares and the pair shares one
+# identifier: only one of the two methods is addressable by name, and a name-based
+# selection or a results scan never runs the other, even though it executed. v2 ticket
+# 04 shipped a link-death case exactly that way — 19 declared methods, 18 children,
+# and the entry carrying the shared name was the 0.4 ms pure case, with the scripted
+# witness reachable by nothing. Grep cannot see this — it is a fact about one class
+# body — so each file is walked with awk, tracking which class it is in, and the
+# second declaration of a name in the same class is a violation. `extension` blocks
+# are followed when they extend a class from the same file, so a test declared that
+# way is still checked.
+duplicate_test_names() {
+    while IFS= read -r -d '' file; do
+        awk '
+            /^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*(public[[:space:]]+|private[[:space:]]+|internal[[:space:]]+|fileprivate[[:space:]]+|open[[:space:]]+|final[[:space:]]+)*class[[:space:]]+[A-Za-z_][A-Za-z0-9_]*/ {
+                for (token = 1; token <= NF; token++) {
+                    if ($token == "class") {
+                        testClass = $(token + 1)
+                        sub(/[:<].*$/, "", testClass)
+                        seen[testClass] = 1
+                        next
+                    }
+                }
+            }
+            /^[[:space:]]*(public[[:space:]]+|private[[:space:]]+|internal[[:space:]]+|fileprivate[[:space:]]+)*extension[[:space:]]+[A-Za-z_]/ {
+                for (token = 1; token <= NF; token++) {
+                    if ($token == "extension") {
+                        name = $(token + 1)
+                        sub(/[:<].*$/, "", name)
+                        testClass = (name in seen) ? name : ""
+                        next
+                    }
+                }
+            }
+            /^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*func[[:space:]]+test/ {
+                if (testClass == "") { next }
+                method = $0
+                sub(/^.*func[[:space:]]+/, "", method)
+                sub(/[^A-Za-z0-9_].*$/, "", method)
+                key = testClass SUBSEP method
+                if (key in firstLine) {
+                    printf "%s\t%s\t%s\t%d\t%d\n", FILENAME, testClass, method, firstLine[key], FNR
+                } else {
+                    firstLine[key] = FNR
+                }
+            }
+        ' "$file"
+    done < <(find "$REPO_ROOT/Tests" -name '*.swift' -print0)
+}
+
+while IFS=$'\t' read -r file testClass method firstLine secondLine; do
+    [[ -z "$file" ]] && continue
+    fail "${file#"$REPO_ROOT"/}: $testClass declares func $method twice (lines $firstLine and $secondLine) — Swift accepts the pair as an async/throws overload with no warning, and XCTest keys a class's children by test name, so the two share one identifier and only one is ever selected or reported; give each test its own name"
+done < <(duplicate_test_names)
+
+# 6. The Keyboard Test never seizes a device, and its decisions never see IOKit.
+# ---------------------------------------------------------------------------
+# Ticket 16's two hard rules, as greps rather than as memories.
+#
+# `kIOHIDOptionsTypeSeizeDevice` is the one flag that would let Tempered take a
+# keyboard from the person using it; ADR 0004 settles that it must not exist. A
+# surfaced grep is what makes "observer only" true after the next refactor, not just
+# today: the flag cannot be added without deleting this rule first.
+while IFS= read -r violation; do
+    [[ -z "$violation" ]] && continue
+    fail "the Keyboard Test must never seize a device (ADR 0004: observer only): $violation"
+# Comment lines are ignored so the rule can be explained where it matters — the rule
+# bans the flag in code, and every mention of it in the tree today is prose saying why
+# it is absent.
+done < <(grep -rn "kIOHIDOptionsTypeSeizeDevice" "$REPO_ROOT/Sources" \
+    | grep -vE ':[0-9]+:[[:space:]]*//' || true)
+
+# The decision layer is pure: every verdict the key test renders (consent, scoping,
+# capture, glow, inferred layer, unobservable bindings) is a value a unit test drives
+# with the IOKit driver absent. A decision file that imported IOKit or IOKit.hid could
+# not be tested that way, so the imports are refused here rather than discovered in a
+# review. The driver itself — `IOKitHIDObserver` — is the one file allowed to import
+# them, and it decides nothing.
+PURE_KEYTEST_FILES=(
+    "Sources/Tempered/KeyTest/KeyTestUsage.swift"
+    "Sources/Tempered/KeyTest/KeyTestBindingIndex.swift"
+    "Sources/Tempered/KeyTest/KeyTestGlow.swift"
+    "Sources/Tempered/KeyTest/KeyTestUnobservable.swift"
+    "Sources/Tempered/KeyTest/KeyTestLayerInference.swift"
+    "Sources/Tempered/KeyTest/KeyTestCapture.swift"
+    "Sources/Tempered/KeyTest/KeyTestScope.swift"
+    "Sources/Tempered/KeyTest/KeyTestState.swift"
+    "Sources/Tempered/KeyTest/KeyTestPresentation.swift"
+    "Sources/Tempered/KeyTest/InputMonitoringConsent.swift"
+    "Sources/Tempered/KeyTest/HIDObservation.swift"
+)
+for file in "${PURE_KEYTEST_FILES[@]}"; do
+    path="$REPO_ROOT/$file"
+    if [[ ! -f "$path" ]]; then
+        fail "expected the key-test decision file at $file"
+        continue
+    fi
+    while IFS= read -r violation; do
+        [[ -z "$violation" ]] && continue
+        fail "$file must import no IOKit — the decisions are tested with the HID driver absent (found: ${violation#*:})"
+    done < <(grep -nE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]+(IOKit|IOKit\.hid|AppKit|CoreBluetooth)' "$path" || true)
+done
 
 if (( failures > 0 )); then
     echo "lint: $failures violation(s)" >&2
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the five critical flows resolve"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve and hold distinct numbers, the drawn keyboard is authored data, no test name is declared twice in a class, the Keyboard Test never seizes and its decisions import no IOKit"

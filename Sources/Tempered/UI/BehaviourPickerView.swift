@@ -388,11 +388,12 @@ struct BehaviourPickerPanel: View {
                     .foregroundStyle(theme.color(.textMuted))
             }
 
-        case .enumeration, .layer, .hidUsage:
+        case .enumeration, .layer:
             let options = editor.options(
                 layerIDs: document.layers.map(\.id),
                 layerNames: document.layerNames,
-                usageEncoding: usageEncoding
+                usageEncoding: usageEncoding,
+                modifierDisplay: document.modifierDisplay
             )
             HStack(spacing: 8) {
                 Text(name)
@@ -414,6 +415,22 @@ struct BehaviourPickerPanel: View {
                 .accessibilityLabel(Text(name))
 
                 Spacer(minLength: 0)
+            }
+
+        case .hidUsage:
+            // A keycode is chosen in the Key Selector — the one control in the app
+            // that picks one — rather than in a flat menu of every usage. The pick
+            // comes back through `writeParameter`, so it is the same immediate,
+            // undoable write the menu made.
+            KeycodeParameterControl(
+                name: name,
+                identifier: "picker.parameter.\(index)",
+                value: value,
+                editor: editor,
+                usageEncoding: usageEncoding,
+                modifierDisplay: document.modifierDisplay
+            ) { picked in
+                writeParameter(index: index, value: picked)
             }
         }
     }

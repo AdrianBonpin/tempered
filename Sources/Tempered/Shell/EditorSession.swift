@@ -81,6 +81,7 @@ import Observation
 /// | the bounded lock-state re-read | `LockResync.swift`, `EditorSession+LockResync.swift` |
 /// | what a lock state means | `EditorSession+LockState.swift` |
 /// | the behaviour catalogue | `BehaviourMetadataLoader.swift`, `EditorSession+BehaviourMetadata.swift` |
+/// | the Session section's battery | `BatteryReadout.swift`, `EditorSession+Battery.swift` |
 /// | a failed start, in the user's terms | `EditorSession+FailureCopy.swift` |
 @MainActor
 @Observable
@@ -211,6 +212,16 @@ final class EditorSession {
     /// shell reads (`EditorSession+BehaviourMetadata.swift`).
     let behaviourMetadata = BehaviourMetadataLoader()
 
+    /// The Session section's battery, and the reads that fill it.
+    ///
+    /// A collaborator for the same reason the behaviour catalogue is: the session
+    /// kind, the last verdict and the in-flight flag are one fact with three faces
+    /// (`BatteryReadout`), and the read-out is where the rule "a read only ever
+    /// happens inside a live Bluetooth session" lives rather than in a view. Attached
+    /// the moment the session goes live and detached with everything else the session
+    /// owned (`EditorSession+Battery.swift`).
+    let battery = BatteryReadout()
+
     // MARK: - What the session is connected to
 
     /// The demo persona for a live demo session, `nil` otherwise. Its presence is
@@ -298,6 +309,18 @@ final class EditorSession {
     /// machinery, which lives in `SessionEnding.swift`.
     var quitDecision: (@MainActor (Bool) -> Void)?
 
+    /// Whether the document rail is collapsed, leaving the canvas the whole width.
+    ///
+    /// Session state, not a view's: the spec makes the collapse state **per
+    /// session**, so a route change, a re-read or an unlock cannot restore a rail
+    /// the person put away, and a new session starts with it open (`tearDownLink`).
+    private(set) var isDocumentRailCollapsed = false
+
+    /// The one way the rail moves, so the shell never assigns the flag itself.
+    func toggleDocumentRail() {
+        isDocumentRailCollapsed.toggle()
+    }
+
     // MARK: - The lock-state poll
 
     /// The bounded re-read of `core.get_lock_state` that notices an unlock the
@@ -334,7 +357,24 @@ final class EditorSession {
     var isDemo: Bool { isConnected && demo != nil }
 
     /// Which routes may open, from the probed capabilities.
-    var availability: RouteAvailability { RouteAvailability(capabilities: capabilities) }
+    var availability: RouteAvailability {
+        RouteAvailability(capabilities: capabilities, keyboardTest: keyboardTestOffer)
+    }
+
+    /// Whether the Editor section offers **Keyboard Test** in this session.
+    ///
+    /// Not a capability question: a Synthetic Device has no HID device, so the surface is
+    /// *absent* there rather than disabled with a reason (`KeyboardTestOffer` says why). A
+    /// live session offers it — over a cable, scoped by the port it connected through, and
+    /// over Bluetooth, scoped to the HID node macOS publishes for the keyboard and confirmed by
+    /// a press.
+    var keyboardTestOffer: KeyboardTestOffer {
+        KeyboardTestOffer.of(isDemo: isDemo, link: link)
+    }
+
+    /// What the sidebar draws and where a selection may land — the capability gate and the
+    /// offer, resolved once (`SidebarRoutes`).
+    var sidebarRoutes: SidebarRoutes { SidebarRoutes(availability: availability) }
 
     /// Whether editing is paused by the lock. Unknown counts as locked: the app
     /// must not offer a write the keyboard would refuse.
@@ -362,6 +402,19 @@ final class EditorSession {
         }
     }
 
+    /// The lock in one word, for the route header.
+    ///
+    /// `lockSummary` is the Session section's sentence; the header shares its line
+    /// with the route's title, so it gets the short form. Unknown fails closed and
+    /// says so rather than claiming either state.
+    var lockWord: String {
+        switch lockState {
+        case .locked: "Locked"
+        case .unlocked: "Unlocked"
+        case nil: "Lock unknown"
+        }
+    }
+
     // MARK: - The one connect sequence
 
     /// Starts a session against whatever the connect screen asked for: one
@@ -384,7 +437,8 @@ final class EditorSession {
                 transport: opened.transport,
                 demo: attempt.demo,
                 link: attempt.link,
-                closeLink: opened.close
+                closeLink: opened.close,
+                batterySource: opened.battery
             )
         } catch {
             phase = .failed(Self.describe(error))
@@ -402,7 +456,8 @@ final class EditorSession {
         transport: any Transport,
         demo: DemoDeviceOption?,
         link: SessionLink?,
-        closeLink: (@Sendable () -> Void)?
+        closeLink: (@Sendable () -> Void)?,
+        batterySource: (any BatteryReadingSource)?
     ) async {
         let client = StudioClient(transport: transport)
         self.client = client
@@ -424,6 +479,13 @@ final class EditorSession {
             self.demo = demo
             self.link = link
             phase = .connected
+            // The session is live, so the Session section's battery read-out starts:
+            // what this link can report, and — for a Bluetooth link — one read of the
+            // Battery Service instances it serves. It does not wait for the metadata
+            // read below (that is the handshake's longest step and has nothing to do
+            // with battery), and it never opens anything: it reads through the link
+            // this session already owns (`BatteryReadout`).
+            battery.attach(batterySession, source: batterySource)
             await observeSession(of: client)
             // A keyboard that was locked at connect is polled from here on, so
             // the user's `studio_unlock` is noticed even if the keyboard never
@@ -473,6 +535,10 @@ final class EditorSession {
         // The metadata described the keyboard this session was talking to; a later
         // session is a different keyboard with a different behaviour table.
         behaviourMetadata.reset()
+        // The battery read-out belonged to the link that just ended: no level, no
+        // source to ask, and an answer still in flight is discarded rather than
+        // published onto the next session (`BatteryReadout.detach`).
+        battery.detach()
         // The keyboard this session was describing is gone, so its RAM no longer
         // says anything about what is on screen: a later session is a different
         // keyboard state, and an indicator carried across would be a lie about it.
@@ -483,6 +549,10 @@ final class EditorSession {
         let reply = quitDecision
         quitDecision = nil
         reply?(false)
+        // The rail's collapse belonged to the editor that is over; a different
+        // keyboard is a different editor, and a preference nobody chose for this
+        // one would be inherited silently.
+        isDocumentRailCollapsed = false
     }
 
     // MARK: - Watching the link

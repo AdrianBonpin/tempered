@@ -31,6 +31,23 @@ struct RouteDetailView: View {
                     KeymapRouteView(session: session)
                 }
 
+            // The Keyboard Test is not a protocol surface at all (ADR 0004): it reads this
+            // Mac's HID devices, so it has no capability gate and no closed card of its
+            // own. It is either offered by the session, or it is not drawn at all; whether
+            // it is offered is `RouteAvailability.draws`, the one place that decides it.
+            case .keyboardTest:
+                if session.availability.draws(.keyboardTest) {
+                    KeyboardTestView(session: session)
+                } else {
+                    // Unreachable through the sidebar, which does not draw the row; said
+                    // rather than left blank in case a selection outlives its session.
+                    scrollable {
+                        Text("The Keyboard Test is not offered in this session.")
+                            .temperCaption()
+                            .accessibilityIdentifier("detail.unavailable")
+                    }
+                }
+
             case .combos, .behaviours:
                 scrollable {
                     if let unavailability {
@@ -85,12 +102,16 @@ struct RouteDetailView: View {
 
             Spacer(minLength: 8)
 
-            if session.isLocked {
-                Label("Locked", systemImage: "lock.fill")
-                    .temperCaption()
-                    .foregroundStyle(theme.color(.textMuted))
-                    .accessibilityIdentifier("detail.lock")
-            } else if let unavailability {
+            // The lock, stated on every route: with the toolbar's read-out gone
+            // (ticket 02), the Session section, this header and the lock modal are
+            // what keep lock state in sight — and an unlocked keyboard says so
+            // rather than saying nothing.
+            Label(session.lockWord, systemImage: session.isLocked ? "lock.fill" : "lock.open")
+                .temperCaption()
+                .foregroundStyle(theme.color(session.isLocked ? .text : .textMuted))
+                .accessibilityIdentifier("detail.lock")
+
+            if let unavailability {
                 Text(unavailability.badge)
                     .temperMicro()
                     .foregroundStyle(theme.color(.textMuted))
@@ -112,6 +133,9 @@ struct RouteDetailView: View {
         case .keymap: "keymap.get_keymap"
         case .combos: "combos.get_combos"
         case .behaviours: "behaviors.get_custom_behaviors"
+        // No request: this route is deliberately outside the wire. The line says what it
+        // reads instead, so the header never implies an RPC that does not exist.
+        case .keyboardTest: "IOHIDManager · observer only"
         }
     }
 

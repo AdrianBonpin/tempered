@@ -37,7 +37,7 @@ final class EditorSessionTests: XCTestCase {
 
         XCTAssertEqual(session.capabilities.combos, .supported)
         XCTAssertEqual(session.capabilities.customBehaviors, .supported)
-        XCTAssertEqual(session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(session.availability.enabledRoutes, ExpectedRoutes.forkWithoutKeyboardTest)
 
         XCTAssertEqual(session.lockState, .unlocked, "the Temper persona ships unlocked")
         XCTAssertFalse(session.isLocked)
@@ -71,7 +71,7 @@ final class EditorSessionTests: XCTestCase {
         // `.writesOnly`, so the probes answer and the routes open while editing is
         // paused. A real Temper answers `UNLOCK_REQUIRED` to both probes, which is
         // why the client defers them (`LockedKeyboardSecuredRPCTests`).
-        XCTAssertEqual(session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(session.availability.enabledRoutes, ExpectedRoutes.forkWithoutKeyboardTest)
 
         await session.runSyntheticUnlock()
 

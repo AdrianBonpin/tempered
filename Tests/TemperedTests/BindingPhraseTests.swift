@@ -116,8 +116,16 @@ final class BindingPhraseTests: XCTestCase {
         0: "KEY", 1: "CTL", 2: "NAV", 3: "NUM", 4: "FUN", 5: "FPS", 6: "FRG",
     ]
 
+    /// The sentences here are about the grammar, not about which glyph a modifier
+    /// takes, so they are composed in the **text** convention (`ModifierDisplay`);
+    /// the three conventions' own spellings are `ModifierDisplayTests`'.
     private func phrase(_ binding: BindingValue) -> String {
-        BindingPhrase.phrase(for: binding, behaviours: behaviours, layerNames: layerNames)
+        BindingPhrase.phrase(
+            for: binding,
+            behaviours: behaviours,
+            layerNames: layerNames,
+            display: .text
+        )
     }
 
     // MARK: - Criterion 1: hold/tap, in plain English
@@ -193,17 +201,21 @@ final class BindingPhraseTests: XCTestCase {
         XCTAssertEqual(sentence, "Volume Up")
     }
 
-    /// An unknown usage shows the value the device sent — never an empty string,
-    /// never a confident guess.
-    func testAnUnknownUsageShowsItsHexValue() {
+    /// An unknown usage reads "Unknown usage" — never an empty string, never a
+    /// confident guess, and never hex as the sentence's subject. The value the
+    /// device sent stays available as technical micro copy
+    /// (`HIDUsageName.technical`), which is what a tooltip or a keycap's small
+    /// line shows beside it.
+    func testAnUnknownUsageReadsAsUnknownUsage() {
         XCTAssertEqual(
-            phrase(BindingValue(behaviorID: 0, param1: 0x9F, param2: 0)),
-            "0x9F"
+            phrase(BindingValue(behaviorID: 0, param1: 0xA5, param2: 0)),
+            "Unknown usage"
         )
         XCTAssertEqual(
-            phrase(BindingValue(behaviorID: 0, param1: 0x7009F, param2: 0)),
-            "0x7009F"
+            phrase(BindingValue(behaviorID: 0, param1: 0x700A5, param2: 0)),
+            "Unknown usage"
         )
+        XCTAssertEqual(HIDUsageName.technical(0x700A5), "0x700A5", "the value is not lost")
     }
 
     /// `&kp 0` — the wire's "no key in this cell" is not a hex zero on a key's

@@ -236,6 +236,89 @@ final class AppShellUITests: XCTestCase {
         XCTAssertTrue(startDemo.isEnabled, "an empty failure block must not disable the screen's primary action")
     }
 
+    // MARK: - Criteria 1 and 2: Your Keyboard leads, Demo is one compact card
+
+    /// The screen's shape: the real transports first, Demo underneath as a single
+    /// compact card whose three personas are behind a picker beside one button.
+    ///
+    /// The order is asserted by the two sections' frames, because that is the only
+    /// way a rendering test can see it; the card's *content* is asserted on the
+    /// identifiers `DemoCard` gives it, and the persona rows it replaced are
+    /// asserted **gone** — a test that only checked the picker exists would pass on
+    /// a screen that grew the picker without losing the list.
+    @MainActor
+    func testYourKeyboardLeadsAndTheDemoCardIsOneCompactLine() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let keyboardHeader = app.staticTexts["connect.transports.header"]
+        XCTAssertTrue(waitUntilExists(keyboardHeader, timeout: 30), "the real transports must be on the first screen")
+        if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
+        XCTAssertEqual(string(keyboardHeader), "YOUR KEYBOARD")
+
+        let demoCopy = app.staticTexts["connect.demo.copy"]
+        XCTAssertTrue(demoCopy.exists, "the demo card must still say what it is")
+        XCTAssertEqual(string(app.staticTexts["connect.demo.eyebrow"]), "DEMO MODE")
+
+        // Criterion 1: Your Keyboard above Demo. The BLE panel's own status pill is
+        // the transports section's first element and the copy is the card's, so
+        // their frames answer the question without depending on a scroll position.
+        let bleStatus = app.staticTexts["connect.transport.ble.status"]
+        XCTAssertTrue(bleStatus.exists)
+        XCTAssertLessThan(
+            bleStatus.frame.minY, demoCopy.frame.minY,
+            "the keyboard section must render above the demo card"
+        )
+        XCTAssertLessThan(
+            keyboardHeader.frame.minY, demoCopy.frame.minY,
+            "the YOUR KEYBOARD heading must render above the demo card"
+        )
+
+        // Criterion 2: one line of copy. A single sentence, no wrap in the string,
+        // and short enough to be the line the card spends rather than a paragraph.
+        let copy = string(demoCopy)
+        XCTAssertFalse(copy.isEmpty)
+        XCTAssertFalse(copy.contains("\n"), "the card's copy is one line: got \(copy)")
+        XCTAssertLessThan(copy.count, 90, "the card's copy is a line, not the paragraph the persona rows were: got \(copy)")
+
+        // …and no three-row persona list: the rows are gone, and their copy with
+        // them.
+        for id in ["temper", "locked-temper", "stock-zmk"] {
+            XCTAssertFalse(
+                app.buttons["connect.persona.\(id)"].exists,
+                "the persona rows were replaced by the picker; connect.persona.\(id) must be gone"
+            )
+        }
+        for option in ["Temper, freshly booted", "Stock ZMK Studio"] {
+            XCTAssertFalse(app.staticTexts[option].exists, "\(option) belongs behind the picker, not on the card")
+        }
+
+        // The personas are still all reachable — one picker, then one button.
+        let picker = app.popUpButtons[UITestSupport.demoPersonaPicker]
+        XCTAssertTrue(waitUntilExists(picker, timeout: 10), "the personas must be one picker on the card")
+        XCTAssertTrue(picker.isEnabled)
+        XCTAssertEqual(picker.value as? String, "Temper", "the picker starts on the Temper persona")
+
+        let startDemo = app.buttons[UITestSupport.demoStart]
+        XCTAssertTrue(startDemo.exists, "the card offers its one button")
+        XCTAssertTrue(startDemo.isEnabled)
+        XCTAssertEqual(startDemo.label, "Enter Demo Mode")
+        XCTAssertGreaterThan(
+            startDemo.frame.minX, picker.frame.minX,
+            "the picker sits beside the button"
+        )
+
+        // Every persona is in the picker, by the title the picker shows it under.
+        picker.click()
+        for title in ["Temper", "Temper, freshly booted", "Stock ZMK Studio"] {
+            XCTAssertTrue(
+                waitUntilExists(app.menuItems[title], timeout: 10),
+                "the picker must offer \(title)"
+            )
+        }
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+    }
+
     // MARK: - Criteria 2 and 4: Demo Mode runs the shell under a banner
     // (and leaving it is the second half of the same click)
 
@@ -268,7 +351,7 @@ final class AppShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["route.behaviours.title"].exists)
         XCTAssertFalse(app.staticTexts["route.combos.unavailable"].exists, "the Temper opens the Combos route")
         XCTAssertFalse(app.staticTexts["route.behaviours.unavailable"].exists)
-        XCTAssertFalse(app.staticTexts["sidebar.routes.reason"].exists, "nothing is closed on the fork")
+        XCTAssertFalse(app.staticTexts["sidebar.editor.reason"].exists, "nothing is closed on the fork")
         for route in ["keymap", "combos", "behaviours"] {
             XCTAssertTrue(
                 app.staticTexts["route.\(route).title"].isEnabled,
@@ -276,9 +359,45 @@ final class AppShellUITests: XCTestCase {
             )
         }
 
+        // Criterion 1: the sidebar opens with Session and then Editor, in that
+        // order on screen — not merely in the model. The two headings are read by
+        // their vertical position, which is the one fact a screenshot would show.
+        let sessionHeading = app.staticTexts["sidebar.section.session"]
+        let editorHeading = app.staticTexts["sidebar.section.editor"]
+        XCTAssertTrue(waitUntilExists(sessionHeading, timeout: 10), "the sidebar has a Session section")
+        XCTAssertTrue(editorHeading.exists, "and an Editor section")
+        // A section heading's string is its *label*: a `Text` in a `List` section
+        // header publishes an empty value, unlike the `Text`s the helper reads.
+        XCTAssertEqual(sessionHeading.label, "Session")
+        XCTAssertEqual(editorHeading.label, "Editor")
+        XCTAssertLessThan(
+            sessionHeading.frame.minY,
+            editorHeading.frame.minY,
+            "Session must be drawn above Editor"
+        )
+
+        // Criterion 2: the retired word is gone from the chrome, and the section
+        // that holds the routes is the one called Editor.
+        XCTAssertEqual(
+            app.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@", "Routes", "Routes")).count,
+            0,
+            "no user-facing copy says \"Routes\" any more"
+        )
+        XCTAssertGreaterThan(
+            keymap.frame.minY,
+            editorHeading.frame.minY,
+            "the routes sit under the Editor heading, not above it"
+        )
+
         // The session facts come from the device, not from the UI.
         XCTAssertEqual(string(app.staticTexts["sidebar.device-name"]), "RanTemper")
-        XCTAssertEqual(string(app.staticTexts["shell.lock.state"]), "Unlocked")
+
+        // Criterion 3: the toolbar's lock read-out is gone, and the lock is still
+        // stated twice on an unlocked editor — in the Session section and in the
+        // route header. Both say *unlocked*, rather than going quiet.
+        XCTAssertFalse(app.staticTexts["shell.lock.state"].exists, "the top-right lock indicator is gone")
+        XCTAssertEqual(string(app.staticTexts["sidebar.lock"]), "Unlocked — editing enabled")
+        XCTAssertEqual(string(app.staticTexts["detail.lock"]), "Unlocked")
 
         // Leaving: the banner belongs to the session, not to the app.
         app.buttons["demo.leave"].click()
@@ -294,10 +413,12 @@ final class AppShellUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let lockedPersona = app.buttons["connect.persona.locked-temper"]
-        XCTAssertTrue(waitUntilExists(lockedPersona, timeout: 30))
-        lockedPersona.click()
-        app.buttons["connect.demo.start"].click()
+        XCTAssertTrue(waitUntilExists(app.buttons[UITestSupport.demoStart], timeout: 30))
+        XCTAssertTrue(
+            chooseDemoPersona("Temper, freshly booted", in: app),
+            "the picker must be able to choose the locked Temper"
+        )
+        app.buttons[UITestSupport.demoStart].click()
 
         let title = app.staticTexts["lock.modal.title"]
         XCTAssertTrue(waitUntilExists(title, timeout: 30), "a locked session must open the unlock modal")
@@ -321,7 +442,12 @@ final class AppShellUITests: XCTestCase {
 
         XCTAssertTrue(waitUntilGone(app.staticTexts["lock.modal.title"], timeout: 20))
 
-        XCTAssertEqual(string(app.staticTexts["shell.lock.state"]), "Unlocked")
+        // Criterion 3: the toolbar read-out is gone, and the lock is still stated
+        // where it belongs — the Session section and the route header now say the
+        // keyboard is unlocked.
+        XCTAssertFalse(app.staticTexts["shell.lock.state"].exists, "the top-right lock indicator is gone")
+        XCTAssertEqual(string(app.staticTexts["sidebar.lock"]), "Unlocked — editing enabled")
+        XCTAssertEqual(string(app.staticTexts["detail.lock"]), "Unlocked")
         XCTAssertTrue(app.staticTexts["demo.banner"].exists, "the demo banner outlives the unlock")
     }
 
@@ -332,10 +458,12 @@ final class AppShellUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let stockPersona = app.buttons["connect.persona.stock-zmk"]
-        XCTAssertTrue(waitUntilExists(stockPersona, timeout: 30))
-        stockPersona.click()
-        app.buttons["connect.demo.start"].click()
+        XCTAssertTrue(waitUntilExists(app.buttons[UITestSupport.demoStart], timeout: 30))
+        XCTAssertTrue(
+            chooseDemoPersona("Stock ZMK Studio", in: app),
+            "the picker must be able to choose the stock ZMK Studio persona"
+        )
+        app.buttons[UITestSupport.demoStart].click()
 
         XCTAssertTrue(waitUntilExists(app.staticTexts["demo.banner"], timeout: 30))
 
@@ -354,7 +482,7 @@ final class AppShellUITests: XCTestCase {
 
         // Graceful copy, in the open: a disabled row cannot be selected, so the
         // explanation sits beside the routes and in each row's tooltip.
-        let reason = app.staticTexts["sidebar.routes.reason"]
+        let reason = app.staticTexts["sidebar.editor.reason"]
         XCTAssertTrue(reason.exists, "a closed route must explain itself in the sidebar")
         XCTAssertTrue(
             string(reason).contains("not available"),
@@ -363,6 +491,10 @@ final class AppShellUITests: XCTestCase {
         XCTAssertTrue(
             string(reason).contains("answered not found"),
             "the explanation should name the probe's answer: got \(string(reason))"
+        )
+        XCTAssertFalse(
+            string(reason).lowercased().contains("route"),
+            "the retired word is not in the sidebar's own copy: got \(string(reason))"
         )
     }
 

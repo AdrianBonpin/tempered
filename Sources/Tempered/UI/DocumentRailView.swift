@@ -19,11 +19,6 @@ struct DocumentRailView: View {
 
     @State private var model = DocumentRailModel(files: KeymapArchiveFiles.resolved())
 
-    /// Whether the Restore Stock Settings confirmation is on screen. A local `@State`
-    /// because it is this view's question: nothing outside the rail needs to know a
-    /// confirm is up.
-    @State private var isConfirmingReset = false
-
     @Environment(\.temperTheme) private var theme
 
     var body: some View {
@@ -60,7 +55,11 @@ struct DocumentRailView: View {
         }
         // Restoring Stock Settings is destructive and irreversible, so it is asked for
         // in a sheet that offers the Export first — literally, as its first button.
-        .alert(StockSettingsReset.title, isPresented: $isConfirmingReset) {
+        //
+        // The confirmation is the **model's** state, not this view's: that is what makes the
+        // busy race impossible. `confirmStockSettingsReset()` raises it only while no verb is
+        // running, so a reset cannot be confirmed against a rail that is mid-export.
+        .alert(StockSettingsReset.title, isPresented: $model.isConfirmingReset) {
             Button(StockSettingsReset.exportFirstLabel) {
                 runExport()
             }
@@ -77,6 +76,7 @@ struct DocumentRailView: View {
                     }
                 }
             }
+            .disabled(model.isBusy || session.isLocked)
             .accessibilityIdentifier("rail.reset.confirm")
 
             Button("Cancel", role: .cancel) {}
@@ -296,7 +296,7 @@ struct DocumentRailView: View {
                 .temperCaption()
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button("Reset to Stock Settings…") { isConfirmingReset = true }
+            Button("Reset to Stock Settings…") { model.confirmStockSettingsReset() }
                 .buttonStyle(TemperSecondaryButtonStyle())
                 .disabled(model.isBusy || session.isLocked)
                 .accessibilityIdentifier("rail.reset")
@@ -376,6 +376,7 @@ struct DocumentRailView: View {
         case .done: "checkmark.circle"
         case .inPart: "exclamationmark.triangle"
         case .refused: "xmark.octagon"
+        case .unverified: "questionmark.circle"
         }
     }
 
@@ -384,6 +385,7 @@ struct DocumentRailView: View {
         case .done: "DONE"
         case .inPart: "PARTLY APPLIED"
         case .refused: "NOT APPLIED"
+        case .unverified: "UNVERIFIED"
         }
     }
 

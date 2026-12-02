@@ -14,6 +14,21 @@ struct StudioClientConfiguration: Sendable, Equatable {
     /// injected `DeadlineScheduling`, so tests prove the policy without waiting.
     var requestTimeout: Duration = .seconds(5)
 
+    /// How long **Restore Stock Settings** (`core.reset_settings`) waits for the keyboard to
+    /// acknowledge it.
+    ///
+    /// Its own budget because a reset is not an everyday request: the firmware's handler
+    /// rewrites every editable subsystem's NVS, and a keyboard that takes seconds over that
+    /// is working rather than stalled. Judging it by the five-second global timeout is the
+    /// bug this value exists to fix — a reset that succeeded was reported as a failure
+    /// (v2 spec, Open Question 3).
+    ///
+    /// Thirty seconds is the spec's working number, bounded by measurement on real hardware.
+    /// It is a **wait, not a proof**: the verdict is read back from the keyboard afterwards,
+    /// so a reset whose acknowledgement lands late is still reported from what the keyboard
+    /// says. The read-back, not this number, is the guarantee.
+    var resetSettingsTimeout: Duration = .seconds(30)
+
     /// Largest serialized request payload — one protobuf `zmk.studio.Request`,
     /// before framing — the client will put on the wire.
     ///

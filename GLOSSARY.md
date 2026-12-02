@@ -3,10 +3,6 @@
 A native macOS client for ZMK Studio: edit keymaps, combos and runtime
 behaviours on ZMK keyboards over BLE or USB, with a device-free demo mode.
 
-> Staging note: this file moves to the repository root (as `GLOSSARY.md`)
-> when the Tempered repository is created. Vocabulary carried from the
-> firmware repo is marked as such.
-
 ## Language
 
 **Tempered**:
@@ -80,6 +76,45 @@ The firmware's compiled-in configuration. Reset restores them.
 _Avoid_: "factory reset"; "default keymap" (ambiguous with the devicetree
 Keymap itself).
 
+**Profile**:
+A named, icon- and color-marked snapshot of one keyboard's full editable
+state — the same content an exported document holds — stored by the
+application, never on the keyboard, and applied through the validated
+Import path. No Profile is ever treated as the keyboard's live state.
+_Avoid_: "preset"; "active layout" (nothing tracks which profile is live).
+
+**Key Selector**:
+The modal that chooses a single keycode — a full keyboard view or a
+grouped, searchable list — fed by the complete ZMK keycode catalogue.
+_Avoid_: "keycode palette" (QMK's flat model); "key picker" when the
+behaviour panel is meant (the Behaviour Picker is the bottom panel).
+
+**Keyboard Test**:
+The editor surface that lights up keycaps from keystrokes captured on the
+session's own keyboard — usage-level, device-scoped, with layers shown by
+inference.
+_Avoid_: "test matrix" (VIA's firmware-RPC feature, deliberately not
+built); "key tester" for anything that is not this surface.
+
+**Disconnect**:
+The verb that ends a session, offered in the toolbar and the app menu; with
+**Unsaved Changes** it raises the confirm whose answers are Save and
+Disconnect, Discard and Disconnect, or Cancel. Demo Mode is **left**, not
+disconnected — a Synthetic Device is not connected hardware, so the same
+control reads *Leave Demo Mode* there.
+_Avoid_: "log out", "close the connection" (the control ends the session,
+not the link), "quit" (that is the app's own termination and keeps its
+own warning).
+
+**Modifier display**:
+The Settings pane's one preference, and the label layer's selection: which
+spelling the eight modifier keys take on every surface — macOS glyphs
+(`⌘ ⌥ ⌃ ⇧`, the default), the Windows convention (`⊞` plus Ctrl / Alt /
+Shift), or v1's literal text (`LGUI`, `Left GUI`).
+_Avoid_: "keyboard layout" (that is the **Physical Layout**); "modifier keys"
+(a setting is not a set of keys); "glyph mode" / "text mode" (the retired
+two-way framing — there are three conventions).
+
 Carried from the firmware repo (`temper-case-and-config/GLOSSARY.md`),
 same meanings:
 
@@ -110,6 +145,14 @@ Keymap so Studio can create layers at runtime. _Avoid_: "empty layer",
 - A combo or runtime behaviour occupies one **Slot**.
 - **Demo Mode** binds the editor to a **Synthetic Device**; a connected
   session binds it to a real keyboard through a **Transport**.
+- A **Profile** stores the same full editable snapshot an exported document
+  holds, records its origin keyboard, and is applied through the same
+  validated path as **Import**.
+- **Modifier display** chooses the words the label layer uses; a keycap, the
+  sentence beside it and the pickers' option lists all read that one choice.
+- The **Keyboard Test** observes the session's own keyboard through the
+  platform's HID side, never through the protocol; the layer it shows is
+  inferred from the bindings, never read from the firmware.
 
 ## Flagged ambiguities
 
@@ -117,6 +160,12 @@ Keymap so Studio can create layers at runtime. _Avoid_: "empty layer",
   right-rail **Reset** restores **Stock Settings**; **Discard Unsaved
   Changes** reloads RAM from NVS; **Import** applies a JSON document. None
   of them means either of the others.
+- "Routes" — resolved at the v2 spec: the sidebar section over Keymap /
+  Combos / Behaviours / Keyboard Test is **Editor**; "Routes" is retired
+  from user-facing copy.
 - "Native" — resolved in the firmware repo's glossary: say "native macOS"
   when platform-UI is meant. The existing Tauri client also builds a real
   Mach-O bundle, so "native" alone claims nothing.
+- "Settings" — resolved at the v2 spec: **Settings** is the macOS scene (⌘,)
+  and its one v2 preference is **Modifier display**; a keyboard's stored
+  settings are **Stock Settings** only in the Reset verb's sense.

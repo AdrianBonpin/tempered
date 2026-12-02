@@ -294,7 +294,7 @@ final class DocumentReloadAfterUnlockTests: XCTestCase {
         // route is open and knows it is open.
         XCTAssertFalse(fixture.session.capabilities.awaitsUnlock, "the probes settled before the bump")
         XCTAssertEqual(fixture.session.capabilities.customBehaviors, .supported)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.forkOverBluetooth)
 
         // Counted from here: the unlock itself read the pool once, settling the
         // deferred capability probe, and that is not the route's reload.

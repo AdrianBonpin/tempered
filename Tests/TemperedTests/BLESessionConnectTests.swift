@@ -97,7 +97,7 @@ final class BLESessionConnectTests: XCTestCase {
         XCTAssertEqual(fixture.session.deviceName, TemperProfile.deviceName)
         XCTAssertEqual(fixture.session.lockState, .unlocked)
         XCTAssertEqual(fixture.session.capabilities.combos, .supported)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.forkOverBluetooth)
         XCTAssertEqual(fixture.driver.connectRequests, [fixture.keyboard])
     }
 
@@ -115,7 +115,7 @@ final class BLESessionConnectTests: XCTestCase {
         // The Capability Probe, and only the probe, decides the fork-only routes.
         XCTAssertEqual(fixture.session.capabilities.combos, .supported)
         XCTAssertEqual(fixture.session.capabilities.customBehaviors, .supported)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.forkOverBluetooth)
     }
 
     func testAKeyboardWithoutTheForkClosesTheForkOnlyRoutes() async {
@@ -125,7 +125,9 @@ final class BLESessionConnectTests: XCTestCase {
         XCTAssertEqual(fixture.session.phase, .connected)
         XCTAssertEqual(fixture.session.capabilities.combos, .unsupported)
         XCTAssertEqual(fixture.session.capabilities.customBehaviors, .unsupported)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, [.keymap])
+        // The Keyboard Test has no capability gate (ADR 0004), so it is offered while the
+        // fork-only two close — the same set a stock keyboard on a cable has.
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, [.keymap, .keyboardTest])
         XCTAssertEqual(
             fixture.session.availability.unavailability(of: .combos),
             .notOnThisKeyboard,
@@ -148,8 +150,9 @@ final class BLESessionConnectTests: XCTestCase {
         XCTAssertEqual(fixture.session.capabilities.customBehaviors, .unprobed)
         XCTAssertTrue(fixture.session.capabilities.awaitsUnlock)
 
-        // Absent evidence is not consent: the routes stay visibly unconfirmed.
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, [.keymap])
+        // Absent evidence is not consent: the fork-only routes stay visibly unconfirmed. The
+        // Keyboard Test is not one of them — it reads the platform's HID side, not a probe.
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, [.keymap, .keyboardTest])
         XCTAssertEqual(fixture.session.availability.unavailability(of: .combos), .notConfirmed)
         XCTAssertEqual(fixture.session.availability.unavailability(of: .behaviours), .notConfirmed)
     }
@@ -172,7 +175,7 @@ final class BLESessionConnectTests: XCTestCase {
         XCTAssertFalse(fixture.session.isLocked)
         XCTAssertEqual(
             fixture.session.availability.enabledRoutes,
-            AppRoute.allCases,
+            ExpectedRoutes.forkOverBluetooth,
             "the routes settle without a reconnect — this is the wiring the lock fix left open"
         )
         XCTAssertEqual(fixture.session.phase, .connected, "settling the probes does not disturb the session")
@@ -188,7 +191,7 @@ final class BLESessionConnectTests: XCTestCase {
 
         XCTAssertEqual(session.lockState, .locked)
         XCTAssertFalse(session.capabilities.awaitsUnlock)
-        XCTAssertEqual(session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(session.availability.enabledRoutes, ExpectedRoutes.forkWithoutKeyboardTest)
     }
 
     func testSettlingDeferredProbesIsIdempotent() async {

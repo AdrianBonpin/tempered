@@ -179,7 +179,10 @@ extension BehaviourParameterEditor {
                     in: HIDUsage.keyboardPage
                 )
             }
-            let named = HIDUsageName.consumerPage.keys.filter { $0 <= consumerMax }
+            let named = HIDUsageName.consumerPage.keys.filter {
+                $0 <= consumerMax
+                    && Self.canBeWritten(id: $0, on: HIDUsage.consumerPage, as: usageEncoding)
+            }
             return usageEncoding.encoded(id: named.min() ?? 0, in: HIDUsage.consumerPage)
         }
     }
@@ -212,14 +215,30 @@ extension BehaviourParameterEditor {
         case let .hidUsage(keyboardMax, consumerMax):
             let page = HIDUsage.page(of: value)
             let id = HIDUsage.id(of: value)
+            let modifiers = HIDUsage.modifiers(of: value)
             switch page {
             case 0:
                 // The bare spelling: the id alone, bounded by both page maxima.
                 return min(id, max(keyboardMax, consumerMax))
             case HIDUsage.keyboardPage:
-                return HIDUsage.usage(page: page, id: min(id, keyboardMax))
+                // **No upper bound, and the wrapping is kept.** `keyboard_max` is the
+                // key *report's* range (`ZMK_HID_KEYBOARD_MAX_USAGE`), not the page's
+                // bound: the firmware's own binding validation accepts a keyboard
+                // usage by page and id and refuses only id 0, so ZMK's published
+                // keyboard-page extensions (`K_PP` = 0xE8 and its siblings) are
+                // writable even though they sit above the report's range. Clamping
+                // them to 0xE7 turned a pick of Play/Pause into Right GUI, and
+                // stripping the modifier bits turned `&kp EXCL` (0x0207001E) into
+                // `&kp NUMBER_1` — both were the client inventing a key.
+                return HIDUsage.wrapping(HIDUsage.usage(page: page, id: id), in: modifiers)
             case HIDUsage.consumerPage:
-                return HIDUsage.usage(page: page, id: min(id, consumerMax))
+                // The consumer page's bound *is* real: the firmware refuses a consumer
+                // id above the report's usage range (`0xFF` with
+                // `ZMK_HID_CONSUMER_REPORT_USAGES_BASIC`, which the Temper sets).
+                return HIDUsage.wrapping(
+                    HIDUsage.usage(page: page, id: min(id, consumerMax)),
+                    in: modifiers
+                )
             default:
                 // A page this client has no bounds for. Left as sent.
                 return value
@@ -229,16 +248,44 @@ extension BehaviourParameterEditor {
 
     /// The options a control offers, resolved against the session's own facts.
     ///
-    /// `layerIDs` and `layerNames` come from `keymap.get_keymap`; the HID names
-    /// come from the tables this app already labels keycaps with, spelled the way
-    /// the device spells a usage, so the value a picker writes back is a value the
-    /// keyboard accepts — and the value the picker is *showing* matches the one the
-    /// binding already holds. Empty for a range, which is a stepper rather than a
-    /// list.
+    /// `layerIDs` and `layerNames` come from `keymap.get_keymap`; a usage parameter's
+    /// keycodes come from `KeycodeCatalogue` — the one table every label in the app is
+    /// drawn from — projected onto what this keyboard will actually take. Empty for a
+    /// range, which is a stepper rather than a list.
+    ///
+    /// `modifierDisplay` is the convention an option is **labelled** in
+    /// (`ModifierDisplay`), taken from the same document the keycaps read. It is a
+    /// labelling concern and never an identity one: the guard below says which
+    /// catalogue row a value decodes to and therefore compares in `.text`, while the
+    /// label the user reads follows this. An option list that spelled `LGUI` while the
+    /// keycap beside it drew ⌘ would be two surfaces disagreeing about one key.
+    ///
+    /// ## Why a usage's list is the catalogue
+    ///
+    /// A row is offered when the value this device's spelling would write is the row
+    /// itself — the domain admits it unchanged (`clamped(value) == value`), the page
+    /// is one the keyboard's own binding validation accepts (`admits(_:)`), and it
+    /// reads back under its own name
+    /// (`HIDUsageName.label(value, display: .text) == entry.short`). Together they are
+    /// what keep the list honest:
+    ///
+    /// - **The keyboard page is not bounded by `keyboard_max`.** That number is the
+    ///   key *report's* range, and the firmware's validation accepts a keyboard usage
+    ///   by page and id — so ZMK's published extensions above it (`K_PP`, `K_NEXT`, …)
+    ///   are offered and written as themselves, instead of being silently clamped to
+    ///   Right GUI.
+    /// - **The consumer page is bounded by `consumer_max`**, because there the number
+    ///   is the firmware's own bound: it refuses a consumer id above the report's
+    ///   usage range.
+    /// - **A bare spelling cannot name everything.** 0x6F is Brightness Up in the flat
+    ///   numbering, so the keyboard page's F20 is not offered bare; offering a value
+    ///   that reads back as a different key would be the same class of lie as a hex
+    ///   keycap.
     func options(
         layerIDs: [UInt32],
         layerNames: [UInt32: String],
-        usageEncoding: HIDUsageEncoding = .bare
+        usageEncoding: HIDUsageEncoding = .bare,
+        modifierDisplay: ModifierDisplay = .appDefault
     ) -> [BehaviourParameterOption] {
         switch self {
         case .hidden, .range:
@@ -250,23 +297,82 @@ extension BehaviourParameterEditor {
                 BehaviourParameterOption(value: $0, label: layerNames[$0] ?? "L\($0)")
             }
         case let .hidUsage(keyboardMax, consumerMax):
-            let keyboard = HIDUsageName.keyboardPage
-                .filter { $0.key <= keyboardMax }
-                .map {
-                    BehaviourParameterOption(
-                        value: usageEncoding.encoded(id: $0.key, in: HIDUsage.keyboardPage),
-                        label: $0.value
+            let domain = Self.hidUsage(keyboardMax: keyboardMax, consumerMax: consumerMax)
+            var seen: Set<UInt32> = []
+            return KeycodeCatalogue.entries
+                .compactMap { entry -> BehaviourParameterOption? in
+                    let value = switch usageEncoding {
+                    case .bare: entry.id
+                    case .pagePrefixed: entry.usage
+                    }
+                    guard domain.clamped(value) == value,
+                          domain.admits(entry, as: usageEncoding),
+                          HIDUsageName.label(value, display: .text) == entry.short,
+                          seen.insert(value).inserted
+                    else { return nil }
+                    return BehaviourParameterOption(
+                        value: value,
+                        label: HIDUsageName.label(value, display: modifierDisplay)
                     )
                 }
-            let consumer = HIDUsageName.consumerPage
-                .filter { $0.key <= consumerMax }
-                .map {
-                    BehaviourParameterOption(
-                        value: usageEncoding.encoded(id: $0.key, in: HIDUsage.consumerPage),
-                        label: $0.value
-                    )
-                }
-            return (keyboard + consumer).sorted { $0.value < $1.value }
+                .sorted { $0.value < $1.value }
+        }
+    }
+
+    /// Whether a keyboard's binding validation accepts a usage on this row's **page**.
+    ///
+    /// ZMK validates every binding a Studio write sends
+    /// (`zmk_behavior_validate_binding` → `validate_hid_usage` in `app/src/behavior.c`),
+    /// and its rule is per page, not per bound:
+    ///
+    /// | Page | The keyboard accepts |
+    /// | --- | --- |
+    /// | keyboard `0x07` | any non-zero id — including ZMK's extensions above the report range |
+    /// | consumer `0x0C` | any id up to the consumer report's range (the `consumer_max` bound) |
+    /// | every other page | **nothing**: "Unsupported HID usage page" |
+    ///
+    /// So the three generic-desktop power keys (`SYSTEM_POWER` and its siblings, page
+    /// `0x01`) are ZMK keycodes that no ZMK keyboard will accept as a *runtime*
+    /// binding; offering them would be a row whose every click is a refusal.
+    private func admits(
+        _ entry: KeycodeCatalogue.Entry,
+        as encoding: HIDUsageEncoding
+    ) -> Bool {
+        switch encoding {
+        case .bare:
+            // The flat numbering carries no page bits, so the read-back check in
+            // `clamped(value) == value` and the label check are the whole test.
+            return true
+        case .pagePrefixed:
+            switch entry.page {
+            case HIDUsage.keyboardPage: return HIDUsage.id(of: entry.usage) != 0
+            case HIDUsage.consumerPage: return true
+            default: return false
+            }
+        }
+    }
+}
+
+// MARK: - What a device's spelling can express
+
+extension BehaviourParameterEditor {
+    /// Whether a usage on `page` can be **written** in this device's spelling
+    /// without becoming a different key.
+    ///
+    /// A page-prefixed device says which page every value is on, so everything it
+    /// is offered round-trips. A bare device does not: its value carries the id
+    /// alone, and the flat numbering spends `KeycodeCatalogue.bareConsumerIDs` on
+    /// the consumer page. A keyboard-page `F20` (0x6F) written bare would come
+    /// back as Brightness Up, and a consumer `C_POWER` (0x30) written bare would
+    /// come back as `]` — so neither is offered. Offering a value that reads back
+    /// as a different key would be the same class of lie as a hex keycap.
+    private static func canBeWritten(id: UInt32, on page: UInt32, as encoding: HIDUsageEncoding) -> Bool {
+        switch encoding {
+        case .pagePrefixed:
+            return true
+        case .bare:
+            let isConsumerID = KeycodeCatalogue.bareConsumerIDs.contains(id)
+            return page == HIDUsage.consumerPage ? isConsumerID : !isConsumerID
         }
     }
 }

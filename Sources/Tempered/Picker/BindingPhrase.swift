@@ -53,11 +53,12 @@ import Foundation
 /// ## Values
 ///
 /// - A **HID usage** renders by its plain name (`Space`, `Left GUI`, `Volume
-///   Up`) through `HIDUsageName.plain`, which decodes the page the same way the
+///   Up`) through `HIDUsageName.sentence`, which decodes the page the same way the
 ///   keycap label does: `&kp Space` reads `Space` whether the device spelled it
 ///   `0x2C` (bare, the Synthetic Temper) or `0x7002C` (page-prefixed, real
-///   firmware). An unnamed usage is the hex value the device sent, never an empty
-///   string.
+///   firmware). A usage the catalogue cannot name reads "Unknown usage" — never a
+///   bare hex value as the sentence's subject — and its raw value stays available
+///   as technical micro copy (`HIDUsageName.technical`) beside it.
 /// - A **layer** renders by the display name the keymap reports (`NAV`, `CTL`),
 ///   falling back to `Layer <id>` when the layer is not in the document — the
 ///   number is the truth, so it is what is said.
@@ -76,10 +77,14 @@ enum BindingPhrase {
     ///     never answered for that id, and the sentence says `Behaviour #<id>`
     ///     rather than guessing at one.
     ///   - layerNames: layer display names by id, from `keymap.get_keymap`.
+    /// `display` is the modifier convention every usage renders in
+    /// (`ModifierDisplay`): the same choice the keycap beside this sentence reads,
+    /// so "Hold = ⌘" and a keycap reading ⌘ are one decision, not two.
     static func phrase(
         for binding: BindingValue,
         behaviours: [UInt32: BehaviourMetadata],
-        layerNames: [UInt32: String]
+        layerNames: [UInt32: String],
+        display: ModifierDisplay = .appDefault
     ) -> String {
         guard binding.behaviorID >= 0,
               let metadata = behaviours[UInt32(binding.behaviorID)]
@@ -94,7 +99,8 @@ enum BindingPhrase {
                 parameter,
                 name: name(of: parameter, index: index),
                 value: value(at: index, of: binding),
-                layerNames: layerNames
+                layerNames: layerNames,
+                display: display
             )
         }
 
@@ -143,11 +149,16 @@ enum BindingPhrase {
         _ parameter: BehaviourParameter,
         name: String,
         value: UInt32,
-        layerNames: [UInt32: String]
+        layerNames: [UInt32: String],
+        display: ModifierDisplay
     ) -> Cell? {
         let kind = parameter.kind
         guard kind != .none else { return nil }
-        return Cell(kind: kind, name: name, value: render(value, kind: kind, layerNames: layerNames))
+        return Cell(
+            kind: kind,
+            name: name,
+            value: render(value, kind: kind, layerNames: layerNames, display: display)
+        )
     }
 
     /// The value of parameter `index`, or zero for a cell the protocol cannot
@@ -168,13 +179,14 @@ enum BindingPhrase {
     private static func render(
         _ value: UInt32,
         kind: BindingParameterKind,
-        layerNames: [UInt32: String]
+        layerNames: [UInt32: String],
+        display: ModifierDisplay
     ) -> String? {
         switch kind {
         case .none:
             return nil
         case .usage:
-            return value == 0 ? nil : HIDUsageName.plain(value)
+            return value == 0 ? nil : HIDUsageName.sentence(value, display: display)
         case .layer:
             return layerNames[value] ?? "Layer \(value)"
         case .number:

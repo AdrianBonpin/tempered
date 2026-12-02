@@ -56,6 +56,11 @@ struct DocumentRailReport: Equatable, Sendable {
         /// Nothing happened, and the report says why. A refusal, a read that failed, a
         /// locked keyboard.
         case refused
+
+        /// The verb ran and its effect could not be confirmed: the keyboard accepted the
+        /// request, then the link closed before Tempered could read it back. Neither a
+        /// success nor a failure, and the rail will not dress it as either.
+        case unverified
     }
 
     let verdict: Verdict
@@ -114,20 +119,65 @@ extension DocumentRailReport {
         )
     }
 
-    /// **Restore Stock Settings** landed.
-    static func stockSettingsRestored(deviceName: String) -> DocumentRailReport {
+    /// **Restore Stock Settings**' report: the verdict the read-back settled, in the rail's
+    /// words.
+    ///
+    /// The reset is the one verb whose headline is not written from its acknowledgement:
+    /// `StockSettingsResetVerdict` has already decided what the evidence says, and this only
+    /// renders it. What is new compared with the old report is `evidence` — one line per
+    /// document the read-back re-read — so a reader can see the verdict rests on what the
+    /// keyboard now says, not on a reply that happened to arrive.
+    ///
+    /// The three verdicts map onto the rail's own three report colours, with one addition:
+    /// an **unverified** reset (the keyboard accepted it, or never answered at all, and the
+    /// read-back could not finish) gets its own header rather than being dressed as a success
+    /// or a failure — a reset nobody could prove either way is not called one.
+    static func stockSettings(
+        _ verdict: StockSettingsResetVerdict,
+        deviceName: String,
+        readBack: StockSettingsReadBack?
+    ) -> DocumentRailReport {
         let name = deviceName.isEmpty ? "The keyboard" : deviceName
-        return DocumentRailReport(
-            verdict: .done,
-            headline: "\(name) is back to its Stock Settings.",
-            lines: [
-                """
-                Its editable state is the firmware's compiled-in configuration again: the devicetree \
-                keymap, an empty combo pool, and the runtime-behaviour pool's own defaults.
-                """,
-                "If you wanted the keymap it had a moment ago, it is only in an Export you made of it.",
-            ]
-        )
+        let evidence = readBack?.lines ?? []
+
+        switch verdict {
+        case .restored:
+            return DocumentRailReport(
+                verdict: .done,
+                headline: "\(name) is back to its Stock Settings.",
+                lines: [
+                    """
+                    Its editable state is the firmware's compiled-in configuration again: the devicetree \
+                    keymap, an empty combo pool, and the runtime-behaviour pool's own defaults.
+                    """,
+                    "If you wanted the keymap it had a moment ago, it is only in an Export you made of it.",
+                ] + evidence
+            )
+
+        case .acceptedUnread(let detail):
+            return DocumentRailReport(
+                verdict: .unverified,
+                headline: "\(name) accepted Restore Stock Settings, and Tempered could not read it back.",
+                lines: [detail] + evidence
+            )
+
+        case .unsettled(let detail):
+            // No reply and no read-back: the reset may have run and may equally not have, so
+            // the report says what is unknown. `.unverified` — never the not-restored
+            // headline, which would call a reset nobody could disprove a failure.
+            return DocumentRailReport(
+                verdict: .unverified,
+                headline: "Tempered could not tell whether \(name) restored its Stock Settings.",
+                lines: [detail] + evidence
+            )
+
+        case .notRestored(let headline, let detail):
+            return DocumentRailReport(
+                verdict: .refused,
+                headline: headline,
+                lines: [detail] + evidence
+            )
+        }
     }
 
     /// A verb that could not start, or could not be read back, in the user's terms.
@@ -249,6 +299,27 @@ final class DocumentRailModel {
     /// Whether a document verb is running. The rail disables its verbs while one is, so
     /// the keyboard is never sent two document operations at once.
     var isBusy: Bool { isExporting || isImporting || isResetting || isSwitchingLayout }
+
+    /// Whether the Restore Stock Settings confirmation is on screen.
+    ///
+    /// The model's state rather than the view's, because it **is** the control state that
+    /// makes the busy race impossible: a reset can only be confirmed through a confirmation
+    /// this model raised, and it will not raise one while a verb is running
+    /// (`confirmStockSettingsReset()`). SwiftUI writes `false` back when the sheet is
+    /// dismissed, and the reset itself closes it when it starts.
+    var isConfirmingReset = false
+
+    /// Raises the reset's confirmation — the rail's Reset control.
+    ///
+    /// Refused while another document verb is running, and refused **without a verdict**:
+    /// the person sees either a confirmation they can act on or nothing at all, never a page
+    /// of old copy that reads like an answer to a question the keyboard was never asked.
+    /// This is the control-state half of the stale-report race; the backstop is in
+    /// `restoreStockSettings`, which is also called directly by tests.
+    func confirmStockSettingsReset() {
+        guard !isBusy else { return }
+        isConfirmingReset = true
+    }
 
     // MARK: - Physical Layouts
 
@@ -446,27 +517,58 @@ final class DocumentRailModel {
     /// calls that ambiguity out, and both controls keep their own words and their own
     /// effect.
     ///
-    /// - Returns: whether the keyboard changed, so the caller re-reads every document.
-    ///   A reset replaced the keymap, the combo pool and the behaviour pool, so this is
-    ///   `true` whenever the keyboard accepted the request.
+    /// ## The verdict is the read-back's
+    ///
+    /// `core.reset_settings` is acknowledged with `no_response`, which says the keyboard's
+    /// handler ran and nothing else — and it is exactly what a slow keyboard can fail to
+    /// produce inside the global timeout, which is how a successful reset used to be reported
+    /// as a failure. So this waits under the reset's own generous timeout
+    /// (`StudioClientConfiguration.resetSettingsTimeout`), then **reads the keyboard back**
+    /// (`StockSettingsReadBack`), and reports the verdict that evidence settles
+    /// (`StockSettingsResetVerdict`).
+    ///
+    /// A refusal is the exception, and it is the whole answer: the keyboard said no, nothing
+    /// changed, and it costs no read.
+    ///
+    /// - Returns: whether the keyboard changed, so the caller re-reads every document. True
+    ///   whenever the keyboard acknowledged the reset — even when the read-back then
+    ///   disagreed, because the keyboard's state may still have moved — and whenever the
+    ///   read-back proved it landed without an acknowledgement.
     @discardableResult
     func restoreStockSettings(using client: StudioClient, deviceName: String) async -> Bool {
-        guard !isBusy else { return false }
+        // The stale-report race, first, and before the busy gate: a reset that never starts
+        // must leave **no verdict at all**. The report on screen before this call belongs to
+        // whatever ran last, and letting it stand over a reset the keyboard was never asked to
+        // perform is what made a reset that never ran look like a failure.
         report = nil
+        isConfirmingReset = false
+        guard !isBusy else { return false }
         isResetting = true
         defer { isResetting = false }
 
+        let ack: StockSettingsResetAck
         do {
             try await client.restoreStockSettings()
-            report = .stockSettingsRestored(deviceName: deviceName)
-            return true
+            ack = .acknowledged
+        } catch let error as StudioError {
+            ack = StockSettingsResetAck(failure: error)
         } catch {
-            report = .failed(
-                headline: "Stock Settings were not restored.",
-                detail: Self.describe(error, whileDoing: "restore its Stock Settings")
-            )
+            // `StudioClient` throws only `StudioError`; anything else is a bug in Tempered, and
+            // it is reported as an unexpected answer rather than attributed to the keyboard.
+            ack = StockSettingsResetAck(failure: .unexpectedResponse)
+        }
+
+        if case .refused(let error) = ack {
+            // Nothing ran, so nothing is read back: the refusal's own words are the verdict.
+            report = .stockSettings(.refused(error), deviceName: deviceName, readBack: nil)
             return false
         }
+
+        let readBack = await StockSettingsReadBack.read(using: client)
+        let verdict = readBack.verdict(ack: ack)
+        report = .stockSettings(verdict, deviceName: deviceName, readBack: readBack)
+
+        return ack.isAcknowledged || verdict.didChangeKeyboard
     }
 
     /// Clears the report — the rail's own Dismiss, so a failure the person has read does

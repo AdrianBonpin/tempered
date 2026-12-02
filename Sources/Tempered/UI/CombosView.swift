@@ -27,6 +27,10 @@ struct CombosView: View {
     @State private var model = CombosModel()
     @Environment(\.temperTheme) private var theme
 
+    /// The modifier convention, injected at the window's root from the Settings
+    /// pane: handed to the load and followed for a route that is already open.
+    @Environment(\.modifierDisplay) private var modifierDisplay
+
     var body: some View {
         Group {
             switch model.state {
@@ -47,7 +51,16 @@ struct CombosView: View {
         // unsubscribe.
         .task(id: session.documentGeneration) {
             guard let client = session.studioClient else { return }
-            await model.load(using: client, behaviours: session.behaviourCatalog)
+            await model.load(
+                using: client,
+                behaviours: session.behaviourCatalog,
+                modifierDisplay: modifierDisplay
+            )
+        }
+        // The Settings pane's choice, applied to a route that is already loaded: the
+        // document is re-rendered, never re-read.
+        .onChange(of: modifierDisplay) { _, display in
+            model.applyModifierDisplay(display)
         }
         // The session's behaviour catalogue lands after the handshake goes live, and
         // this route's own load may already have run: the entries the form offers and
@@ -755,6 +768,9 @@ private struct ComboBindingPicker: View {
     @State private var query = ""
     @Environment(\.temperTheme) private var theme
 
+    /// The window's modifier convention, for the option list below.
+    @Environment(\.modifierDisplay) private var modifierDisplay
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
@@ -920,11 +936,12 @@ private struct ComboBindingPicker: View {
                     .foregroundStyle(theme.color(.textMuted))
             }
 
-        case .enumeration, .layer, .hidUsage:
+        case .enumeration, .layer:
             let options = parameter.editor.options(
                 layerIDs: model.document?.layers.map(\.id) ?? [],
                 layerNames: model.document?.layerNames ?? [:],
-                usageEncoding: usageEncoding
+                usageEncoding: usageEncoding,
+                modifierDisplay: model.document?.modifierDisplay ?? modifierDisplay
             )
             HStack(spacing: 8) {
                 Text(name)
@@ -945,6 +962,23 @@ private struct ComboBindingPicker: View {
                 .accessibilityLabel(Text(name))
 
                 Spacer(minLength: 0)
+            }
+
+        case .hidUsage:
+            // The combo's keycode is chosen in the same Key Selector the editor's is:
+            // one catalogue, one modal, one write path — here the draft's
+            // `setParameter`, so the pick joins the form's Save rather than
+            // bypassing it.
+            KeycodeParameterControl(
+                name: name,
+                identifier: "combos.draft.parameter.\(parameter.index)",
+                value: parameter.value,
+                editor: parameter.editor,
+                usageEncoding: usageEncoding,
+                modifierDisplay: model.document?.modifierDisplay ?? modifierDisplay,
+                labelWidth: 80
+            ) { picked in
+                model.setParameter(at: parameter.index, to: picked)
             }
         }
     }

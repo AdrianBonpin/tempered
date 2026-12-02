@@ -227,7 +227,11 @@ struct BehaviourFormField: Identifiable, Equatable, Sendable {
     /// everywhere: `0x70014` and a bare `0x14` both read `Q`, `0x0C00E9` reads
     /// `VOL+`, and a usage the table does not know is the hex of the whole value
     /// the device sent — page prefix and all — rather than a shrug.
-    var displayText: String {
+    ///
+    /// `display` is the modifier convention (`ModifierDisplay`), passed in from the
+    /// view's environment: a form row that named a modifier `LGUI` while the
+    /// keymap beside it drew ⌘ would be ticket 08's disagreement.
+    func displayText(display: ModifierDisplay = .appDefault) -> String {
         switch value {
         case .integer(let number): "\(number)"
         case .choice(let index):
@@ -239,7 +243,7 @@ struct BehaviourFormField: Identifiable, Equatable, Sendable {
         case .toggle(let flag): flag ? "On" : "Off"
         case .keyPositions(let positions): BehaviourPositionList.format(positions)
         case .behaviourReference(let id): "behaviour \(id)"
-        case .hidUsage(let usage): HIDUsageName.short(usage)
+        case .hidUsage(let usage): HIDUsageName.short(usage, display: display)
         case .unrecognised: "—"
         }
     }

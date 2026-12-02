@@ -50,14 +50,47 @@ final class RouteAvailabilityTests: XCTestCase {
 
     // MARK: - Temper persona / fork keyboard
 
-    func testTemperKeyboardOpensAllThreeRoutes() {
-        let availability = RouteAvailability(capabilities: capabilities(combos: .supported, customBehaviors: .supported))
+    /// Two gates, two answers: capability decides the fork-only routes, and the session's
+    /// offer decides whether the Keyboard Test's row exists at all.
+    func testATemperKeyboardOverUSBHasEveryRoute() {
+        let availability = RouteAvailability(
+            capabilities: capabilities(combos: .supported, customBehaviors: .supported),
+            keyboardTest: .offered(.usb(name: "RanTemper", identity: .keyboard()))
+        )
         for route in AppRoute.allCases {
             XCTAssertTrue(availability.isEnabled(route), "\(route) should be open on the fork")
         }
         XCTAssertNil(availability.unavailability(of: .combos))
         XCTAssertNil(availability.unavailability(of: .behaviours))
-        XCTAssertEqual(availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(availability.enabledRoutes, ExpectedRoutes.forkOverUSB)
+    }
+
+    /// A Bluetooth session now offers all four routes: ticket 17 opened the offer by scoping the
+    /// test to the keyboard's Bluetooth HID node, confirmed by a press.
+    func testABluetoothSessionOffersEveryRoute() {
+        let availability = RouteAvailability(
+            capabilities: capabilities(combos: .supported, customBehaviors: .supported),
+            keyboardTest: .offered(.bluetooth(name: "RanTemper"))
+        )
+        XCTAssertTrue(availability.isEnabled(.keyboardTest))
+        XCTAssertNil(availability.unavailability(of: .keyboardTest))
+        XCTAssertEqual(availability.enabledRoutes, ExpectedRoutes.forkOverBluetooth)
+    }
+
+    /// The same keyboard in Demo Mode and in a session with no link: the fork-only routes open
+    /// and the Keyboard Test's row is absent, not disabled — a row with a reason would imply the
+    /// person could change something, and a Synthetic Device has no HID device to test.
+    func testTheKeyboardTestIsAbsentWhereTheSessionDoesNotOfferIt() {
+        let temper = capabilities(combos: .supported, customBehaviors: .supported)
+        for offer in [KeyboardTestOffer.absentDemoMode, .absentNoSession] {
+            let availability = RouteAvailability(capabilities: temper, keyboardTest: offer)
+            XCTAssertFalse(availability.isEnabled(.keyboardTest))
+            XCTAssertEqual(availability.enabledRoutes, ExpectedRoutes.forkWithoutKeyboardTest)
+            XCTAssertNil(
+                availability.unavailability(of: .keyboardTest),
+                "an absent route gets no badge: it is not drawn at all"
+            )
+        }
     }
 
     // MARK: - The capabilities are independent
@@ -76,15 +109,44 @@ final class RouteAvailabilityTests: XCTestCase {
 
     // MARK: - Selection
 
+    /// The shipping path, not a helper beside it: `SidebarRoutes.selected(_:)` is what the
+    /// editor calls when a click lands and when capabilities change, and it is the only place
+    /// a selection is normalised. It holds both gates — a route that closes falls back to
+    /// Keymap, and so does a row this session does not draw at all.
     func testSelectionFallsBackToTheKeymapWhenARouteCloses() {
-        let stock = RouteAvailability(capabilities: capabilities(combos: .unsupported, customBehaviors: .unsupported))
-        XCTAssertEqual(stock.normalizedSelection(.combos), .keymap)
-        XCTAssertEqual(stock.normalizedSelection(.behaviours), .keymap)
-        XCTAssertEqual(stock.normalizedSelection(.keymap), .keymap)
+        let stock = SidebarRoutes(
+            availability: RouteAvailability(
+                capabilities: capabilities(combos: .unsupported, customBehaviors: .unsupported)
+            )
+        )
+        XCTAssertEqual(stock.selected(.combos), .keymap)
+        XCTAssertEqual(stock.selected(.behaviours), .keymap)
+        XCTAssertEqual(stock.selected(.keymap), .keymap)
 
-        let temper = RouteAvailability(capabilities: capabilities(combos: .supported, customBehaviors: .supported))
-        XCTAssertEqual(temper.normalizedSelection(.combos), .combos)
-        XCTAssertEqual(temper.normalizedSelection(.behaviours), .behaviours)
+        let temper = SidebarRoutes(
+            availability: RouteAvailability(
+                capabilities: capabilities(combos: .supported, customBehaviors: .supported)
+            )
+        )
+        XCTAssertEqual(temper.selected(.combos), .combos)
+        XCTAssertEqual(temper.selected(.behaviours), .behaviours)
+    }
+
+    /// The second gate the old helper lacked: a route this session does not draw is not
+    /// somewhere a selection may land, even though nothing about the keyboard closed it.
+    func testSelectionFallsBackWhenTheRouteIsNotDrawn() {
+        let capabilities = capabilities(combos: .supported, customBehaviors: .supported)
+
+        let demo = SidebarRoutes(availability: RouteAvailability(capabilities: capabilities, keyboardTest: .absentDemoMode))
+        XCTAssertEqual(demo.selected(.keyboardTest), .keymap)
+
+        let usb = SidebarRoutes(
+            availability: RouteAvailability(
+                capabilities: capabilities,
+                keyboardTest: .offered(.usb(name: "RanTemper", identity: .keyboard()))
+            )
+        )
+        XCTAssertEqual(usb.selected(.keyboardTest), .keyboardTest)
     }
 
     // MARK: - Copy
@@ -123,6 +185,9 @@ final class RouteAvailabilityTests: XCTestCase {
             XCTAssertFalse(route.title.isEmpty)
             XCTAssertFalse(route.symbolName.isEmpty)
         }
-        XCTAssertEqual(AppRoute.allCases.map(\.title), ["Keymap", "Combos", "Behaviours"])
+        XCTAssertEqual(
+            AppRoute.allCases.map(\.title),
+            ["Keymap", "Combos", "Behaviours", "Keyboard Test"]
+        )
     }
 }

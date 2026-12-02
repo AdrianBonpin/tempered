@@ -32,6 +32,23 @@ enum UITestSupport {
     /// over a real session. It is inert unless the launch also asked for Demo Mode.
     static let documentDirectoryArgument = "--ui-test-document-directory"
 
+    /// The third: `--ui-test-profile-directory <path>` points the **Profiles store** at a
+    /// directory instead of the app's own Application Support folder (`UITestLaunch`,
+    /// `ProfileStore.app`). A profile the suite saves is a file of the person's own data, so
+    /// a UI run writes it to a directory the run names — and a test that asserts the empty
+    /// state starts from an empty one. Inert the same way: honoured only with Demo Mode.
+    static let profileDirectoryArgument = "--ui-test-profile-directory"
+
+    /// The demo card's persona picker, and its one button: the two controls that
+    /// replaced the connect screen's three persona rows (ticket 03).
+    ///
+    /// The identifiers are the app's own (`DemoCard.pickerIdentifier` and
+    /// friends), spelled here because a UI-test target cannot import the app
+    /// module — `ConnectScreenModelTests` pins them on the app side, so the two
+    /// copies cannot drift apart silently.
+    static let demoPersonaPicker = "connect.demo.persona"
+    static let demoStart = "connect.demo.start"
+
     /// How often a wait re-reads the element. XCTest's own `waitForExistence`
     /// re-evaluates about once a second, so every such wait costs a second even
     /// when the element was already there — and a flow makes a dozen of them.
@@ -93,23 +110,35 @@ extension XCUIApplication {
     /// Launches the app so that it opens Demo Mode against `persona` on launch.
     ///
     /// `persona` is a `DemoDeviceOption.id` — `temper`, `locked-temper` or
-    /// `stock-zmk` — the same ids the connect screen's rows carry in
-    /// `connect.persona.<id>`. A test that needs the connect screen uses
-    /// `launch()` with no arguments instead.
+    /// `stock-zmk` — the same ids the connect screen's demo picker lists. A test
+    /// that needs the connect screen uses `launch()` with no arguments instead.
     ///
     /// `documentDirectory` is `DocumentRoundTripUITests`' one addition: a path Export
     /// and Import use instead of a native panel. `nil` — every other test in the suite
     /// — leaves the real panels in place.
     ///
+    /// `profileDirectory` is the same kind of addition for the **Profiles store**
+    /// (`--ui-test-profile-directory`): a test that saves a profile must not write into the
+    /// store of whoever is using the Mac, and a test that asserts the empty state cannot run
+    /// against a store an earlier run filled. `nil` leaves the app's own Application Support
+    /// folder in place.
+    ///
     /// The window placement is checked as the app comes up, so a restored frame
     /// that landed off the display fails in one sentence instead of as a timeout
     /// in whichever assertion happens to be first (`UITestSupport.windowPlacementNote`).
     @MainActor
-    static func demo(_ persona: String, documentDirectory: String? = nil) -> XCUIApplication {
+    static func demo(
+        _ persona: String,
+        documentDirectory: String? = nil,
+        profileDirectory: String? = nil
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [UITestSupport.demoArgument, persona]
         if let documentDirectory {
             app.launchArguments += [UITestSupport.documentDirectoryArgument, documentDirectory]
+        }
+        if let profileDirectory {
+            app.launchArguments += [UITestSupport.profileDirectoryArgument, profileDirectory]
         }
         app.launch()
         if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
@@ -118,6 +147,28 @@ extension XCUIApplication {
 }
 
 extension XCTestCase {
+    /// Chooses a persona from the connect screen's demo card picker, by the title
+    /// the picker shows it under.
+    ///
+    /// The three personas used to be three rows (`connect.persona.<id>`), which a
+    /// test could click directly. They are one `Picker` now (ticket 03), so a
+    /// choice is the picker's click and then the menu row's — the same two clicks a
+    /// person makes. Returns whether the picker ended up showing `title`, so a
+    /// caller asserts once rather than guessing.
+    @discardableResult
+    func chooseDemoPersona(_ title: String, in app: XCUIApplication, timeout: TimeInterval = 15) -> Bool {
+        let picker = app.popUpButtons[UITestSupport.demoPersonaPicker]
+        guard waitUntilExists(picker, timeout: timeout), picker.isEnabled else { return false }
+
+        picker.click()
+
+        let row = app.menuItems[title]
+        guard waitUntilExists(row, timeout: timeout) else { return false }
+        row.click()
+
+        return waitUntil(timeout: timeout) { (picker.value as? String) == title }
+    }
+
     /// Waits, by polling, for `element` to exist. Returns whether it did.
     ///
     /// Same generous ceiling as `waitForExistence`, up to four times faster to

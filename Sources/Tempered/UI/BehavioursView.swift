@@ -54,6 +54,10 @@ private struct BehavioursContent: View {
     let model: BehavioursModel
     @Environment(\.temperTheme) private var theme
 
+    /// The modifier convention, from the window's root: a config field that names
+    /// a modifier reads it like every other surface does.
+    @Environment(\.modifierDisplay) private var modifierDisplay
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             availabilityPanel
@@ -360,7 +364,7 @@ private struct BehavioursContent: View {
 
         case .readOnly(let reason):
             HStack(spacing: 8) {
-                Text(field.displayText)
+                Text(field.displayText(display: modifierDisplay))
                     .temperTechnical()
                 Text(reason.explanation)
                     .temperMicro()

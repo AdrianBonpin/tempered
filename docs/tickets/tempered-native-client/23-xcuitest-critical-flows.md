@@ -139,3 +139,7 @@ The integration branch (`feat/tempered-native-client`) was still at this ticket'
 the merge was a fast-forward no-op; the gate was re-run anyway: `check.sh` 736 unit tests,
 0 failures (5.1 s), `ui-test.sh` 19 UI tests, 0 failures (179.7 s) — the fourth consecutive
 green UI run, and the first one after the merge.
+
+One more run closed the ticket, after the pre-flight's pattern was narrowed to running
+copies rather than `clang`/`ld` command lines: `check.sh` 736 unit tests, 0 failures
+(5.2 s) and `ui-test.sh` 19 UI tests, 0 failures (156.9 s) — five green UI runs in total.

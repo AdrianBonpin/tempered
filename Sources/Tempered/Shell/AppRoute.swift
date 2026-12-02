@@ -18,6 +18,15 @@ enum AppRoute: String, CaseIterable, Identifiable, Sendable {
     /// Runtime behaviours. Fork-only.
     case behaviours
 
+    /// The Keyboard Test (ticket 16): the canvas lit by the keys actually pressed.
+    ///
+    /// The one route that is not a protocol subsystem at all — it reads the platform's HID
+    /// side (ADR 0004) — which is why `subsystem` is optional and this answers `nil`. It is
+    /// also the one route a session can be **absent**: a Synthetic Device has no HID device,
+    /// and scoping over Bluetooth is ticket 17's work, so `KeyboardTestOffer` decides whether
+    /// the row is drawn at all.
+    case keyboardTest
+
     var id: String { rawValue }
 
     /// The sidebar label.
@@ -26,6 +35,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Sendable {
         case .keymap: "Keymap"
         case .combos: "Combos"
         case .behaviours: "Behaviours"
+        case .keyboardTest: "Keyboard Test"
         }
     }
 
@@ -36,18 +46,25 @@ enum AppRoute: String, CaseIterable, Identifiable, Sendable {
         case .keymap: "keyboard"
         case .combos: "square.grid.3x3.square"
         case .behaviours: "slider.horizontal.3"
+        // A trace, not a keycap: this route watches what the keyboard sends rather than
+        // editing it, and the symbol says so beside the Keymap route's keyboard.
+        case .keyboardTest: "waveform.path.ecg"
         }
     }
 
     /// The protocol subsystem whose capability gate applies to this route.
     ///
     /// Keymap has no fork-only gate, so it maps to its own subsystem for
-    /// symmetry; `RouteAvailability` only consults the fork-only two.
-    var subsystem: StudioSubsystem {
+    /// symmetry; `RouteAvailability` only consults the fork-only two. The Keyboard Test is
+    /// not a protocol subsystem at all — it reads IOKit HID, deliberately and outside the
+    /// wire (ADR 0004) — so it has none, and an optional return is what keeps that from
+    /// being a lie dressed as a mapping.
+    var subsystem: StudioSubsystem? {
         switch self {
         case .keymap: .keymap
         case .combos: .combos
         case .behaviours: .behaviors
+        case .keyboardTest: nil
         }
     }
 
@@ -58,6 +75,9 @@ enum AppRoute: String, CaseIterable, Identifiable, Sendable {
         case .keymap: nil
         case .combos: .combos
         case .behaviours: .customBehaviors
+        // No firmware capability in or out of the fork's set: whether this route exists
+        // for a session is `KeyboardTestOffer`'s question, not the Capability Probe's.
+        case .keyboardTest: nil
         }
     }
 }
@@ -118,6 +138,11 @@ enum RouteUnavailability: Equatable, Sendable {
             // Keymap has no capability gate, so this is unreachable through
             // `RouteAvailability`; the string exists so the switch is total.
             "The keymap is always available."
+        case (_, .keyboardTest):
+            // Likewise unreachable: the Keyboard Test has no capability gate, and whether
+            // its row exists at all is `KeyboardTestOffer`'s decision. Said honestly
+            // rather than left to a placeholder.
+            "The Keyboard Test reads this Mac's HID devices; no protocol capability gates it."
         }
     }
 }
@@ -134,13 +159,29 @@ struct RouteAvailability: Equatable, Sendable {
     /// fork-only is open.
     var capabilities: ProbedCapabilities
 
-    init(capabilities: ProbedCapabilities = ProbedCapabilities()) {
+    /// Whether the Keyboard Test exists in this session at all.
+    ///
+    /// The second gate, and the only route it applies to: capability decides whether a route
+    /// *can* open on this keyboard, and the offer decides whether its row exists in this
+    /// session. It is part of availability rather than a view's filter so that "may open" and
+    /// "is drawn" cannot disagree — a route that is not offered is not enabled, and
+    /// `enabledRoutes` stays the honest answer to "what can I open right now".
+    var keyboardTest: KeyboardTestOffer
+
+    init(
+        capabilities: ProbedCapabilities = ProbedCapabilities(),
+        keyboardTest: KeyboardTestOffer = .absentNoSession
+    ) {
         self.capabilities = capabilities
+        self.keyboardTest = keyboardTest
     }
 
-    /// Whether the route may open. Only `.supported` counts: a capability that
-    /// was not probed is not supported.
+    /// Whether the route may open. Only `.supported` counts for a capability: one that
+    /// was not probed is not supported. The Keyboard Test has no capability gate — it reads
+    /// the platform's HID side instead (ADR 0004) — and is enabled exactly when a session
+    /// offers it.
     func isEnabled(_ route: AppRoute) -> Bool {
+        guard route != .keyboardTest else { return keyboardTest.isOffered }
         guard let capability = route.requiredCapability else { return true }
         return capabilities.supports(capability)
     }

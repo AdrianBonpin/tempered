@@ -74,7 +74,8 @@ extension SerialPortDescription {
         node: String = "usbmodem1101",
         productName: String? = "RanTemper",
         interfaceClasses: [UInt8] = [10, 2],
-        driverClassNames: [String] = ["AppleUSBCDCACMData", "AppleUSBCDCACMControl"]
+        driverClassNames: [String] = ["AppleUSBCDCACMData", "AppleUSBCDCACMControl"],
+        usb: USBDeviceIdentity? = .keyboard()
     ) -> SerialPortDescription {
         SerialPortDescription(
             calloutDevice: "/dev/cu.\(node)",
@@ -82,7 +83,8 @@ extension SerialPortDescription {
             deviceType: "IOCalloutDevice",
             productName: productName,
             interfaceClasses: interfaceClasses,
-            driverClassNames: driverClassNames
+            driverClassNames: driverClassNames,
+            usb: usb
         )
     }
 
@@ -124,15 +126,21 @@ extension SerialPortDescription {
 
 extension SerialPort {
     /// The port `SerialPortDescription.cdcACMKeyboard` describes.
+    ///
+    /// `usb` is what the Keyboard Test's HID join is made on, so a fixture that means "a
+    /// keyboard on a USB port" states it; a fixture that means "a port whose USB device the
+    /// registry never reached" leaves it `nil` and says so.
     static func cdcACMKeyboard(
         node: String = "usbmodem1101",
-        name: String = "RanTemper"
+        name: String = "RanTemper",
+        usb: USBDeviceIdentity? = .keyboard()
     ) -> SerialPort {
         SerialPort(
             id: "/dev/cu.\(node)",
             name: name,
             devicePath: "/dev/cu.\(node)",
-            hasProductName: true
+            hasProductName: true,
+            usb: usb
         )
     }
 }

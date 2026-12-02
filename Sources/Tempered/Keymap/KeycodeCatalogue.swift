@@ -600,11 +600,27 @@ enum KeycodeCatalogue {
     /// 0xB0) — a fallback that cannot collide, because it only runs where the
     /// keyboard page has no name to collide with.
     private static func bareEntry(id: UInt32) -> Entry? {
+        byUsage[HIDUsage.usage(page: pageOfBareID(id), id: id)]
+    }
+
+    /// Which page a **bare** id is on — the flat numbering's one rule, in the one
+    /// place it is written.
+    ///
+    /// A bare value carries no page of its own, and the tables overlap, so the id
+    /// has to be *given* a page before it can be named **or matched against an
+    /// observed usage**. That second reader is why this is not private to
+    /// `bareEntry`: the Keyboard Test (ticket 16) has to answer "is the usage macOS
+    /// just reported the one this bare binding produces?" with the same rule a
+    /// keycap names it by, or a `&kp 0xE9` key would glow when Volume Up is pressed
+    /// on a real keyboard's consumer interface.
+    static func pageOfBareID(_ id: UInt32) -> UInt32 {
         if bareConsumerIDs.contains(id) {
-            return byUsage[HIDUsage.usage(page: HIDUsage.consumerPage, id: id)]
+            return HIDUsage.consumerPage
         }
-        return byUsage[HIDUsage.usage(page: HIDUsage.keyboardPage, id: id)]
-            ?? byUsage[HIDUsage.usage(page: HIDUsage.consumerPage, id: id)]
+        if byUsage[HIDUsage.usage(page: HIDUsage.keyboardPage, id: id)] != nil {
+            return HIDUsage.keyboardPage
+        }
+        return HIDUsage.consumerPage
     }
 
     /// Every row in one group, in value order — one Key Selector heading's list.

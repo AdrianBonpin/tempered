@@ -109,7 +109,13 @@ struct EditorShellView: View {
         }
         .onChange(of: session.capabilities) { _, _ in
             // A probe result can never leave a closed route selected.
-            route = session.availability.normalizedSelection(route)
+            route = session.sidebarRoutes.selected(route)
+        }
+        .onChange(of: session.keyboardTestOffer) { _, _ in
+            // Nor can a route this session no longer offers: connecting a different
+            // keyboard (USB to Bluetooth, hardware to Demo) must not leave the Keyboard Test
+            // on screen when it is not drawn in the sidebar.
+            route = session.sidebarRoutes.selected(route)
         }
         // The store is read when the editor appears. It is a small local file, read off the
         // main thread (`ProfilesModel.load`), and the section shows the read in flight
@@ -159,7 +165,10 @@ struct EditorShellView: View {
             sessionFacts
 
         case .editor:
-            ForEach(section.routes) { candidate in
+            // The rows this session draws: every Editor route, minus the Keyboard Test
+            // where it does not exist at all (Demo Mode, Bluetooth) — see
+            // `SidebarRoutes`.
+            ForEach(session.sidebarRoutes.rows(in: section)) { candidate in
                 SidebarRow(route: candidate, availability: session.availability)
                     .tag(candidate)
                     .disabled(!session.availability.isEnabled(candidate))
@@ -224,7 +233,9 @@ struct EditorShellView: View {
             get: { route },
             set: { requested in
                 guard let requested else { return }
-                route = session.availability.normalizedSelection(requested)
+                // One answer for both gates: a closed route falls back to the Keymap, and so
+                // does a route this session does not draw.
+                route = session.sidebarRoutes.selected(requested)
             }
         )
     }

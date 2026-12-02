@@ -54,7 +54,10 @@ final class EditorShellTests: XCTestCase {
     /// Keyboard Test is a route case rather than a fourth section.
     func testTheEditorSectionListsEveryRouteInSidebarOrder() {
         XCTAssertEqual(EditorSidebarSection.editor.routes, AppRoute.allCases)
-        XCTAssertEqual(EditorSidebarSection.editor.routes.map(\.title), ["Keymap", "Combos", "Behaviours"])
+        XCTAssertEqual(
+            EditorSidebarSection.editor.routes.map(\.title),
+            ["Keymap", "Combos", "Behaviours", "Keyboard Test"]
+        )
     }
 
     /// Session is the session's own facts (device, kind, lock) and Profiles is a

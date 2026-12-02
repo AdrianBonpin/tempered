@@ -50,14 +50,35 @@ final class RouteAvailabilityTests: XCTestCase {
 
     // MARK: - Temper persona / fork keyboard
 
-    func testTemperKeyboardOpensAllThreeRoutes() {
-        let availability = RouteAvailability(capabilities: capabilities(combos: .supported, customBehaviors: .supported))
+    /// Two gates, two answers: capability decides the fork-only routes, and the session's
+    /// offer decides whether the Keyboard Test's row exists at all.
+    func testATemperKeyboardOverUSBHasEveryRoute() {
+        let availability = RouteAvailability(
+            capabilities: capabilities(combos: .supported, customBehaviors: .supported),
+            keyboardTest: .offered(USBKeyboardDevice(name: "RanTemper", identity: .keyboard()))
+        )
         for route in AppRoute.allCases {
             XCTAssertTrue(availability.isEnabled(route), "\(route) should be open on the fork")
         }
         XCTAssertNil(availability.unavailability(of: .combos))
         XCTAssertNil(availability.unavailability(of: .behaviours))
-        XCTAssertEqual(availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(availability.enabledRoutes, ExpectedRoutes.forkOverUSB)
+    }
+
+    /// The same keyboard over Bluetooth: the fork-only routes open and the Keyboard Test's
+    /// row is absent, not disabled — a row with a reason would imply the person could change
+    /// something, and ticket 17 is what changes it.
+    func testTheKeyboardTestIsAbsentWhereTheSessionDoesNotOfferIt() {
+        let temper = capabilities(combos: .supported, customBehaviors: .supported)
+        for offer in [KeyboardTestOffer.absentOverBluetooth, .absentDemoMode, .absentNoSession] {
+            let availability = RouteAvailability(capabilities: temper, keyboardTest: offer)
+            XCTAssertFalse(availability.isEnabled(.keyboardTest))
+            XCTAssertEqual(availability.enabledRoutes, ExpectedRoutes.forkWithoutUSB)
+            XCTAssertNil(
+                availability.unavailability(of: .keyboardTest),
+                "an absent route gets no badge: it is not drawn at all"
+            )
+        }
     }
 
     // MARK: - The capabilities are independent
@@ -123,6 +144,9 @@ final class RouteAvailabilityTests: XCTestCase {
             XCTAssertFalse(route.title.isEmpty)
             XCTAssertFalse(route.symbolName.isEmpty)
         }
-        XCTAssertEqual(AppRoute.allCases.map(\.title), ["Keymap", "Combos", "Behaviours"])
+        XCTAssertEqual(
+            AppRoute.allCases.map(\.title),
+            ["Keymap", "Combos", "Behaviours", "Keyboard Test"]
+        )
     }
 }

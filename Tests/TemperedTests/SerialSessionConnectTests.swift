@@ -85,7 +85,7 @@ final class SerialSessionConnectTests: XCTestCase {
         XCTAssertEqual(fixture.session.capabilities.customBehaviors, .supported)
         XCTAssertEqual(
             fixture.session.availability.enabledRoutes,
-            AppRoute.allCases,
+            ExpectedRoutes.forkOverUSB,
             "routes enable identically over the cable"
         )
     }
@@ -97,7 +97,7 @@ final class SerialSessionConnectTests: XCTestCase {
         XCTAssertEqual(fixture.session.phase, .connected)
         XCTAssertEqual(fixture.session.capabilities.combos, .unsupported)
         XCTAssertEqual(fixture.session.capabilities.customBehaviors, .unsupported)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, [.keymap])
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.stockOverUSB)
         XCTAssertEqual(
             fixture.session.availability.unavailability(of: .combos),
             .notOnThisKeyboard,
@@ -115,7 +115,7 @@ final class SerialSessionConnectTests: XCTestCase {
         XCTAssertEqual(fixture.session.phase, .connected)
         XCTAssertEqual(fixture.session.lockState, .locked)
         XCTAssertTrue(fixture.session.capabilities.awaitsUnlock)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, [.keymap])
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.stockOverUSB)
 
         await fixture.device.simulateUnlockGesture()
 
@@ -123,7 +123,7 @@ final class SerialSessionConnectTests: XCTestCase {
             fixture.session.capabilities.combos == .supported
         }
         XCTAssertEqual(fixture.session.lockState, .unlocked)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.forkOverUSB)
     }
 
     // MARK: - Criterion 3: an unplug is visible, with reconnect offered

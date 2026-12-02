@@ -144,6 +144,8 @@ final class IOKitSerialDriver: SerialPortDriving {
         var productName: String?
         var interfaceClasses: [UInt8] = []
         var driverClassNames: [String] = []
+        var usb = USBDeviceIdentity()
+        var foundUSBDevice = false
 
         var entry = service
         IOObjectRetain(entry)
@@ -155,7 +157,8 @@ final class IOKitSerialDriver: SerialPortDriving {
             IOObjectRelease(entry)
             entry = parent
 
-            if let driverClass = string(of: entry, Self.driverClassKey) {
+            let driverClass = string(of: entry, Self.driverClassKey)
+            if let driverClass {
                 driverClassNames.append(driverClass)
             }
             for key in Self.interfaceClassKeys {
@@ -170,7 +173,24 @@ final class IOKitSerialDriver: SerialPortDriving {
             if productName == nil, let name = string(of: entry, Self.productNameKey), !name.isEmpty {
                 productName = name
             }
-            if productName != nil, !interfaceClasses.isEmpty { break }
+            // The USB device's own identity, for the Keyboard Test's HID join (ticket
+            // 16). Read from the **device** entry and nothing else: a hub further up the
+            // tree is a USB device too and states a location id of its own, so reading
+            // "whatever is nearest that states one" would scope the test to the hub.
+            // The USB-interfaces between the tty and the device are not devices.
+            if !foundUSBDevice, let driverClass, Self.isUSBDeviceClass(driverClass) {
+                foundUSBDevice = true
+                if let location = number(of: entry, Self.locationIDKey) {
+                    usb.locationID = UInt32(truncatingIfNeeded: location.uint64Value)
+                }
+                if let vendor = number(of: entry, Self.vendorIDKey) {
+                    usb.vendorID = UInt32(truncatingIfNeeded: vendor.uint64Value)
+                }
+                if let product = number(of: entry, Self.productIDKey) {
+                    usb.productID = UInt32(truncatingIfNeeded: product.uint64Value)
+                }
+            }
+            if productName != nil, !interfaceClasses.isEmpty, foundUSBDevice { break }
         }
         IOObjectRelease(entry)
 
@@ -180,8 +200,15 @@ final class IOKitSerialDriver: SerialPortDriving {
             deviceType: string(of: service, Self.deviceTypeKey),
             productName: productName,
             interfaceClasses: interfaceClasses,
-            driverClassNames: driverClassNames
+            driverClassNames: driverClassNames,
+            usb: usb.isUsable ? usb : nil
         )
+    }
+
+    /// Whether an `IOClass` names a USB **device** rather than an interface or a driver:
+    /// `IOUSBHostDevice` in current macOS, `IOUSBDevice` in the older stack.
+    private static func isUSBDeviceClass(_ className: String) -> Bool {
+        className == "IOUSBHostDevice" || className == "IOUSBDevice"
     }
 
     private static func string(of entry: io_registry_entry_t, _ key: String) -> String? {
@@ -221,6 +248,17 @@ final class IOKitSerialDriver: SerialPortDriving {
     /// `kUSBProductString`: the name the USB device reports, which is what the
     /// connect screen lists.
     private static let productNameKey = "USB Product Name"
+
+    /// `locationID`: which USB port the device is on. Carried for the Keyboard
+    /// Test's HID join and for nothing else.
+    private static let locationIDKey = "locationID"
+
+    /// `idVendor` — the vendored ids the HID join falls back on when no location was
+    /// reported.
+    private static let vendorIDKey = "idVendor"
+
+    /// `idProduct`, likewise.
+    private static let productIDKey = "idProduct"
 
     /// The USB interface class, as two separate macOS vintages spell it. Either
     /// spelling is evidence; `SerialPortFilter` decides what the numbers mean.

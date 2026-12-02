@@ -357,7 +357,23 @@ final class EditorSession {
     var isDemo: Bool { isConnected && demo != nil }
 
     /// Which routes may open, from the probed capabilities.
-    var availability: RouteAvailability { RouteAvailability(capabilities: capabilities) }
+    var availability: RouteAvailability {
+        RouteAvailability(capabilities: capabilities, keyboardTest: keyboardTestOffer)
+    }
+
+    /// Whether the Editor section offers **Keyboard Test** in this session.
+    ///
+    /// Not a capability question: a Synthetic Device has no HID device and a Bluetooth
+    /// session's HID scoping is ticket 17, so the surface is *absent* in both rather than
+    /// disabled with a reason (`KeyboardTestOffer` says why). A USB-serial session offers
+    /// it, scoped by construction to the port it connected through.
+    var keyboardTestOffer: KeyboardTestOffer {
+        KeyboardTestOffer.of(isDemo: isDemo, link: link)
+    }
+
+    /// What the sidebar draws and where a selection may land — the capability gate and the
+    /// offer, resolved once (`SidebarRoutes`).
+    var sidebarRoutes: SidebarRoutes { SidebarRoutes(availability: availability) }
 
     /// Whether editing is paused by the lock. Unknown counts as locked: the app
     /// must not offer a write the keyboard would refuse.

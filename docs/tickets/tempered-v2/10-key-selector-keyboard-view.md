@@ -9,7 +9,7 @@
 **Seams:** Keycode naming + selection — catches that the drawn keyboard offers exactly the catalogue's entries; misses pixel layout. The key-selector XCUITest critical flow, extended to both modes.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/44
-**Tracker state:** blocked
+**Tracker state:** in_progress
 **Status:** in_progress
 
 - [ ] The modal toggles between List and Keyboard view modes; the choice persists while the modal is open.

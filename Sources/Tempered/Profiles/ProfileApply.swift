@@ -146,9 +146,10 @@ final class ProfileApplyModel {
             applyingTitle = nil
         }
 
-        // 1. Offline, first: a document that is not self-consistent is refused before the
-        //    keyboard is asked anything. This is the only step an unplugged keyboard could
-        //    also answer, and it is also the step an offline import (ticket 14) relies on.
+        // 1. Structural, first: a document that is not self-consistent is refused before the
+        //    keyboard is asked anything. It is the same check an imported file passed on the
+        //    way into the list (ticket 14, spec Amendment 1), repeated here because an apply
+        //    cannot rely on how the Profile got there.
         let structural = KeymapArchiveStructure.issues(in: profile.document)
         guard structural.isEmpty else {
             report = .refused(structural, profile: profile, deviceName: deviceName)

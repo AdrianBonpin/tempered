@@ -25,10 +25,13 @@ import SwiftUI
 /// ## The two file verbs
 ///
 /// Since ticket 14 the section also offers "Import…", beside the save action, and "Export…", on
-/// each row, because a settings file works with no keyboard at all. Under the import action sits
-/// the sentence that keeps the offline path honest (`ProfileSectionCopy.importNote`): the file
-/// was checked against itself, and the check against a keyboard happens when the Profile is
-/// applied.
+/// each row: the two verbs that work on a *file* rather than on the keyboard in front of you.
+/// They live here because this is where the list is, and the list exists only inside a session
+/// (spec, [Amendment 1](../../../docs/superpowers/specs/2026-12-02-tempered-v2.md#amendments)):
+/// importing a file with no keyboard connected was the original promise, and it was amended
+/// rather than built. Under the import action sits the sentence that keeps the structural
+/// check honest (`ProfileSectionCopy.importNote`): the file was checked against itself, and the
+/// check against a keyboard happens when the Profile is applied.
 ///
 /// So the view itself implements none of the verbs: applying is `ProfileApplyModel`'s, managing
 /// is the popover's, and the file verbs are `ProfilesModel`'s. A row's actions are composed
@@ -271,12 +274,13 @@ struct ProfilesSection: View {
         .help(ProfileSectionCopy.saveHelp(isLocked: session.isLocked, hasKeyboard: hasKeyboard) ?? "")
     }
 
-    /// **Import…**: a settings file becomes a Profile, with no keyboard connected.
+    /// **Import…**: a settings file becomes a Profile in the list.
     ///
     /// Offered whenever the store is readable — a store this build could not read is never
     /// written over, so the button is disabled there and its tooltip says why
-    /// (`ProfileSectionCopy.importHelp`). Nothing about a keyboard is required, which is the
-    /// point: the read is a file.
+    /// (`ProfileSectionCopy.importHelp`). The verb sits in this section because the list does,
+    /// and the section exists only inside a session (spec, Amendment 1); the file is checked
+    /// against itself here, and against a keyboard when the Profile is applied.
     private var importRow: some View {
         let isUnreadable: Bool
         if case .failed = profiles.state { isUnreadable = true } else { isUnreadable = false }
@@ -311,10 +315,10 @@ struct ProfilesSection: View {
         .help(ProfileSectionCopy.importHelp(storeIsUnreadable: isUnreadable) ?? "")
     }
 
-    /// **The sentence this ticket cannot leave unsaid**, under the action it qualifies: a file
-    /// imported with no keyboard connected has been checked against itself, and the check
-    /// against a keyboard is the apply. It is always on screen with the action, not only in a
-    /// tooltip, because a tooltip is not where a person decides whether to trust a file.
+    /// **The sentence this ticket cannot leave unsaid**, under the action it qualifies: an
+    /// imported file has been checked against itself, and the check against a keyboard is the
+    /// apply. It is always on screen with the action, not only in a tooltip, because a tooltip
+    /// is not where a person decides whether to trust a file.
     private var importNoteRow: some View {
         Text(ProfileSectionCopy.importNote)
             .temperMicro()

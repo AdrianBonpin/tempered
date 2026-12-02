@@ -20,11 +20,12 @@ enum ProfileSectionCopy {
     static let emptyDetail = """
     A Profile is a snapshot of this keyboard's whole editable state — its keymap, combos and \
     runtime behaviours — kept by Tempered and never written to the keyboard. Save the current \
-    state to make the first one, or import a settings file with no keyboard connected.
+    state to make the first one, or import a settings file someone shared with you.
     """
 
-    /// The action that imports a settings file into the list. Offered with **no keyboard
-    /// connected**, because importing one is a question about a file and not about a keyboard.
+    /// The action that imports a settings file into the list. A question about a **file**, not
+    /// about the keyboard: it is offered in this section because the list is here, and the
+    /// section exists only inside a session (spec, [Amendment 1](../../../docs/superpowers/specs/2026-12-02-tempered-v2.md#amendments)).
     static let importAction = "Import…"
 
     /// The action a row offers: write that Profile out as a settings file.
@@ -32,11 +33,11 @@ enum ProfileSectionCopy {
 
     /// **The sentence this ticket cannot leave unsaid.**
     ///
-    /// An import with no keyboard connected validates the file against itself — its schema
-    /// version and its internal consistency — and nothing else. Full device-level validation
+    /// An import validates the file against itself — its schema version and its internal
+    /// consistency — and nothing else. Full device-level validation
     /// happens at apply time, through the same validated Import path as any other Profile. The
     /// copy says so where the action is, on the panel, and in the report after an import, so
-    /// the offline path never implies more safety than it has.
+    /// the structural check never implies more safety than it has.
     static let importNote = """
     A settings file is checked here against itself — that it is one keymap and that its version is one Tempered reads. Full validation against a keyboard happens when you apply the Profile, and a document that does not fit is refused whole then.
     """

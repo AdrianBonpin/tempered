@@ -21,10 +21,11 @@ import Observation
 /// touch the keyboard.
 ///
 /// Two of its verbs are about **files** rather than the keyboard: "Import…" reads a
-/// settings file with no keyboard connected (`ProfileFile`, validated against itself), and
-/// "Export…" writes one Profile back out through the save panel. Neither consults a
-/// `StudioClient`, and neither is a second way to reach the keyboard — applying an imported
-/// Profile is ticket 13's validated path, unchanged.
+/// settings file into the list (`ProfileFile`, validated against itself), and "Export…" writes
+/// one Profile back out through the save panel. Neither consults a `StudioClient`, and neither
+/// is a second way to reach the keyboard — applying an imported Profile is ticket 13's validated
+/// path, unchanged. They live in this section because it exists only inside a session (spec,
+/// [Amendment 1](../../../docs/superpowers/specs/2026-12-02-tempered-v2.md#amendments)).
 ///
 /// ## Why the payload is read, not assembled
 ///
@@ -317,19 +318,21 @@ final class ProfilesModel {
         return true
     }
 
-    // MARK: - "Import…" — a settings file, with no keyboard connected
+    // MARK: - "Import…" — a settings file becomes a Profile in the list
 
     /// Imports a settings file into the list.
     ///
-    /// ## No keyboard, by construction
+    /// ## A file, not a keyboard
     ///
-    /// Nothing here touches a `StudioClient`, and nothing asks the session anything: a settings
-    /// file is imported **with no keyboard connected**, so the only questions it can be asked
-    /// are about the file ([ADR 0003](../../../docs/adr/0003-profiles-stored-app-side.md)). The
-    /// file layer is the one injected seam (`ProfileFileIO`), and it is where a panel would be
-    /// if a person were looking at one.
+    /// Nothing here touches a `StudioClient`, and nothing asks the session anything: the
+    /// questions an import can be asked are about the file
+    /// ([ADR 0003](../../../docs/adr/0003-profiles-stored-app-side.md)). The control that
+    /// reaches it lives in this session's Profiles section, because that is where the list is
+    /// (spec, Amendment 1) — but the import itself reads no keyboard. The file layer is the
+    /// one injected seam (`ProfileFileIO`), and it is where a panel would be if a person were
+    /// looking at one.
     ///
-    /// ## Offline structural validation, and no more
+    /// ## Structural validation, and no more
     ///
     /// `ProfileFile` decodes the file (either format this app writes) and runs
     /// `KeymapArchiveStructure` over its document: the schema versions, and whether the

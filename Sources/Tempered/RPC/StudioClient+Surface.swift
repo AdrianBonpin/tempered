@@ -118,4 +118,44 @@ extension StudioClient {
         }
         return result
     }
+
+    /// `keymap.set_active_physical_layout` — which Physical Layout the keyboard draws
+    /// against, and the geometry the canvas has to be re-read for.
+    ///
+    /// The keyboard's own operation, not a client-side preference: a layout is
+    /// firmware data (the key positions a keymap is numbered by), so the keyboard has
+    /// to be the one that switches. A write, so the lock gate refuses it while the
+    /// keyboard is locked.
+    ///
+    /// A refused switch **still answers**: like `set_layer_binding`, the protocol
+    /// reports a bad index as `SET_ACTIVE_PHYSICAL_LAYOUT_ERR_INVALID_LAYOUT_INDEX` in
+    /// the reply rather than as a meta error, so the result is returned and the
+    /// caller names the refusal it was given. Only the transport's failures, a
+    /// locked keyboard and the client's own refusals throw.
+    @discardableResult
+    func setActivePhysicalLayout(index: UInt32) async throws -> Zmk_Keymap_SetActivePhysicalLayoutResponse {
+        let reply = try await request(
+            .with { $0.keymap = .with { $0.setActivePhysicalLayout = index } }
+        )
+        guard case .keymap(let keymap) = reply.subsystem,
+              case .setActivePhysicalLayout(let result) = keymap.responseType
+        else {
+            throw StudioError.unexpectedResponse
+        }
+        return result
+    }
+
+    /// `core.reset_settings` — **Restore Stock Settings**: every editable subsystem
+    /// back to the firmware's compiled-in configuration.
+    ///
+    /// The proto has no reset response message: the acknowledgement is `no_response`,
+    /// so a call that returns says the keyboard accepted the request and nothing more.
+    /// What the keyboard holds afterwards is read back — `EditorSession
+    /// .documentStateDidChange()` re-reads every route's document, and each subsystem's
+    /// own `unsaved_changes_status_changed` says whether anything is left unsaved.
+    ///
+    /// A write, so a locked keyboard refuses it before a frame exists.
+    func restoreStockSettings() async throws {
+        _ = try await request(.with { $0.core = .with { $0.resetSettings = true } })
+    }
 }

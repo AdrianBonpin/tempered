@@ -98,6 +98,16 @@ final class UnsavedChanges {
             : "Unsaved changes: \(summary)"
     }
 
+    /// The discard confirm's title, and the label of the button that does it.
+    ///
+    /// Constants rather than literals inside the view because the app has three verbs that
+    /// can all read as "throw my edits away" — the glossary's flagged ambiguity is
+    /// **Reset vs Discard vs Import** — and ticket 21's rail keeps Reset's confirmation
+    /// worded differently from this one. A test asserts the difference, so the two cannot
+    /// drift into each other's words.
+    static let discardTitle = "Discard unsaved changes?"
+    static let discardConfirmLabel = "Discard Unsaved Changes"
+
     /// What **Discard** drops, said before it does it.
     ///
     /// "Names what it drops" is the spec's rule for a destructive verb, and the

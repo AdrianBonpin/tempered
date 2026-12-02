@@ -105,8 +105,8 @@ struct UnsavedChangesBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.color(.surfaceRaised))
         .overlay(alignment: .bottom) { TemperRule() }
-        .alert("Discard unsaved changes?", isPresented: $isConfirmingDiscard) {
-            Button("Discard Unsaved Changes", role: .destructive) {
+        .alert(UnsavedChanges.discardTitle, isPresented: $isConfirmingDiscard) {
+            Button(UnsavedChanges.discardConfirmLabel, role: .destructive) {
                 Task { await session.discardUnsavedChanges() }
             }
             Button("Cancel", role: .cancel) {}

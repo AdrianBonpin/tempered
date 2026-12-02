@@ -136,3 +136,38 @@ Because every write lands in firmware RAM, **Discard Unsaved Changes** is the un
 partial import: it reloads each subsystem from NVS, which is the state the keyboard had
 before the import began. Import never calls `save_changes`, so nothing an import writes
 reaches NVS until the person saves.
+
+## Where the verbs live
+
+The right rail (`Sources/Tempered/UI/DocumentRailView.swift`, `DocumentRailModel`) is the
+document's face: the keyboard's Physical Layouts, **Export**, **Import** and **Reset**,
+beside the canvas they belong to.
+
+- Export and Import run the native macOS save and open panels
+  (`Sources/Tempered/Document/KeymapArchiveFile.swift`). The suggested file name is the
+  keyboard's own reported name reduced to something safe — `RanTemper-keymap.json`, or
+  `keymap.json` when the keyboard reported no name (or a name that is nothing but
+  punctuation). Export reads the keyboard **before** it shows the panel, so a locked
+  keyboard says why instead of asking for a file name and then failing.
+- Import shows the refusal list whole and names every item it is about; when a document is
+  applied it reports `KeymapArchiveOutcome.headline` and `.details` verbatim, so a partial
+  application cannot be presented as a clean one.
+- The active Physical Layout is switched through the keyboard's own operation
+  (`keymap.set_active_physical_layout`) and never by drawing a layout the keyboard did not
+  choose. A keyboard reporting one layout — a Temper — says so instead of offering a choice
+  that does not exist.
+
+### Reset is not Discard, and not Import
+
+Three verbs in this app can read as "throw my edits away", and only one of them restores
+**Stock Settings**:
+
+| Control | RPC | What it does |
+| --- | --- | --- |
+| **Reset to Stock Settings** (right rail) | `core.reset_settings` | The keyboard's compiled-in configuration: the devicetree keymap, an empty combo pool, the pool's own defaults. Written to NVS. |
+| **Discard Unsaved Changes** (the bar, whenever changes exist) | `discard_changes` per subsystem | Reloads what the keyboard has stored in NVS, and touches nothing else. |
+| **Import** (right rail) | the editor's own writes | Applies a document over the keyboard's RAM. Never saves. |
+
+Reset's confirmation (`StockSettingsReset`) offers the **Export** first — as a button, in
+the sheet, before the destructive one — because the current state is not on disk unless it
+was exported, and a reset cannot be undone.

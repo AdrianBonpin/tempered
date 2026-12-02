@@ -9,12 +9,12 @@
 **Seams:** Transport + RPC client (spec seam 2). Catches request correlation, mid-conversation notifications, unlock gating, error mapping, capability probing. Misses real CoreBluetooth/IOKit behavior, verified manually in the BLE and serial tickets.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/9
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** done
+**Status:** done
 
-- [ ] A scripted device-info request/response round-trip correlates correctly by request_id
-- [ ] An unsolicited unsaved-changes notification arriving between request and response is pumped without breaking correlation
-- [ ] UNLOCK_REQUIRED responses are typed distinctly; lock state reflects the lock query and its change notification
-- [ ] Capability probes (combos, custom behaviours) return distinct "unsupported" results on RPC_NOT_FOUND
-- [ ] A stalled scripted peer times out into a typed error, never a hang
-- [ ] Requests are size-capped conservatively; no frame assumes firmware buffer sizes
+- [x] A scripted device-info request/response round-trip correlates correctly by request_id
+- [x] An unsolicited unsaved-changes notification arriving between request and response is pumped without breaking correlation
+- [x] UNLOCK_REQUIRED responses are typed distinctly; lock state reflects the lock query and its change notification
+- [x] Capability probes (combos, custom behaviours) return distinct "unsupported" results on RPC_NOT_FOUND
+- [x] A stalled scripted peer times out into a typed error, never a hang
+- [x] Requests are size-capped conservatively; no frame assumes firmware buffer sizes

@@ -158,6 +158,12 @@ describes itself: README, AGENTS.md, LICENSE + NOTICE, SECURITY.md, CI.
   glass dialogs), 1px borders as the only separation device, Outfit for
   UI with Space Mono reserved for keycap labels, HID usage codes, and
   layer indices, the tiny type scale, and the 150 ms motion curve.
+  **Two light values depart from gridline, deliberately** — light
+  `textMuted` #52525B and light `accentMuted` #2563EB, plus a Tempered
+  role `onAccent` — because gridline's light pairs fail WCAG AA at this
+  type scale (2.44–4.40:1 against a 4.5:1 target). Recorded in
+  `docs/design-tokens.md`; restoring gridline's values fails the
+  contrast tests. (Amended at implementation.)
 - **IA: Keychron Launcher's shell.** Sidebar routes (Keymap / Combos /
   Behaviours), centre canvas, right rail (Physical Layout selector,
   Export / Import / Reset, Save / Discard), bottom Behaviour Picker —
@@ -257,7 +263,12 @@ describes itself: README, AGENTS.md, LICENSE + NOTICE, SECURITY.md, CI.
   data, never embedded), device name. Stable field order and formatting
   so diffs are meaningful. Import validates against the connected
   keyboard's capabilities and limits, then applies through the same
-  writes the editor uses; failures report without partial application.
+  writes the editor uses; failures report **never silently partial and
+  never as though nothing was applied** — the wire has no transaction,
+  so a failure midway reports exactly which items landed and which did
+  not. (Amended at implementation: the original wording, "without
+  partial application", cannot hold for a multi-request write on a
+  protocol with no transaction; see `KeymapArchiveOutcome`.)
 - **Undo**: binding edits only; ⌘Z / ⇧⌘Z write the prior binding back;
   cleared on disconnect and discard.
 - **Reset**: right rail, `core.resetSettings` behind a strong confirm

@@ -1,0 +1,32 @@
+# Generated project — regenerate with scripts/generate.sh (ADR 0001).
+# Never commit the .xcodeproj.
+Tempered.xcodeproj/
+*.xcodeproj/
+*.xcworkspace/
+
+# Build output
+# DerivedData is NOT built inside the checkout: scripts/_common.sh puts it in
+# ~/Library/Caches/Tempered/DerivedData-<checkout>-<hash>, outside the repo, so
+# that an app built from a checkout in ~/Documents is not launched out of a
+# macOS-protected folder. The entries below are the old per-checkout location
+# (.build/DerivedData, still present in older worktrees), plain swiftpm/build
+# output, and Xcode's own directories.
+.build/
+build/
+DerivedData/
+*.xcarchive
+*.dSYM.zip
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+
+# Ticket-run bookkeeping
+docs/tickets/*/run-state.md
+
+# Python bytecode from the committed generator scripts
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store

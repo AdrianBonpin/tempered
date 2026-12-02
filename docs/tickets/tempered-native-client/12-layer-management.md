@@ -9,10 +9,10 @@
 **Seams:** Synthetic Device (seam 3) + device model (seam 4). Catches bounds enforcement and reserved-layer semantics. Misses hardware NVS behavior.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/19
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** done
+**Status:** done
 
-- [ ] A layer can be created while the device reports room; creation is refused with an explanation at the limit
-- [ ] Removing a layer sits behind a confirm naming what it drops
-- [ ] A newly created layer becomes selected and editable; bindings write to it
-- [ ] The synthetic device's reserved-layer capacity bounds the UI exactly — no offer the device must refuse
+- [x] A layer can be created while the device reports room; creation is refused with an explanation at the limit
+- [x] Removing a layer sits behind a confirm naming what it drops
+- [x] A newly created layer becomes selected and editable; bindings write to it
+- [x] The synthetic device's reserved-layer capacity bounds the UI exactly — no offer the device must refuse

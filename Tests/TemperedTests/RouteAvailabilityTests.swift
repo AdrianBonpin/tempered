@@ -1,0 +1,128 @@
+import XCTest
+@testable import Tempered
+
+/// Route availability is the app's whole feature-detection story in one type:
+/// a route opens because the keyboard proved it has the subsystem, and closes
+/// because the keyboard said it does not. Nothing here consults a version, and
+/// nothing here is allowed to open a route on absence of evidence.
+final class RouteAvailabilityTests: XCTestCase {
+    private func capabilities(
+        combos: ProbedCapabilities.Support = .unprobed,
+        customBehaviors: ProbedCapabilities.Support = .unprobed
+    ) -> ProbedCapabilities {
+        var probed = ProbedCapabilities()
+        probed.combos = combos
+        probed.customBehaviors = customBehaviors
+        return probed
+    }
+
+    // MARK: - Fresh session
+
+    func testAFreshSessionOpensOnlyTheKeymap() {
+        let availability = RouteAvailability()
+        XCTAssertTrue(availability.isEnabled(.keymap), "every ZMK Studio keyboard has a keymap")
+        XCTAssertFalse(availability.isEnabled(.combos), "nothing was probed, so nothing is assumed")
+        XCTAssertFalse(availability.isEnabled(.behaviours))
+        XCTAssertEqual(availability.enabledRoutes, [.keymap])
+    }
+
+    func testUnprobedRoutesSayTheyAreUnconfirmedRatherThanUnavailable() {
+        let availability = RouteAvailability()
+        XCTAssertEqual(availability.unavailability(of: .combos), .notConfirmed)
+        XCTAssertEqual(availability.unavailability(of: .behaviours), .notConfirmed)
+        XCTAssertNil(availability.unavailability(of: .keymap))
+        XCTAssertEqual(RouteUnavailability.notConfirmed.badge, "Not confirmed")
+    }
+
+    // MARK: - Stock persona / real stock keyboard
+
+    func testStockKeyboardClosesBothForkOnlyRoutes() {
+        // What the stock persona's RPC_NOT_FOUND answers produce.
+        let availability = RouteAvailability(capabilities: capabilities(combos: .unsupported, customBehaviors: .unsupported))
+        XCTAssertTrue(availability.isEnabled(.keymap))
+        XCTAssertFalse(availability.isEnabled(.combos), "stock ZMK Studio has no combos subsystem")
+        XCTAssertFalse(availability.isEnabled(.behaviours), "stock ZMK Studio has no custom behaviours")
+        XCTAssertEqual(availability.enabledRoutes, [.keymap])
+        XCTAssertEqual(availability.unavailability(of: .combos), .notOnThisKeyboard)
+        XCTAssertEqual(availability.unavailability(of: .behaviours), .notOnThisKeyboard)
+        XCTAssertEqual(RouteUnavailability.notOnThisKeyboard.badge, "Unavailable")
+    }
+
+    // MARK: - Temper persona / fork keyboard
+
+    func testTemperKeyboardOpensAllThreeRoutes() {
+        let availability = RouteAvailability(capabilities: capabilities(combos: .supported, customBehaviors: .supported))
+        for route in AppRoute.allCases {
+            XCTAssertTrue(availability.isEnabled(route), "\(route) should be open on the fork")
+        }
+        XCTAssertNil(availability.unavailability(of: .combos))
+        XCTAssertNil(availability.unavailability(of: .behaviours))
+        XCTAssertEqual(availability.enabledRoutes, AppRoute.allCases)
+    }
+
+    // MARK: - The capabilities are independent
+
+    func testCombosSupportDoesNotImplyBehaviourSupport() {
+        // A firmware could ship one fork-only subsystem and not the other; the
+        // routes must follow each probe separately.
+        let combosOnly = RouteAvailability(capabilities: capabilities(combos: .supported, customBehaviors: .unsupported))
+        XCTAssertTrue(combosOnly.isEnabled(.combos))
+        XCTAssertFalse(combosOnly.isEnabled(.behaviours))
+
+        let behavioursOnly = RouteAvailability(capabilities: capabilities(combos: .unsupported, customBehaviors: .supported))
+        XCTAssertFalse(behavioursOnly.isEnabled(.combos))
+        XCTAssertTrue(behavioursOnly.isEnabled(.behaviours))
+    }
+
+    // MARK: - Selection
+
+    func testSelectionFallsBackToTheKeymapWhenARouteCloses() {
+        let stock = RouteAvailability(capabilities: capabilities(combos: .unsupported, customBehaviors: .unsupported))
+        XCTAssertEqual(stock.normalizedSelection(.combos), .keymap)
+        XCTAssertEqual(stock.normalizedSelection(.behaviours), .keymap)
+        XCTAssertEqual(stock.normalizedSelection(.keymap), .keymap)
+
+        let temper = RouteAvailability(capabilities: capabilities(combos: .supported, customBehaviors: .supported))
+        XCTAssertEqual(temper.normalizedSelection(.combos), .combos)
+        XCTAssertEqual(temper.normalizedSelection(.behaviours), .behaviours)
+    }
+
+    // MARK: - Copy
+
+    func testClosedRoutesExplainThemselvesWithoutInventingACapability() {
+        let unsupported = RouteUnavailability.notOnThisKeyboard.explanation(for: .combos)
+        XCTAssertTrue(unsupported.contains("not found"), "the copy names the probe's answer")
+        XCTAssertTrue(unsupported.contains("keymap"), "the copy says what still works")
+
+        let behaviours = RouteUnavailability.notOnThisKeyboard.explanation(for: .behaviours)
+        XCTAssertTrue(behaviours.contains("not found"))
+
+        // ADR 0002: the app can never say "your firmware is too old". No
+        // user-facing route copy may mention a version.
+        for route in AppRoute.allCases {
+            for unavailability in [RouteUnavailability.notOnThisKeyboard, .notConfirmed] {
+                let copy = unavailability.explanation(for: route).lowercased()
+                XCTAssertFalse(copy.contains("version"), "\(unavailability) copy for \(route) must not talk about versions")
+                XCTAssertFalse(copy.contains("too old"), "\(unavailability) copy for \(route) must not talk about age")
+            }
+        }
+    }
+
+    func testRoutesMapOntoTheProtocolsSubsystems() {
+        XCTAssertEqual(AppRoute.keymap.subsystem, .keymap)
+        XCTAssertEqual(AppRoute.combos.subsystem, .combos)
+        XCTAssertEqual(AppRoute.behaviours.subsystem, .behaviors)
+
+        XCTAssertNil(AppRoute.keymap.requiredCapability)
+        XCTAssertEqual(AppRoute.combos.requiredCapability, .combos)
+        XCTAssertEqual(AppRoute.behaviours.requiredCapability, .customBehaviors)
+    }
+
+    func testEveryRouteHasSidebarCopy() {
+        for route in AppRoute.allCases {
+            XCTAssertFalse(route.title.isEmpty)
+            XCTAssertFalse(route.symbolName.isEmpty)
+        }
+        XCTAssertEqual(AppRoute.allCases.map(\.title), ["Keymap", "Combos", "Behaviours"])
+    }
+}

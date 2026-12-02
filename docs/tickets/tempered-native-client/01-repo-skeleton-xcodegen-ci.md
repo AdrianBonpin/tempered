@@ -9,11 +9,11 @@
 **Seams:** None of the six — this creates the harness the seams live in. Catches build/test breakage on every PR; misses all behavior.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/3
-**Tracker state:** ready
-**Status:** ready
+**Tracker state:** done
+**Status:** done
 
-- [ ] A fresh clone generates an app + unit-test + XCUITest project from the committed XcodeGen spec, no Xcode GUI needed
-- [ ] The generated project is never committed (ignored by git, per ADR 0001)
-- [ ] CI runs on every PR: generate → build → unit tests, green on the trivial baseline
-- [ ] The app target launches a native macOS window at the 14.0 deployment floor
-- [ ] An XCUITest target exists and a placeholder UI test runs on a local GUI session
+- [x] A fresh clone generates an app + unit-test + XCUITest project from the committed XcodeGen spec, no Xcode GUI needed
+- [x] The generated project is never committed (ignored by git, per ADR 0001)
+- [x] CI runs on every PR: generate → build → unit tests, green on the trivial baseline
+- [x] The app target launches a native macOS window at the 14.0 deployment floor
+- [x] An XCUITest target exists and a placeholder UI test runs on a local GUI session

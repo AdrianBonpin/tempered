@@ -1,0 +1,291 @@
+name: Release
+
+# Builds the two published Tempered artifacts — aarch64 (arm64) and x86_64
+# single-arch DMGs — Developer-ID signs them with the hardened runtime,
+# notarizes and staples them, verifies both, and only then publishes them as a
+# GitHub Release with notes. Ticket 24; spec "Release".
+#
+# This file is deliberately thin: the arch/archive/sign/notarize/staple/verify
+# logic lives in scripts/release.sh and scripts/verify-release.sh, which a
+# maintainer can run on a Mac. What is here is the part that is truly
+# CI-specific — obtaining the secrets, importing the certificate, and
+# publishing — plus the fail-closed credential check that runs before anything
+# is compiled.
+#
+# HOW TO RUN
+#   Tag push:        git tag v0.1.0 && git push origin v0.1.0
+#   Manual:          Actions -> Release -> Run workflow, with `tag` set to an
+#                    existing tag (e.g. v0.1.0). The tag must already exist;
+#                    the workflow will not create one.
+#
+# SECRETS (Settings -> Secrets and variables -> Actions). Every `secrets.*`
+# reference in this file is an `env:` mapping: no secret is ever interpolated
+# into a `run:` body, echoed, or written into the repository, so none can leak
+# into a log. scripts/require-release-secrets.sh prints only their NAMES.
+#
+# Not every secret is used by one step. The four signing ones are read once each
+# (the fail-closed check); APPLE_SIGNING_IDENTITY is additionally passed to the
+# two steps that have to assert or sign with it, so it appears three times. The
+# three notarization ones are read once each by the fail-closed check and again
+# by the step that writes the key and proves App Store Connect accepts it.
+#
+#   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12
+#   APPLE_CERTIFICATE_PASSWORD   the password that .p12 was exported with
+#   APPLE_SIGNING_IDENTITY       "Developer ID Application: Name (TEAMID)"
+#   KEYCHAIN_PASSWORD            any throwaway password for the temp keychain
+#   APPLE_API_KEY                App Store Connect API Key ID
+#   APPLE_API_ISSUER             App Store Connect issuer UUID
+#   APPLE_API_KEY_CONTENT        contents of AuthKey_<KeyID>.p8
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release (e.g. v0.1.0)"
+        required: true
+        type: string
+
+# A release is not cancelled halfway: a half-built, half-published tag would be
+# worse than a slow one.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve the release tag
+        shell: bash
+        env:
+          EVENT_TAG: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          # `gh release create --verify-tag` and the notes generator both read
+          # the local tag refs, so make sure every tag is present.
+          git fetch --force --tags origin
+          if [ -n "${INPUT_TAG:-}" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$EVENT_TAG"
+          fi
+          case "$TAG" in
+            v*) ;;
+            *)
+              echo "::error::release tags must look like v1.2.3, got '${TAG}'" >&2
+              exit 1
+              ;;
+          esac
+          git rev-parse --verify --quiet "refs/tags/${TAG}" >/dev/null ||
+            { echo "::error::tag ${TAG} does not exist; create and push it first" >&2; exit 1; }
+          git rev-parse --verify --quiet HEAD >/dev/null
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "release tag: ${TAG} ($(git rev-parse --short HEAD))"
+
+      # Fail closed, before a single file is compiled: a release without working
+      # Developer ID and notarization credentials must produce nothing at all,
+      # because nothing it produced could be published.
+      - name: Require the seven signing and notarization secrets
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+        run: ./scripts/require-release-secrets.sh
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Toolchain versions
+        run: |
+          xcodebuild -version
+          xcodegen --version
+          swift --version
+
+      - name: Import the Developer ID certificate into a throwaway keychain
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        # One command per line, deliberately: two commands joined on one line
+        # is still valid shell (`base64 … security …` just passes `security` to
+        # base64 as an operand), so neither YAML parsing nor `bash -n` catches
+        # it — only running the step does.
+        run: |
+          set -euo pipefail
+          KEYCHAIN="tempered-signing.keychain-db"
+          base64 --decode <<< "$APPLE_CERTIFICATE" > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          EXISTING="$(security list-keychain -d user | tr -d ' \"')"
+          # shellcheck disable=SC2086 # word splitting is the point: the list
+          security list-keychain -d user -s "$KEYCHAIN" $EXISTING
+          rm -f "$RUNNER_TEMP/cert.p12"
+          # The imported certificate must actually provide the identity we sign
+          # with; a stale or expired .p12 would otherwise only fail much later,
+          # after notarization has already been attempted.
+          security find-identity -v -p codesigning | tee "$RUNNER_TEMP/identities.txt"
+          if ! grep -qF "$APPLE_SIGNING_IDENTITY" "$RUNNER_TEMP/identities.txt"; then
+            echo "::error::the imported certificate does not provide APPLE_SIGNING_IDENTITY; the build could only be ad-hoc signed" >&2
+            exit 1
+          fi
+
+      - name: Prepare the notarization API key
+        shell: bash
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+        run: |
+          set -euo pipefail
+          KEY_PATH="$RUNNER_TEMP/private_keys/AuthKey_${APPLE_API_KEY}.p8"
+          mkdir -p "$(dirname "$KEY_PATH")"
+          # Apple's PEM parser wants a terminating newline, which `gh secret set`
+          # strips from the stored value: write one explicitly.
+          printf '%s\n' "$APPLE_API_KEY_CONTENT" > "$KEY_PATH"
+          {
+            echo "APPLE_API_KEY=${APPLE_API_KEY}"
+            echo "APPLE_API_ISSUER=${APPLE_API_ISSUER}"
+            echo "APPLE_API_KEY_PATH=${KEY_PATH}"
+          } >> "$GITHUB_ENV"
+          # Prove the credentials are accepted NOW, not after a 40-minute build
+          # and a failed notarization. A transient network error is retried; a
+          # rejected key fails the job here.
+          attempt=1
+          while :; do
+            if xcrun notarytool history --key "$KEY_PATH" \
+              --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" >/dev/null; then
+              echo "notarization credentials accepted by App Store Connect"
+              break
+            fi
+            if [ "$attempt" -ge 3 ]; then
+              echo "::error::App Store Connect rejected the notarization credentials (APPLE_API_KEY / APPLE_API_ISSUER / APPLE_API_KEY_CONTENT)" >&2
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+            sleep 15
+          done
+
+      # Archive (per arch) -> sign -> verify -> notarize -> staple -> verify.
+      # Every artifact is verified before the next step can publish it, and the
+      # script writes exactly the verified DMG paths to .build/release/artifacts.txt.
+      - name: Build, sign, notarize, staple and verify both DMGs
+        shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          # APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_PATH were written
+          # to $GITHUB_ENV by the previous step, so they are already in this
+          # step's environment.
+        run: ./scripts/release.sh
+
+      # The release assertion, restated on the exact files about to be uploaded:
+      # Authority=Developer ID Application, hardened runtime and secure timestamp
+      # on the app, a stapled ticket Gatekeeper accepts, and the minimal
+      # entitlement set — nothing. An ad-hoc-looking build fails here.
+      - name: Assert Developer ID authority on both artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          # bash 3.2 on the runners has no `mapfile`.
+          ARTIFACTS=()
+          while IFS= read -r line; do
+            if [ -n "$line" ]; then ARTIFACTS+=("$line"); fi
+          done < .build/release/artifacts.txt
+          if [ "${#ARTIFACTS[@]}" -ne 2 ]; then
+            echo "::error::expected two DMGs, got ${#ARTIFACTS[@]}" >&2
+            exit 1
+          fi
+          ./scripts/verify-release.sh --require-notarized "${ARTIFACTS[@]}"
+          for artifact in "${ARTIFACTS[@]}"; do
+            codesign -dv --verbose=4 "$artifact" 2>&1 | grep -E '^(Authority|Timestamp)=' || true
+          done
+
+      - name: Keep the verified DMGs as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tempered-dmgs
+          path: |
+            .build/release/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+      # Publication is last, so a failed verification cannot be followed by a
+      # release. gh creates the release as a draft, uploads the assets, then
+      # publishes — the assets are attached before anyone can download them.
+      - name: Publish the GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # The script printed exactly the artifacts it verified; upload those and
+          # nothing else. (bash 3.2 on the runners has no `mapfile`.)
+          ARTIFACTS=()
+          while IFS= read -r line; do
+            if [ -n "$line" ]; then ARTIFACTS+=("$line"); fi
+          done < .build/release/artifacts.txt
+          if [ "${#ARTIFACTS[@]}" -ne 2 ]; then
+            echo "::error::expected two verified DMGs, got ${#ARTIFACTS[@]}" >&2
+            exit 1
+          fi
+          VERSION="${RELEASE_TAG#v}"
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "Tempered ${VERSION}."
+            echo
+            echo "Two single-arch disk images. Download the one that matches your Mac:"
+            echo
+            echo "| Mac | Download |"
+            echo "| --- | --- |"
+            for artifact in "${ARTIFACTS[@]}"; do
+              case "$artifact" in
+                *-arm64.dmg) echo "| Apple silicon (M1 and later) | \`$(basename "$artifact")\` |" ;;
+                *-x86_64.dmg) echo "| Intel | \`$(basename "$artifact")\` |" ;;
+              esac
+            done
+            echo
+            echo "Each image is Developer ID signed with the hardened runtime, notarized by"
+            echo "Apple, and stapled, so it opens without a Gatekeeper warning. To check a"
+            echo "download yourself, without needing any secret:"
+            echo
+            echo '```sh'
+            echo "./scripts/verify-release.sh --require-notarized ~/Downloads/Tempered-${VERSION}-arm64.dmg"
+            echo '```'
+            echo
+            echo "---"
+            echo
+          } > "$NOTES"
+          gh release create "$RELEASE_TAG" \
+            --repo "$REPO" \
+            --title "Tempered ${VERSION}" \
+            --notes "$(cat "$NOTES")" \
+            --generate-notes \
+            --verify-tag \
+            "${ARTIFACTS[@]}"
+          echo "published: ${RELEASE_TAG}"

@@ -41,3 +41,4 @@ stabilizes), 20←15+16 (document reuses their write paths and validation).
 Open questions from the spec and their homes: bundle identifier → 24;
 hosted XCUITest viability → 23; entitlements → 24. Auto-update and a
 second demo device stay out of scope (owner: user, post-v1).
+**Spec state:** done

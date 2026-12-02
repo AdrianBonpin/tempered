@@ -1,0 +1,69 @@
+name: CI
+
+# Pull-request gate: check the bundled layout against its vendored firmware
+# source, check the app icon's slots against the committed master, lint, generate
+# the project, build, run unit tests. Mirrors scripts/check.sh stage for stage, but
+# as separate steps so each keeps its own name in the CI log; keep the two in
+# step.
+# XCUITest is deliberately absent — macOS UI tests need a GUI login session
+# (see AGENTS.md). Hosted-runner viability is recorded there too: the images do
+# provision the automation a session needs, but the small virtual display makes
+# geometry-sensitive steps fail only on CI, so the suite lives in a
+# `workflow_dispatch`-only workflow (`.github/workflows/ui-tests.yml`) rather than in
+# this gate. Ticket 23 owns the attempt.
+
+on:
+  pull_request:
+  push:
+    branches: [prod]
+
+# The runner has no signing certificate, and does not need one: ad-hoc signing
+# keeps generate/build/test working, exactly as on a fresh machine. The build
+# scripts detect a development identity for local use; this pins CI to the
+# no-certificate fallback so it cannot change silently (scripts/_common.sh).
+# The machine-wide test lock needs python3 and a writable $HOME; both exist on the
+# runner, and with a single job the lock is acquired immediately (no waiting).
+env:
+  TEMPERED_CODE_SIGN_IDENTITY: none
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generate-build-test:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Toolchain versions
+        run: |
+          xcodebuild -version
+          xcodegen --version
+          swift --version
+
+      - name: Bundled layout staleness check
+        run: ./scripts/layout-codegen.sh --check
+
+      # The app icon's macOS slots, from the committed 1024 master: a missing or
+      # wrong-sized slot is a red build rather than a blank Dock tile.
+      - name: App icon slots check
+        run: ./scripts/icon-codegen.sh --check
+
+      # Source guards that cannot run inside the app-hosted test bundle: the
+      # Frame codec imports nothing, and no test reads the checkout at run time.
+      - name: Lint
+        run: ./scripts/lint.sh
+
+      - name: Generate project
+        run: ./scripts/generate.sh
+
+      - name: Build
+        run: ./scripts/build.sh
+
+      - name: Unit tests
+        run: ./scripts/test.sh

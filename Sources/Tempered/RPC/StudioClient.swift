@@ -112,7 +112,17 @@ actor StudioClient {
     /// Never blocks the caller's thread: it suspends until the reply, the
     /// keyboard's typed error, the request's timeout or the link's death, and
     /// throws the matching `StudioError`.
-    func request(_ request: Zmk_Studio_Request) async throws -> Zmk_Studio_RequestResponse {
+    ///
+    /// - Parameter timeout: this one request's budget, when it differs from
+    ///   `configuration.requestTimeout`. Only **Restore Stock Settings** has one today
+    ///   (`configuration.resetSettingsTimeout`), because a request that rewrites every
+    ///   editable subsystem's NVS may legitimately outlive the everyday timeout. Passed to
+    ///   the injected `DeadlineScheduling` like the global one, so the policy is provable
+    ///   without waiting.
+    func request(
+        _ request: Zmk_Studio_Request,
+        timeout: Duration? = nil
+    ) async throws -> Zmk_Studio_RequestResponse {
         startPumpIfNeeded()
         try checkCanSend(request)
 
@@ -127,9 +137,9 @@ actor StudioClient {
         let frame = FrameCodec.encode(payload)
 
         return try await withCheckedThrowingContinuation { continuation in
-            let timeout = configuration.requestTimeout
-            let deadline = deadlines.arm(timeout: timeout) { [weak self] in
-                await self?.expire(requestID, after: timeout)
+            let budget = timeout ?? configuration.requestTimeout
+            let deadline = deadlines.arm(timeout: budget) { [weak self] in
+                await self?.expire(requestID, after: budget)
             }
             inFlight[requestID] = InFlight(continuation: continuation, deadline: deadline)
             enqueueWrite(frame, requestID: requestID)

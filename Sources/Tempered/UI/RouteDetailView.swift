@@ -32,19 +32,23 @@ struct RouteDetailView: View {
                         } else if route == .behaviours {
                             // Ticket 16: the runtime-behaviour pool, its
                             // per-kind availability and the form generated
-                            // from the keyboard's own ConfigSchema. Combos
-                            // (15) keeps the shell note until its ticket
-                            // lands.
+                            // from the keyboard's own ConfigSchema.
                             BehavioursView(session: session)
+                        } else if route == .combos {
+                            // Ticket 15: the sparse combo pool and the add/edit
+                            // form. Its model loads keyed on
+                            // `session.documentGeneration`, because
+                            // `combos.get_combos` is a **secured** handler too —
+                            // a route that opened while the keyboard was locked got
+                            // `UNLOCK_REQUIRED`, and the unlock has to re-read it.
+                            CombosView(session: session)
                         } else {
-                            // Ticket 15's Combos route goes here, and its model
-                            // must load keyed on `session.documentGeneration` the
-                            // way the Keymap and Behaviours routes do:
-                            // `combos.get_combos` is a **secured** handler too, so
-                            // a route that opened (or was already open) while the
-                            // keyboard was locked got `UNLOCK_REQUIRED` and needs
-                            // the unlock to re-read it. Combos has no model yet,
-                            // so there is nothing to key today.
+                            // Every route now has a content view of its own
+                            // (`KeymapRouteView`, `CombosView`, `BehavioursView`),
+                            // so this card is the shell's fallback for a route that
+                            // is open but has nothing to fill it yet. It stays
+                            // deliberately: a new route case must open onto an
+                            // honest note rather than a blank pane.
                             openCard
                         }
                     }

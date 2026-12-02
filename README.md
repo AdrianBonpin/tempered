@@ -11,7 +11,9 @@
 **Tempered** edits ZMK keyboards over BLE or USB: keymaps, combos, and runtime
 behaviours, drawn against the keyboard's real Physical Layout, with
 quick-assign, plain-English behaviour tooltips, Export / Import / Reset of the
-full editable state as diffable JSON, and a **Demo Mode** that runs the whole
+full editable state as diffable JSON, **Profiles** that keep a named snapshot in
+the app, **battery** and a **Keyboard Test** read from channels the platform
+exposes but the protocol has no word for, and a **Demo Mode** that runs the whole
 editor against a synthetic Temper with no hardware attached.
 
 It is written in Swift 6 / SwiftUI with AppKit interop where the platform
@@ -20,9 +22,9 @@ WebView and no web UI. The ZMK Studio wire protocol is unchanged — Tempered is
 client, not a firmware change.
 
 Tempered is under active development and has no public release yet. The
-governing design document is
-[the Tempered spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md);
-the vocabulary is in [GLOSSARY.md](GLOSSARY.md).
+governing design documents are [the v1 spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md)
+and [the v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md); the
+vocabulary is in [GLOSSARY.md](GLOSSARY.md).
 
 ---
 
@@ -30,6 +32,11 @@ the vocabulary is in [GLOSSARY.md](GLOSSARY.md).
 
 - [Why another ZMK client](#why-another-zmk-client)
 - [What Tempered does](#what-tempered-does)
+- [Profiles](#profiles)
+- [Settings](#settings)
+- [Battery](#battery)
+- [The Keyboard Test](#the-keyboard-test)
+- [Choosing a keycode](#choosing-a-keycode)
 - [Demo Mode](#demo-mode)
 - [What it works against](#what-it-works-against)
 - [Requirements](#requirements)
@@ -76,11 +83,17 @@ The web client is not replaced. It remains the fallback, untouched.
   edit, and remove combos (key positions, binding, timeout, prior-idle, layer
   mask, slow-release) and create hold-tap and sticky-key behaviours, with slot
   identity and per-kind availability shown truthfully.
+- **Profiles**: save the connected session's full editable state under a name,
+  icon and colour, then apply it again in one click through the same validated
+  path Import uses. Profiles live in the app's own data store, export to files,
+  and import with no keyboard connected.
 - **Layers** selectable, creatable, and removable within the bounds the firmware
   reports — never a layer the keyboard cannot hold.
 - **Save and Discard Unsaved Changes** always visible when changes exist, driven
   by the firmware's unsolicited notification, with a warning on quit or
-  disconnect while changes are unsaved.
+  disconnect while changes are unsaved. **Disconnect** ends the session from the
+  toolbar or the app menu, raising the same confirm when there are Unsaved
+  Changes.
 - **Export / Import / Reset** in the right rail: Export writes the full editable
   state as versioned, diff-stable JSON; Import validates a document against the
   connected keyboard before applying anything; Reset restores Stock Settings
@@ -90,11 +103,239 @@ The web client is not replaced. It remains the fallback, untouched.
   drives every keycap and every plain-English sentence, so the two cannot
   disagree. It persists under `modifierDisplay` in the app's own preferences
   (`UserDefaults`), while Profiles and exported documents stay files on disk.
+- **Read what the platform exposes** rather than inventing protocol features: the
+  keyboard's battery over the Bluetooth Battery Service, and keystrokes for the
+  **Keyboard Test** through IOKit HID — each device-scoped, consent-first where
+  consent is needed, and honest when absent ([ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md)).
 - **Degrade gracefully**: on a stock ZMK keyboard, fork-only routes are absent or
   visibly disabled rather than broken. Transport drops are surfaced with
   reconnect offered; protocol errors become visible errors, never a hang.
 - **Be fully navigable** by VoiceOver: the key canvas carries labels, values,
   actions, and row and layer rotors.
+
+## Profiles
+
+A **Profile** is a named, icon- and colour-marked snapshot of one keyboard's full
+editable state. It is not a copy of the keyboard's live state and it is not stored
+on the keyboard: it is *restorable input*, offered back to a keyboard through the
+same validated path as Import ([ADR 0003](docs/adr/0003-profiles-stored-app-side.md)).
+Nothing in the app tracks which Profile is "active", because nothing may.
+
+**What is in one.** The payload is exactly what an exported document holds — the
+keymap, its bindings, its combos, its runtime behaviours — wrapped in a
+schema-versioned envelope: title, icon, colour, the origin keyboard's name, a
+creation date, and a stable id. Creating one snapshots the connected session, and
+its payload is the payload Export would have written.
+
+**Where they live.** In the app's own data store, never inside a folder macOS
+protects:
+
+```
+~/Library/Application Support/Tempered/Profiles/profiles.json
+```
+
+One schema-versioned JSON container holds the whole list — not one file per
+Profile — so a list-shaped change (create, rename, duplicate, delete) is always
+one write. Writes are atomic: the store writes a sibling `profiles.json.tmp` and
+replaces the live file in one step, so a crash mid-save leaves the *previous*
+store whole. A first run has no file and that is the empty state, not an error; a
+file this build cannot read refuses whole, with a named reason, and the app still
+launches and says so in the Profiles section.
+
+**In the sidebar.** Profiles is the sidebar's third section, under Session and
+Editor. Rows carry their icon, colour and title; a popover on a row renames,
+re-icons, re-colours, duplicates and deletes. Icons come from a curated SF
+Symbols set and colours from the design-token palette — never a free-form image
+or colour picker. Deleting asks first and names what it drops: the stored
+Profile, never anything on the keyboard. A duplicate is independent, with "Copy"
+in its title.
+
+**Applying one.** One click validates the whole stored payload against the
+connected keyboard, then writes through the same applier Import uses — which
+means the result is **Unsaved Changes** in RAM, and only an explicit Save puts it
+in NVS. Any mismatch refuses the whole Profile with named reasons and leaves the
+keyboard untouched; a Profile made on one keyboard, offered to another, either
+validates cleanly or refuses, never partially. Applying over existing Unsaved
+Changes confirms first, naming what it overwrites. An apply is not one undoable
+step, exactly like Import: `⌘Z` still walks back binding edits only.
+
+**Files.** Exporting a Profile writes it through the standard save panel as
+JSON — a Profile titled `Travel board` suggests `Travel-board-profile.json`.
+Import works with **no keyboard connected**: the file is checked against itself
+(schema version, and whether it is one self-consistent keymap) and refused whole
+with named reasons if not, and the import surface says plainly that full
+validation against a keyboard happens at apply time. Import also accepts a bare
+keymap document — what the right rail's Export writes — filling the envelope from
+the facts the file carries. Offline and connected imports land in the same list,
+and a Profile created offline applies later through the same validated path as
+any other.
+
+## Settings
+
+The standard macOS Settings scene, ⌘,. v2 has exactly one preference, **Modifier
+display**, so the pane is one question with three answers:
+
+| Convention | `&kp LGUI` keycap | `&mt LGUI A` sentence |
+| --- | --- | --- |
+| Icons (macOS) — the default | `⌘` | `Mod Tap: Hold = ⌘, Tap = A` |
+| Icons (Windows) | `⊞` | `Mod Tap: Hold = ⊞, Tap = A` |
+| Text — v1's spellings | `LGUI` | `Mod Tap: Hold = Left GUI, Tap = A` |
+
+The preference drives the label layer, so a keycap label *and* the plain-English
+sentence beside it render whatever is chosen — no surface can pick its own
+convention and disagree with the keycap next to it. There is no Apply button: the
+click is the write, and the change reaches an editor that is already on screen.
+
+It is a preference, not a document: one string under `modifierDisplay` in the
+app's own `UserDefaults`, which is why it survives a relaunch without being a
+file. Profiles and exported documents stay on disk (see [Profiles](#profiles)).
+
+## Battery
+
+During a Bluetooth LE session the Session section shows the keyboard's battery.
+The first read happens when the session becomes live and a **Refresh** control
+asks for another; both run *inside* the session that already exists, over the
+link it already owns, and take the link's one ATT transaction slot so no Studio
+Frame is in flight while a level is read. Tempered never opens or wakes a
+Bluetooth link to check battery ([ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md)).
+
+**Every channel, not the first one.** The read enumerates every Battery Service
+instance on the link and renders each distinctly — the half the Mac is connected
+to, plus each per-half proxy channel the firmware publishes — because a split
+keyboard legitimately has more than one and "first characteristic wins" would
+label a half's level as the keyboard's.
+
+**What absence says.** Three different facts, three different sentences:
+
+| Session | What the Session section says |
+| --- | --- |
+| Firmware serves no Battery Service | "Battery not reported by this firmware" |
+| USB CDC-ACM serial — a tty has no Battery Service | "No battery channel over this connection" |
+| A Synthetic Device | nothing: Demo Mode does not pretend to have a battery |
+
+A reported `0%` is labelled as ambiguous rather than printed bare: ZMK's central
+half reports 0 for a peripheral it has not heard from, so `0%` may mean this
+battery is flat or that the other half is not connected.
+
+**Firmware prerequisite for a Temper.** A Temper needs the battery config flip in
+its own repository before it serves a level over the host-facing (LEFT) half:
+the BLE Battery Service, split battery-level fetching, and the per-half battery
+proxy, with the peripheral half's image untouched. It landed in
+`temper-case-and-config` as
+[PR #52](https://github.com/AdrianBonpin/temper-case-and-config/pull/52),
+squash-merged as
+[`e83f976`](https://github.com/AdrianBonpin/temper-case-and-config/commit/e83f976cf7acd269a96f0b9c3c1b5025e2172931),
+with both halves flashed from the same build; this repository's
+[ticket 05](docs/tickets/tempered-v2/05-firmware-battery-flip.md) records the
+config readback and the on-hardware confirmation. Stock ZMK serves the Battery
+Service by default, so a stock board needs nothing.
+
+The trade-off that config flip re-opens — a battery read can wake the keyboard —
+was accepted, and the reasoning is recorded where the old rationale stood, in that
+repository's own words rather than restated here:
+[PR #52](https://github.com/AdrianBonpin/temper-case-and-config/pull/52) rewrote
+the conf comment in `boards/shields/temper/temper_left.conf`, and it stands at
+[`e83f976`](https://github.com/AdrianBonpin/temper-case-and-config/commit/e83f976cf7acd269a96f0b9c3c1b5025e2172931).
+
+## The Keyboard Test
+
+The **Keyboard Test** is a route in the Editor section: the keymap canvas, lit by
+the keys a person actually presses on the keyboard being edited. It is offered
+during a live session over a cable **and** over Bluetooth, and it is absent — not
+disabled — in Demo Mode and with no session, because a Synthetic Device has no
+HID device and there would be nothing to test.
+
+**Consent first, in context.** The test reads keystrokes through IOKit HID, which
+macOS gates behind **Input Monitoring** (`kTCCServiceListenEvent`). That is a
+user consent, not an entitlement. Opening the route pre-flights the current
+answer without prompting, then asks in context — or, when the answer is already
+"no", offers the exact System Settings pane, because asking again will not
+re-prompt. Nothing requests input permission at launch, at connect, or anywhere
+else in the app.
+
+**Scoped to this keyboard, never seizing it.** Over USB the test joins the
+session's serial port to the parent USB device's HID interfaces by location id —
+usually two, the keyboard collection and the consumer collection, which is what
+makes media keys glow. Over Bluetooth it can only look at the virtual HID node
+macOS publishes, and the registry states nothing that links that node to the
+peripheral on the desk, so **every** Bluetooth node is confirmed by a press:
+"press a key to confirm the keyboard", with the first interface that reports a
+keystroke becoming the one the test follows. A device held by another app is
+reported as seized, a keyboard with no HID presence here says so, and a capture
+that cannot start says that too — the surface is never blank. Tempered never
+seizes a keyboard and has no global, device-blind capture.
+
+**Usage-level, and honest about it.** A press glows every keycap on the visible
+layer whose binding produces that HID *usage*; when two keys share a binding both
+glow and the surface says why. The **layer** on screen is *inferred*, never read —
+the protocol carries no active-layer notification — so a held layer key narrows
+the candidate layer by which bindings could have produced the press. The drawn
+layer's chip carries an `inferred` badge with the press that forced it explained
+beside it, rather than being drawn as though it had been read; the VoiceOver name
+says it too (`NAV — inferred`). Bindings that emit nothing observable — `&trans`,
+`&none`, and every layer-switch behaviour — are named as unobservable in the
+surface's own copy rather than left as keys that never light.
+
+**What has been verified, and what has not.** Every decision above is a value
+proven by unit tests with the HID driver absent, and the driver decides nothing.
+Real capture has *not* yet been confirmed on hardware: the Bluetooth
+peripheral→virtual-HID-node mapping is still an open question in the
+[v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md#open-questions), which
+is exactly why every Bluetooth node is confirmed by a press and why an
+unrecognised transport string degrades to "no Bluetooth HID node" instead of a
+guess. A reliable mapping would buy a shorter path, not a different verdict.
+
+## Choosing a keycode
+
+### Every keycode has a name
+
+The keycode catalogue names every keycode ZMK defines, and a completeness test
+pins it against ZMK's published list so a future keycode cannot silently miss
+the tables: the standard keyboard page including the keypad, F13–F24 and the
+locks; ZMK's own extensions (`K_PP`, `K_STOP2`, `K_PREVIOUS`, `K_NEXT`,
+`K_EJECT`, the volume / mute / WWW aliases); the consumer page; the generic-desktop
+power keys; and the shifted aliases.
+
+That is why `&kp K_PP` reads **Play/Pause** — on the keycap, in tooltips, and
+inside the sentence beside it — and never as raw hex. Modifier-wrapped values
+decode per ZMK's encoding, whose modifier bits sit above the page: `&kp
+LS(NUMBER_1)` (which is what `&kp EXCL` compiles to) reads `!`, not `1`. Bare-id
+lookup is page-aware, so a bare consumer usage is never read as a keyboard key
+(the two pages overlap: `0xE2` is Left Alt on one and Mute on the other). A usage
+the catalogue genuinely cannot name reads **Unknown usage**, with its raw value in
+technical micro copy (`KP 0x700A5`) — hex is never the primary label.
+
+The eight modifiers themselves follow [Modifier display](#settings), so the same
+binding can read `⌘`, `⊞` or `LGUI` — but never a different *key*.
+
+### The Key Selector
+
+There is one way to pick a keycode: the **Key Selector**, a modal opened from the
+keycode parameter control in the editor and in the Combos route. The flat keycode
+menu is gone. The selector has two view modes, toggled in its header, sharing one
+catalogue and one write path:
+
+- **List** — every keycode this parameter admits, grouped and searchable.
+- **Keyboard** — a drawn HID reference keyboard (modifier row, function row,
+  letters, digits, navigation, keypad, media strip) where clicking a key picks
+  it. This board is **hand-authored data for the selector**, not the keyboard's
+  Physical Layout and not generated from any firmware geometry; the canvas is the
+  surface that draws the real thing. A key this parameter would not write back is
+  drawn in place and disabled, with the reason, rather than omitted.
+
+Search matches short spellings, plain spellings, and every alias ZMK publishes,
+plus the words a keymap owner actually searches by — `cmd` finds `LGUI`, `play`
+finds the media keys. It deliberately stays on the catalogue's words under every
+modifier convention: what a key *is* is not a preference, and a `⌘` glyph is
+neither typeable nor ZMK's name for the key.
+
+What the selector offers is what the parameter path both writes and reads back as
+itself, which is why the list is not literally every catalogue row: ZMK's 24
+modifier-wrapped aliases (`!` is `LS(NUMBER_1)`, and a keycode parameter carries
+one usage) and rows this keyboard's bounds would rename are not offered, because
+offering one would put a different key on the wire than the row named. Picking
+writes through the existing parameter path, participates in the existing undo,
+and leaves quick-assign's auto-advance unchanged.
 
 ## Demo Mode
 
@@ -200,7 +441,11 @@ The suite is organised around one public interface per significant module:
 | Synthetic Device | Client correctness against a faithful server; the fixture for the two seams above and for the UI flows |
 | Device model + capability degradation | Route availability and client-side validation derived from a probed capability set |
 | Keymap document | Export/import round-trip: format stability, diff stability, reject-invalid-without-partial-apply |
-| XCUITest on Demo Mode | The joined-up UI: connect-to-demo, quick-assign + auto-advance, combo add/edit, the unsaved-changes flow, export/import round-trip |
+| Profile store + document | Store round-trip, atomic write, offline structural validation, whole-document refusal, the corrupted-store and empty states, and the Profile file round-trip |
+| Keycode catalogue | Completeness against ZMK's published keycode list, modifier-wrapped decoding, page-aware bare ids, the unknown-usage fallback, and the search aliases |
+| Battery decisions | Every Battery Service instance kept distinct, the two honest absences, the `0%` ambiguity, and the gate that no read exists outside a live Bluetooth session |
+| Keyboard Test decisions | Consent, scoping, capture, glow, inferred layers and unobservable bindings — every verdict driven with the HID driver absent |
+| XCUITest on Demo Mode | The joined-up UI: the nine flows in `Tests/TemperedUITests/CriticalFlows.swift` (see [AGENTS.md](AGENTS.md#xcuitest-needs-a-gui-login-session)) |
 
 Expected values are derived independently — golden frames from the documented
 grammar, persona scripts, round-tripped documents — rather than from mocks of
@@ -214,7 +459,12 @@ but not a hosted-runner assumption. See [AGENTS.md](AGENTS.md).
 `scripts/check.sh` is the gate CI runs, stage for stage: it checks the committed
 generated data against its source (the bundled Physical Layout, and the app
 icon's macOS slots against the committed master), lints, generates the project,
-builds and runs the unit tests, failing on the first red stage.
+builds and runs the unit tests, failing on the first red stage. The lint stage is
+six source guards, not a style pass: the Frame codec imports nothing, no test
+reads the checkout, the critical flows resolve, the Key Selector's drawn keyboard
+stays authored data, no test class declares one test name twice, and the Keyboard
+Test never seizes a device or imports IOKit into a decision. [AGENTS.md](AGENTS.md)
+keeps the list with the reasons.
 
 ## Release
 
@@ -368,10 +618,13 @@ Writes land in RAM immediately and are live on the next keypress; NVS only on
 indicator is therefore driven by firmware truth, not by the client's own
 bookkeeping.
 
-Tempered's own state is kept apart from the keyboard's: Profiles and exported
-documents are versioned JSON files in app data, and the Settings pane's one
-preference is a single `UserDefaults` key (`modifierDisplay`) — a preference, not
-a document.
+Tempered's own state is kept apart from the keyboard's, and apart from each
+other: Profiles are one schema-versioned JSON container at
+`~/Library/Application Support/Tempered/Profiles/profiles.json`; exported
+documents are ordinary JSON files the user chooses a home for; and the Settings
+pane's one preference is a single `UserDefaults` key (`modifierDisplay`) — a
+preference, not a document. None of the three is ever treated as the keyboard's
+live state; applying a Profile ends in Unsaved Changes like any Import.
 
 ### Validation the client owes
 
@@ -448,12 +701,20 @@ gridline is a Tailwind app, and no class strings come with them. The values, wit
 the gridline source for each, the font decision, and the icon pipeline, are in
 [docs/design-tokens.md](docs/design-tokens.md).
 
-**Information architecture** — Keychron Launcher's shell: sidebar routes (Keymap
-/ Combos / Behaviours), centre canvas, right rail (Physical Layout selector,
-Export / Import / Reset, Save / Discard), bottom Behaviour Picker. One
-substitution is forced: Launcher's bottom panel is a flat QMK keycode palette,
-which cannot express a ZMK binding, so it becomes a behaviour and parameter
-picker populated from firmware metadata.
+**Information architecture** — Keychron Launcher's shell, re-sectioned: a sidebar
+in three sections — **Session** (the keyboard in front of you: its facts, lock
+state and battery), **Editor** (what you change on it: Keymap / Combos /
+Behaviours / Keyboard Test) and **Profiles** (what you kept from it) — a centre
+canvas, a right rail (Physical Layout selector, Export / Import / Reset, Save /
+Discard) that collapses behind a visible toggle so the canvas can take the full
+width, and the bottom Behaviour Picker. Two substitutions are forced. Launcher's
+bottom panel is a flat QMK keycode palette, which cannot express a ZMK binding, so
+it becomes a behaviour and parameter picker populated from firmware metadata; and
+choosing the keycode *inside* a binding is the [Key Selector](#the-key-selector)'s
+job, not a menu. On the canvas, keycaps keep a small proportionate gap that is a
+rendering inset — the firmware's Physical Layout geometry is untouched and
+remains authoritative — and every layer-switch binding carries a marker, with a
+"held open by" note on the layer it holds open.
 
 ## Repository layout
 
@@ -468,8 +729,8 @@ picker populated from firmware metadata.
 ├── assets/icon/                  # icon masters: tempered.svg, tempered.icon, tempered-1024.png
 ├── docs/
 │   ├── adr/                      # architecture decision records
-│   ├── superpowers/specs/        # the governing spec
-│   └── tickets/tempered-native-client/   # implementation tickets
+│   ├── superpowers/specs/        # the governing specs (v1 and v2)
+│   └── tickets/                  # implementation tickets, v1 and v2
 ├── firmware/                     # pinned Temper devicetree, vendored (firmware/README.md)
 ├── project.yml                   # XcodeGen source of truth (ADR 0001)
 ├── proto/zmk/                    # pinned ZMK Studio protos, vendored (proto/README.md)
@@ -480,9 +741,10 @@ picker populated from firmware metadata.
 ```
 
 `Tempered.xcodeproj` and build products are generated artefacts and are not
-committed. The repository is being filled in to this shape: the XcodeGen spec,
-helper scripts, and app sources arrive with the skeleton work tracked in
-[docs/tickets](docs/tickets/tempered-native-client/README.md).
+committed. Everything else in that shape is the shipped tree; the build order
+that produced it is recorded ticket by ticket under
+[docs/tickets](docs/tickets/tempered-native-client/README.md) (v1) and
+[docs/tickets/tempered-v2](docs/tickets/tempered-v2/README.md) (v2).
 
 ## Documentation
 
@@ -491,8 +753,12 @@ helper scripts, and app sources arrive with the skeleton work tracked in
 | [GLOSSARY.md](GLOSSARY.md) | The words this project uses — and the ones it refuses |
 | [ADR 0001](docs/adr/0001-xcodegen-managed-project.md) | Why the Xcode project is generated from `project.yml` |
 | [ADR 0002](docs/adr/0002-capability-probing-not-version-gating.md) | Why features are probed, never version-gated |
-| [The spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md) | Problem, solution, constraints, seams, and open questions |
-| [Implementation tickets](docs/tickets/tempered-native-client/README.md) | The build order, ticket by ticket |
+| [ADR 0003](docs/adr/0003-profiles-stored-app-side.md) | Why Profiles are stored app-side, and what that amends |
+| [ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md) | Why battery and the Keyboard Test read platform channels outside the protocol |
+| [The v1 spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md) | Problem, solution, constraints, seams, and open questions |
+| [The v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md) | Profiles, Settings, battery, the Keyboard Test, and the editor's rough edges |
+| [v1 tickets](docs/tickets/tempered-native-client/README.md) | The v1 build order, ticket by ticket |
+| [v2 tickets](docs/tickets/tempered-v2/README.md) | The v2 build order, ticket by ticket |
 | [AGENTS.md](AGENTS.md) | Commands, GUI-session requirement, branching conventions |
 
 ## License

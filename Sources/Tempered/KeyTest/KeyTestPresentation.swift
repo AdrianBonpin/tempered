@@ -71,10 +71,10 @@ struct KeyTestPresentation: Equatable, Sendable {
     /// The card, with the two pieces of copy and everything a stage does not have defaulted
     /// away.
     ///
-    /// Most stages are a headline and a paragraph and nothing else — thirteen of the
-    /// reporter's cards pass `consent: nil, action: nil, code: nil, observation: nil` — so
-    /// the initialiser defaults them, and `nil` is said once here instead of thirteen times
-    /// at the call sites. A stage that has one of them still passes it by name.
+    /// Most stages are a headline and a paragraph and nothing else, so the initialiser
+    /// defaults `consent`, `action`, `code` and `observation` to `nil`: `nil` is said once
+    /// here instead of at every call site that has none of them. A stage that has one of them
+    /// still passes it by name, and nothing at a call site has to spell out an absence.
     init(
         stage: Stage,
         headline: String,

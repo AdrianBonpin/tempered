@@ -100,10 +100,11 @@ final class KeyboardTestModel {
     /// that (ADR 0004).
     /// - Parameter modifierDisplay: the Settings pane's convention, carried into the
     ///   document so this surface names modifiers the way every other one does (the editor
-    ///   passes the same value to the same loader). It is the caller's environment value,
-    ///   not a default, for the reason GLOSSARY's *Modifier display* gives: one choice, every
-    ///   surface.
-    func loadKeymap(using client: StudioClient, modifierDisplay: ModifierDisplay = .appDefault) async {
+    ///   passes the same value to the same loader). It is the caller's environment value, and
+    ///   deliberately **not** a default, for the reason GLOSSARY's *Modifier display* gives:
+    ///   one choice, every surface. The signature refuses the omission that made this surface
+    ///   the one that read macOS glyphs whatever the person had chosen.
+    func loadKeymap(using client: StudioClient, modifierDisplay: ModifierDisplay) async {
         do {
             let document = try await KeymapLoader.load(
                 using: client,

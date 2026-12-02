@@ -9,7 +9,7 @@
 **Seams:** Documentation — catches copy that names real behavior and links that resolve; misses nothing further (it is the description, not the behavior).
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/49
-**Tracker state:** blocked
+**Tracker state:** in_progress
 **Status:** in_progress
 
 - [ ] The README describes every v2 surface listed above, in the glossary's vocabulary, with no retired terms ("Routes", "preset", "offline mode").

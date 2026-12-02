@@ -120,6 +120,79 @@ final class KeymapAccessibilityTests: XCTestCase {
         )
     }
 
+    /// A layer key says so: the mark the canvas draws is in the accessibility
+    /// representation too, because a warning a VoiceOver user cannot hear is a warning
+    /// only half the users get.
+    ///
+    /// It rides in the **value**, not the label: the mark is a fact about the binding
+    /// (a rebind that removes the behaviour removes the mark), and ticket 22's rule is
+    /// that a binding lives in the value so a write never renames the element.
+    func testALayerKeySaysWhatHoldingItDoes() {
+        let marker = LayerSwitchMarker(
+            layerID: 0,
+            position: 30,
+            behaviourID: 6,
+            behaviourName: "Layer Tap",
+            kind: .layerTap,
+            opensLayerID: 1,
+            opensLayerName: "CTL"
+        )
+        let accessibility = KeycapAccessibility(
+            position: 30,
+            binding: "ESC, LT CTL, Layer Tap",
+            isSelected: false,
+            rowOrder: temperRowOrder(),
+            marker: marker
+        )
+
+        XCTAssertEqual(
+            accessibility.value,
+            "ESC, LT CTL, Layer Tap, holds CTL open while held",
+            "the value carries the marker, in the same breath as the binding it belongs to"
+        )
+        XCTAssertEqual(
+            accessibility.label,
+            "Key 30, row 4 of 4",
+            "the mark is not part of the key's name"
+        )
+        XCTAssertEqual(accessibility.marker, marker, "and the marker is readable, not only spoken")
+    }
+
+    /// Criterion 4, at the level the decision lives: a marked key offers exactly the
+    /// same actions as an unmarked one. The mark is paint, so nothing may gate an edit
+    /// on it.
+    func testAMarkedKeyOffersTheSameActionsAsAnyOther() {
+        let marker = LayerSwitchMarker(
+            layerID: 0,
+            position: 30,
+            behaviourID: 6,
+            behaviourName: "Layer Tap",
+            kind: .layerTap,
+            opensLayerID: 1,
+            opensLayerName: "CTL"
+        )
+        let marked = KeycapAccessibility(
+            position: 10,
+            binding: "A, MT LGUI, Mod Tap",
+            isSelected: false,
+            rowOrder: temperRowOrder(),
+            marker: marker
+        )
+        let unmarked = KeycapAccessibility(
+            position: 10,
+            binding: "A, MT LGUI, Mod Tap",
+            isSelected: false,
+            rowOrder: temperRowOrder()
+        )
+
+        XCTAssertEqual(marked.actions, unmarked.actions)
+        XCTAssertTrue(
+            marked.actions.contains(.assignBehaviour),
+            "a marked key is still assignable: the marker warns, it never blocks"
+        )
+        XCTAssertEqual(marked.hint, KeycapAccessibility.hintText)
+    }
+
     func testAKeycapOnAKeyboardWithNoRowsIsNamedByItsPositionAlone() {
         let accessibility = KeycapAccessibility(
             position: 4,

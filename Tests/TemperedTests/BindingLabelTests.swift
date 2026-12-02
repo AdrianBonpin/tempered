@@ -187,8 +187,10 @@ final class BindingLabelTests: XCTestCase {
         XCTAssertEqual(HIDUsageName.short(0x70), "BRI-")
 
         XCTAssertTrue(HIDUsageName.isNamed(0x39))
-        XCTAssertFalse(HIDUsageName.isNamed(0x9F))
-        XCTAssertEqual(HIDUsageName.short(0x9F), "0x9F", "an unnamed usage is the number it is")
+        XCTAssertTrue(HIDUsageName.isNamed(0x9F), "the completed keyboard page names Separator")
+        XCTAssertEqual(HIDUsageName.short(0x9F), "SEP")
+        XCTAssertFalse(HIDUsageName.isNamed(0xA5), "0xA5 is unassigned on the keyboard page")
+        XCTAssertEqual(HIDUsageName.short(0xA5), "0xA5", "an unnamed usage is the number it is")
         XCTAssertEqual(HIDUsageName.short(0x100), "0x100")
     }
 
@@ -229,12 +231,14 @@ final class BindingLabelTests: XCTestCase {
     }
 
     /// The hex fallback stays honest about the value the device sent: a usage the
-    /// table does not know is shown **as sent**, prefix and all, so a label can be
-    /// matched against the keyboard's own answer.
+    /// catalogue does not know is shown **as sent**, prefix and all, so a label
+    /// can be matched against the keyboard's own answer. (0x9F was this test's
+    /// example until the keyboard page was completed — it is `SEPARATOR` now, and
+    /// `KeycodeCatalogueTests` pins that. 0xA5 is still unassigned.)
     func testAnUnknownUsageShowsTheValueTheDeviceSent() {
-        XCTAssertEqual(HIDUsageName.short(0x9F), "0x9F")
-        XCTAssertEqual(HIDUsageName.short(0x7009F), "0x7009F", "unknown on the keyboard page, shown as sent")
-        XCTAssertFalse(HIDUsageName.isNamed(0x7009F))
+        XCTAssertEqual(HIDUsageName.short(0xA5), "0xA5")
+        XCTAssertEqual(HIDUsageName.short(0x700A5), "0x700A5", "unknown on the keyboard page, shown as sent")
+        XCTAssertFalse(HIDUsageName.isNamed(0x700A5))
 
         // Page 0x01 (Generic Desktop) is a page this client has no key names on:
         // masking 0x09 into the keyboard table would name a key the device never

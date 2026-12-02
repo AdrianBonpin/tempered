@@ -36,7 +36,17 @@ struct AppIconView: View {
 }
 
 /// The first-run screen: nothing is connected, so the app offers the two real
-/// transports and Demo Mode.
+/// transports and Demo Mode — in that order.
+///
+/// ## Your Keyboard first, Demo one click away
+///
+/// The screen used to lead with a Demo card tall enough to name all three
+/// personas, above the keyboard the person came to edit. Ticket 03 reversed that
+/// and compacted the card: the real transports are the screen's first section,
+/// and Demo is one line of copy and one button at the bottom, with the personas
+/// behind a picker beside the button (`DemoCard`). The order is
+/// `ConnectScreenLayout.sections`, not this file's own line order, so the value
+/// the seam test asserts is the value that renders.
 ///
 /// Both transport sections are live and honest. Bluetooth LE (ticket 17) scans
 /// filtered on the Studio service, lists the keyboards it found by their advertised
@@ -62,7 +72,10 @@ struct AppIconView: View {
 struct ConnectView: View {
     let session: EditorSession
     @Environment(\.temperTheme) private var theme
-    @State private var demoOption: DemoDeviceOption = .temper
+
+    /// The persona the demo card's picker is showing, by `DemoDeviceOption.id` —
+    /// the picker's selection type, and the only demo state this view owns.
+    @State private var demoPersonaID: String = DemoCard.default.selectionID
 
     /// Which transport's explanation is open, if any. One value rather than a
     /// flag per section, so two popovers cannot be open at once and the closed
@@ -73,9 +86,12 @@ struct ConnectView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
-                linkFailureBanner
-                demoCard
-                transports
+
+                // The rows the screen renders are the model's order, not a second
+                // list kept in step by hand (`ConnectScreenLayout`).
+                ForEach(ConnectScreenLayout.sections(hasLinkFailure: linkFailure != nil), id: \.self) { section in
+                    sectionView(section)
+                }
             }
             .frame(maxWidth: 620, alignment: .leading)
             .padding(.horizontal, 40)
@@ -95,6 +111,16 @@ struct ConnectView: View {
         return false
     }
 
+    /// One row of the screen, as `ConnectScreenLayout` ordered it.
+    @ViewBuilder
+    private func sectionView(_ section: ConnectSection) -> some View {
+        switch section {
+        case .linkFailure: linkFailureBanner
+        case .yourKeyboard: transports
+        case .demo: demoCard
+        }
+    }
+
     /// The dropped or failed link of a **real** keyboard, when there is one.
     ///
     /// `failureMessage` alone is not enough to tell the two failures apart: a Demo
@@ -106,12 +132,6 @@ struct ConnectView: View {
     private var linkFailure: (message: String, target: SessionLink)? {
         guard let message = session.failureMessage, let target = session.reconnectTarget else { return nil }
         return (message, target)
-    }
-
-    /// Whether the last attempt was a real keyboard, so the demo card leaves the
-    /// failure to the banner at the top instead of claiming it.
-    private var isTransportFailure: Bool {
-        linkFailure != nil
     }
 
     /// One more attempt at the keyboard that dropped. The session owns what an
@@ -195,73 +215,97 @@ struct ConnectView: View {
 
     // MARK: - Demo Mode
 
+    /// The compact Demo card: one line of copy, one persona in a picker, one
+    /// button.
+    ///
+    /// Everything it says and offers comes from `DemoCard` — the copy, the picker's
+    /// personas, the button's title and enablement, and whether a demo start's
+    /// failure is this card's to explain. The card names no persona of its own:
+    /// that is what keeps the three-row list this ticket retired from growing
+    /// back.
     private var demoCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+        let card = demoCardState
+
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text("DEMO MODE")
                     .temperMicro()
                     .foregroundStyle(theme.color(.accentMuted))
                     .tracking(0.8)
-                    .accessibilityIdentifier("connect.demo.eyebrow")
+                    .accessibilityIdentifier(DemoCard.eyebrowIdentifier)
 
-                Text("Edit a synthetic Temper")
-                    .temperTitle()
-                    .accessibilityIdentifier("connect.demo.title")
-
-                Text(
-                    """
-                    A full editor session with no keyboard attached, against a Synthetic Device \
-                    in this app. Every demo session carries a banner you cannot dismiss.
-                    """
-                )
-                .temperCaption()
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("connect.demo.copy")
+                Text(DemoCard.copy)
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    // VoiceOver reads the element's value, which is the whole
+                    // sentence even where the line truncates.
+                    .help(DemoCard.copy)
+                    .accessibilityIdentifier(DemoCard.copyIdentifier)
             }
 
-            VStack(spacing: 6) {
-                ForEach(DemoDeviceOption.all) { candidate in
-                    DemoOptionRow(
-                        option: candidate,
-                        isSelected: candidate == demoOption,
-                        isDisabled: isStarting
-                    ) {
-                        demoOption = candidate
+            HStack(spacing: 10) {
+                // A `Picker` rather than three rows: the personas are still all
+                // here, one click away, and the card stays a card. What each one
+                // demonstrates lives in the tooltip (`DemoDeviceOption.detail`),
+                // where the rows' second sentence used to be.
+                Picker("Demo persona", selection: $demoPersonaID) {
+                    ForEach(card.options) { option in
+                        Text(option.title).tag(option.id)
                     }
                 }
-            }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .disabled(!card.isEnabled)
+                .accessibilityIdentifier(DemoCard.pickerIdentifier)
+                .accessibilityLabel("Demo persona")
+                .help(card.selection.detail)
 
-            HStack(spacing: 12) {
                 Button {
-                    Task { await session.startDemo(demoOption) }
+                    Task { await session.startDemo(card.selection) }
                 } label: {
                     HStack(spacing: 8) {
-                        if isStarting {
+                        if card.isStarting {
                             ProgressView()
                                 .controlSize(.small)
                                 .tint(theme.color(.text))
                         }
-                        Text(isStarting ? "Starting Demo Mode…" : "Enter Demo Mode")
+                        Text(card.actionTitle)
                     }
                 }
                 .buttonStyle(TemperPrimaryButtonStyle())
-                .disabled(isStarting)
-                .accessibilityIdentifier("connect.demo.start")
+                .disabled(!card.isEnabled)
+                .accessibilityIdentifier(DemoCard.actionIdentifier)
 
-                // A demo start that failed is explained here, in place: it has
-                // no link to reconnect, and the banner at the top belongs to real
-                // keyboards only.
-                if case .failed(let message) = session.phase, !isTransportFailure {
-                    Text(message)
-                        .temperCaption()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("connect.demo.error")
-                }
+                Spacer(minLength: 0)
+            }
+
+            // A demo start that failed is explained here, in place: it has no
+            // link to reconnect, and the banner at the top belongs to real
+            // keyboards only (`DemoCard.forSession`).
+            if let failure = card.failure {
+                Text(failure)
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(DemoCard.errorIdentifier)
             }
         }
         .padding(16)
         .temperPanel()
+    }
+
+    /// The card's state, from the two facts that produce it: which persona the
+    /// picker is showing, and the session's phase.
+    private var demoCardState: DemoCard {
+        DemoCard.forSession(
+            selectionID: demoPersonaID,
+            isStarting: isStarting,
+            failureMessage: session.failureMessage,
+            hasReconnectTarget: session.reconnectTarget != nil
+        )
     }
 
     // MARK: - Transports
@@ -740,58 +784,6 @@ private struct TemperHelpButtonStyle: ButtonStyle {
             }
             .contentShape(Capsule())
             .animation(TemperMotion.curve(), value: configuration.isPressed)
-    }
-}
-
-/// One selectable demo persona. A radio row rather than a menu so the three
-/// options and what each one demonstrates are visible at once.
-private struct DemoOptionRow: View {
-    @Environment(\.temperTheme) private var theme
-    let option: DemoDeviceOption
-    let isSelected: Bool
-    let isDisabled: Bool
-    let select: () -> Void
-
-    var body: some View {
-        Button(action: select) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: TemperTypeScale.body))
-                    .foregroundStyle(theme.color(isSelected ? .accentMuted : .textMuted))
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(option.title)
-                        .temperBody()
-                        .foregroundStyle(theme.color(.text))
-
-                    Text(option.detail)
-                        .temperCaption()
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: theme.radius(.input), style: .continuous)
-                    .fill(isSelected ? theme.color(.surfaceRaised) : theme.color(.surface))
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: theme.radius(.input), style: .continuous)
-                    .strokeBorder(
-                        isSelected ? theme.color(.borderHover) : theme.color(.border),
-                        lineWidth: TemperBorder.width
-                    )
-            }
-        }
-        .buttonStyle(.plain)
-        .disabled(isDisabled)
-        .accessibilityIdentifier("connect.persona.\(option.id)")
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-        .animation(TemperMotion.curve(), value: isSelected)
     }
 }
 

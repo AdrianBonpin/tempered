@@ -9,11 +9,11 @@
 **Seams:** Editor shell flows (connect-screen variant) — catches the section order and the compact card's states; misses visual polish, verified by the existing connect-screen UI tests.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/34
-**Tracker state:** in_progress
-**Status:** in_progress
+**Tracker state:** done
+**Status:** done
 
-- [ ] The real-transports section renders above the Demo section on launch.
-- [ ] The Demo block is a single compact card: one line of copy, one Enter button, personas chosen from a small picker — no three-row persona list on screen.
-- [ ] Entering Demo Mode with each persona still works, including the "you cannot dismiss the banner" behavior.
-- [ ] The link-failure banner and reconnect affordance still render above the sections when a session failed.
-- [ ] Connect-screen UI tests pass, adapted to the new order and card shape.
+- [x] The real-transports section renders above the Demo section on launch.
+- [x] The Demo block is a single compact card: one line of copy, one Enter button, personas chosen from a small picker — no three-row persona list on screen.
+- [x] Entering Demo Mode with each persona still works, including the "you cannot dismiss the banner" behavior.
+- [x] The link-failure banner and reconnect affordance still render above the sections when a session failed.
+- [x] Connect-screen UI tests pass, adapted to the new order and card shape.

@@ -9,8 +9,8 @@
 **Seams:** Editor shell flows — the pending-ending machinery already models this exit; catches the confirm branches and the return to the connect screen. RPC client + Synthetic Device — the scripted session end is already tested; this ticket adds the control and the joined-up flow.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/38
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] A Disconnect control is reachable in the toolbar and the app menu during a connected session.
 - [ ] With no Unsaved Changes, disconnecting returns to the connect screen immediately; the session tears down cleanly (device name, lock state, capabilities cleared).

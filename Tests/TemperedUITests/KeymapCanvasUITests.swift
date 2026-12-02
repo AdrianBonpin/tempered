@@ -142,7 +142,12 @@ final class KeymapCanvasUITests: XCTestCase {
         XCTAssertEqual(app.buttons["keymap.key.10"].label, "Key 10, row 2 of 4")
         XCTAssertEqual(binding(app.buttons["keymap.key.10"]), "A, MT LGUI, Mod Tap")
         XCTAssertEqual(app.buttons["keymap.key.30"].label, "Key 30, row 4 of 4")
-        XCTAssertEqual(binding(app.buttons["keymap.key.30"]), "ESC, LT CTL, Layer Tap")
+        // A layer key's value carries its mark as well as its binding (ticket 07): the
+        // badge on the keycap and what VoiceOver hears are one derivation.
+        XCTAssertEqual(
+            binding(app.buttons["keymap.key.30"]),
+            "ESC, LT CTL, Layer Tap, holds CTL open while held"
+        )
 
         // The canvas is one element whose identifier carries the layer it draws and
         // whose label names the layout and the layer.
@@ -241,6 +246,19 @@ final class KeymapCanvasUITests: XCTestCase {
 
         let before = app.buttons["keymap.key.0"].frame
 
+        // Criterion 1 (ticket 07): adjacent keycaps are drawn with a gap, and it
+        // survives zoom. The accessibility frame is the drawn keycap, so the gap is
+        // readable here without a screenshot: keys 0 and 1 are neighbours on the top
+        // row, declared 0.06 key units apart, and their drawn edges are further apart
+        // than that by the rendering inset.
+        let key0 = app.buttons["keymap.key.0"].frame
+        let key1 = app.buttons["keymap.key.1"].frame
+        XCTAssertGreaterThan(
+            key1.minX - key0.maxX,
+            1,
+            "neighbouring keycaps must show a visible gap (got \(key1.minX - key0.maxX) pt)"
+        )
+
         app.buttons["keymap.zoom.in"].click()
         XCTAssertTrue(waitUntilValue(readout, is: "125%"))
 
@@ -251,6 +269,14 @@ final class KeymapCanvasUITests: XCTestCase {
         )
         XCTAssertEqual(keycaps(app).count, 36, "zoom must not lose keys off the canvas")
 
+        // The inset is proportionate, so the gap grows with the keys instead of
+        // disappearing (a fixed gap would be invisible on a zoomed-out canvas).
+        XCTAssertGreaterThan(
+            app.buttons["keymap.key.1"].frame.minX - app.buttons["keymap.key.0"].frame.maxX,
+            key1.minX - key0.maxX,
+            "the gap is part of the scale, so zooming in widens it"
+        )
+
         app.buttons["keymap.zoom.out"].click()
         XCTAssertTrue(waitUntilValue(readout, is: "100%"))
 
@@ -259,6 +285,78 @@ final class KeymapCanvasUITests: XCTestCase {
         XCTAssertTrue(waitUntilValue(readout, is: "156%"))
         app.buttons["keymap.zoom.reset"].click()
         XCTAssertTrue(waitUntilValue(readout, is: "100%", timeout: 10))
+    }
+
+    // MARK: - Ticket 07: layer-key marks and "held open by"
+
+    /// A layer key is marked wherever its binding lives, and viewing a layer a key
+    /// holds open makes the strip say which key it is — including when that key lives
+    /// on a different layer (FRG is held open by a key on FPS).
+    ///
+    /// The marks are asserted through the accessibility tree, which is what the tree
+    /// carries: the keycap's value (the mark, spoken) and the strip's own copy.
+    @MainActor
+    func testLayerKeysAreMarkedAndTheStripSaysWhatHoldsTheLayerOpen() throws {
+        let app = startDemoWithCanvas()
+
+        // The base layer: four layer-tap thumbs, marked, and nothing holding KEY open.
+        XCTAssertEqual(string(app.staticTexts["keymap.layers.markers"]), "4 layer keys")
+        XCTAssertFalse(
+            app.staticTexts["keymap.layers.held-open"].exists,
+            "the base layer is where every keyboard starts, so nothing holds it open"
+        )
+        XCTAssertEqual(
+            binding(app.buttons["keymap.key.31"]),
+            "TAB, LT NAV, Layer Tap, holds NAV open while held"
+        )
+
+        // Criterion 3: viewing CTL says what put it on screen.
+        app.buttons["keymap.layer.1"].click()
+        XCTAssertTrue(waitUntilExists(canvas(app, layer: 1), timeout: 10))
+        XCTAssertTrue(
+            waitUntilValue(app.staticTexts["keymap.layers.held-open"], is: "Held open by Key 30 (Layer Tap)"),
+            "the strip names the key that holds the layer being viewed open"
+        )
+        XCTAssertFalse(
+            app.staticTexts["keymap.layers.markers"].exists,
+            "CTL's only layer-switching key is a &tog, which latches a layer rather than holding one"
+        )
+
+        // A layer key's mark travels with its binding: FRG's key 0 is a plain key press
+        // where FPS's key 31 is the &mo that opens FRG.
+        app.buttons["keymap.layer.5"].click()
+        XCTAssertTrue(waitUntilExists(canvas(app, layer: 5), timeout: 10))
+        XCTAssertEqual(string(app.staticTexts["keymap.layers.markers"]), "1 layer key")
+        XCTAssertEqual(
+            binding(app.buttons["keymap.key.31"]),
+            "FRG, ML, Momentary Layer, holds FRG open while held"
+        )
+        XCTAssertFalse(
+            app.staticTexts["keymap.layers.held-open"].exists,
+            "FPS is only reached by a &tog, so no key holds it open"
+        )
+
+        // FRG is held open by a key that only exists on FPS: the note names it anyway.
+        app.buttons["keymap.layer.6"].click()
+        XCTAssertTrue(waitUntilExists(canvas(app, layer: 6), timeout: 10))
+        XCTAssertTrue(
+            waitUntilValue(
+                app.staticTexts["keymap.layers.held-open"],
+                is: "Held open by Key 31 (Momentary Layer)"
+            ),
+            "the held-open note is derived across every layer, not only the visible one"
+        )
+
+        // Criterion 4: the mark never blocks a rebind. A marked key still selects and
+        // still opens the Behaviour Picker — the mark is paint.
+        app.buttons["keymap.layer.0"].click()
+        XCTAssertTrue(waitUntilExists(canvas(app, layer: 0), timeout: 10))
+        app.buttons["keymap.key.30"].click()
+        XCTAssertTrue(
+            waitUntilExists(app.buttons["picker.close"], timeout: 10),
+            "a marked layer key opens the Behaviour Picker like any other key"
+        )
+        XCTAssertTrue(app.buttons["keymap.key.30"].isSelected)
     }
 
     // MARK: - Ticket 11: the binding in plain English

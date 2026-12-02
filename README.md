@@ -206,9 +206,10 @@ over SSH as long as a console login session exists on the machine; there is no
 headless substitute. This is why the UI tests are part of the definition of done
 but not a hosted-runner assumption. See [AGENTS.md](AGENTS.md).
 
-`scripts/check.sh` is the gate CI runs: it checks the committed generated data
-against its vendored source, then generates the project, builds and runs the unit
-tests, failing on the first red stage.
+`scripts/check.sh` is the gate CI runs, stage for stage: it checks the committed
+generated data against its source (the bundled Physical Layout, and the app
+icon's macOS slots against the committed master), lints, generates the project,
+builds and runs the unit tests, failing on the first red stage.
 
 ## Release
 

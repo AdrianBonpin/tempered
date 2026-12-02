@@ -16,7 +16,7 @@ import XCTest
 ///   nothing else — a write this client made is not evidence of anything;
 /// - `save_changes` returning is not the indicator clearing, so a device that
 ///   answers and never announces leaves it standing;
-/// - a subsystem's flag is its own: a dirty keymap says nothing about the combos;
+/// - a subsystem's flag is its own: a unsaved keymap says nothing about the combos;
 /// - Discard names the subsystems it drops and moves `discardGeneration`, which is
 ///   the signal that the undo history must not outlive what it described.
 @MainActor
@@ -114,10 +114,10 @@ final class UnsavedChangesTests: XCTestCase {
         let info = try await pending.value
         XCTAssertEqual(info.name, "Temper", "the reply still reached the request it belonged to")
         await expectEventually("the keymap's unsaved changes to be announced") {
-            peer.changes.isDirty(.keymap)
+            peer.changes.hasUnsavedChanges(.keymap)
         }
         XCTAssertEqual(
-            peer.changes.dirtySubsystems, [.keymap],
+            peer.changes.unsavedSubsystems, [.keymap],
             "the notification is the whole cause: the client wrote nothing and edited nothing"
         )
     }
@@ -127,8 +127,8 @@ final class UnsavedChangesTests: XCTestCase {
         peer.changes.apply(.unsavedChangesChanged(.combos, hasUnsavedChanges: true))
         peer.changes.apply(.unsavedChangesChanged(.combos, hasUnsavedChanges: true))
 
-        XCTAssertEqual(peer.changes.dirtySubsystems, [.combos], "a repeat is not a second subsystem")
-        XCTAssertEqual(peer.changes.dirtySubsystems.count, 1)
+        XCTAssertEqual(peer.changes.unsavedSubsystems, [.combos], "a repeat is not a second subsystem")
+        XCTAssertEqual(peer.changes.unsavedSubsystems.count, 1)
     }
 
     // MARK: - Per-subsystem composition
@@ -140,14 +140,14 @@ final class UnsavedChangesTests: XCTestCase {
         peer.changes.apply(.unsavedChangesChanged(.combos, hasUnsavedChanges: true))
         peer.changes.apply(.unsavedChangesChanged(.behaviors, hasUnsavedChanges: false))
 
-        XCTAssertEqual(peer.changes.dirtySubsystems, [.keymap, .combos])
+        XCTAssertEqual(peer.changes.unsavedSubsystems, [.keymap, .combos])
         XCTAssertEqual(peer.changes.summary, "the keymap and combos")
         XCTAssertEqual(peer.changes.indicatorSummary, "Unsaved changes: the keymap and combos")
 
         // Clearing one leaves the other exactly where it was: the keymap's flag is
         // not the combos' flag, which is why a single boolean could not carry this.
         peer.changes.apply(.unsavedChangesChanged(.keymap, hasUnsavedChanges: false))
-        XCTAssertEqual(peer.changes.dirtySubsystems, [.combos])
+        XCTAssertEqual(peer.changes.unsavedSubsystems, [.combos])
         XCTAssertFalse(peer.changes.isClean)
 
         // And the last one to clear is what takes the bar off the screen.
@@ -182,12 +182,12 @@ final class UnsavedChangesTests: XCTestCase {
         let saving = Task { await changes.save(using: client) }
         await peer.transport.waitForWrites(2)
 
-        // One dirty subsystem at a time: the walk waits for each reply before it
+        // One unsaved subsystem at a time: the walk waits for each reply before it
         // asks the next, so the operations are a sequence rather than a burst.
         var operations = await changeOperations(peer)
         XCTAssertEqual(
             operations, ["keymap.save_changes"],
-            "Save starts with the dirty subsystems and only them"
+            "Save starts with the unsaved subsystems and only them"
         )
         XCTAssertTrue(changes.isSaving, "a save on the wire is visible")
 
@@ -208,14 +208,14 @@ final class UnsavedChangesTests: XCTestCase {
         XCTAssertFalse(changes.isSaving)
         XCTAssertNil(changes.failure)
         XCTAssertEqual(
-            changes.dirtySubsystems, [.keymap, .combos],
+            changes.unsavedSubsystems, [.keymap, .combos],
             "a save reply is not the acknowledgement: only the notification clears the indicator"
         )
 
         // The acknowledgement, one subsystem at a time.
         try await peer.transport.send(.unsavedChangesNotification(.keymap, hasUnsavedChanges: false))
-        await expectEventually("the keymap to be announced clean") { !changes.isDirty(.keymap) }
-        XCTAssertEqual(changes.dirtySubsystems, [.combos])
+        await expectEventually("the keymap to be announced clean") { !changes.hasUnsavedChanges(.keymap) }
+        XCTAssertEqual(changes.unsavedSubsystems, [.combos])
 
         try await peer.transport.send(.unsavedChangesNotification(.combos, hasUnsavedChanges: false))
         await expectEventually("the combos to be announced clean") { changes.isClean }
@@ -239,7 +239,7 @@ final class UnsavedChangesTests: XCTestCase {
         // that for it.
         XCTAssertFalse(changes.isSaving)
         XCTAssertNil(changes.failure, "the save itself was accepted")
-        XCTAssertTrue(changes.isDirty(.keymap), "silence is not a confirmation")
+        XCTAssertTrue(changes.hasUnsavedChanges(.keymap), "silence is not a confirmation")
     }
 
     func testARefusedSaveNamesTheReasonAndLeavesTheChangesUnsaved() async throws {
@@ -258,7 +258,7 @@ final class UnsavedChangesTests: XCTestCase {
         let failure = try XCTUnwrap(changes.failure, "a refused save is reported, not swallowed")
         XCTAssertTrue(failure.contains("full"), "NO_SPACE is about storage, in the user's terms: \(failure)")
         XCTAssertTrue(failure.contains("the keymap"), "and it says which subsystem: \(failure)")
-        XCTAssertTrue(changes.isDirty(.keymap))
+        XCTAssertTrue(changes.hasUnsavedChanges(.keymap))
         XCTAssertFalse(changes.isSaving)
 
         // A refusal stops the walk: the combos are not attempted after a NO_SPACE.
@@ -279,7 +279,7 @@ final class UnsavedChangesTests: XCTestCase {
         XCTAssertTrue(warning.contains("undo"), "and that the undo history goes with it: \(warning)")
         XCTAssertFalse(
             warning.contains("combos"),
-            "a subsystem the keyboard did not report dirty is not named: \(warning)"
+            "a subsystem the keyboard did not report unsaved is not named: \(warning)"
         )
     }
 
@@ -297,7 +297,7 @@ final class UnsavedChangesTests: XCTestCase {
         var operations = await changeOperations(peer)
         XCTAssertEqual(
             operations, ["keymap.discard_changes"],
-            "Discard reloads the dirty subsystems and only them, one at a time"
+            "Discard reloads the unsaved subsystems and only them, one at a time"
         )
         XCTAssertTrue(changes.isDiscarding)
 
@@ -318,7 +318,7 @@ final class UnsavedChangesTests: XCTestCase {
 
         // The flags still wait for the keyboard: a discard that was not announced
         // leaves the indicator standing, exactly as a save does.
-        XCTAssertEqual(changes.dirtySubsystems, [.keymap, .behaviors])
+        XCTAssertEqual(changes.unsavedSubsystems, [.keymap, .behaviors])
 
         try await peer.transport.send(.unsavedChangesNotification(.keymap, hasUnsavedChanges: false))
         try await peer.transport.send(.unsavedChangesNotification(.behaviors, hasUnsavedChanges: false))
@@ -346,7 +346,7 @@ final class UnsavedChangesTests: XCTestCase {
             changes.discardGeneration, 0,
             "nothing was discarded, so nothing the history described went away"
         )
-        XCTAssertTrue(changes.isDirty(.keymap))
+        XCTAssertTrue(changes.hasUnsavedChanges(.keymap))
     }
 
     // MARK: - Nothing to do, nothing sent
@@ -395,7 +395,7 @@ final class UnsavedChangesTests: XCTestCase {
         XCTAssertNil(changes.failure, "the save's replies reached their own requests")
         XCTAssertFalse(changes.isSaving)
         await expectEventually("the mid-conversation announcements to be applied") {
-            changes.dirtySubsystems == [.combos, .behaviors]
+            changes.unsavedSubsystems == [.combos, .behaviors]
         }
     }
 

@@ -75,7 +75,7 @@ final class PagePrefixedUsageTests: XCTestCase {
         }
 
         let model = KeymapModel()
-        await model.load(using: client)
+        await model.load(using: client, behaviours: try await client.sessionBehaviourCatalog())
         guard case .ready = model.state else {
             throw XCTSkip("the canvas did not load: \(model.state)")
         }

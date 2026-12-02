@@ -38,9 +38,9 @@ final class CombosModelTests: XCTestCase {
     }
 
     /// A loaded model, and the client it read through.
-    private func loadedModel(_ fixture: Fixture) async -> CombosModel {
+    private func loadedModel(_ fixture: Fixture) async throws -> CombosModel {
         let model = CombosModel()
-        await model.load(using: fixture.client)
+        await model.load(using: fixture.client, behaviours: try await fixture.client.sessionBehaviourCatalog())
         return model
     }
 
@@ -57,7 +57,7 @@ final class CombosModelTests: XCTestCase {
 
     func testAFreshTemperListsNoCombosAndSaysSoWithItsCapacity() async throws {
         let fixture = try await makeFixture()
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
 
         XCTAssertEqual(model.state, .ready)
         XCTAssertTrue(model.isEmpty, "the empty state is the keyboard's own answer, not an assumption")
@@ -76,7 +76,7 @@ final class CombosModelTests: XCTestCase {
         _ = try await fixture.client.setCombo(index: 3, combo: comboValue(.a).proto)
         _ = try await fixture.client.setCombo(index: 10, combo: comboValue(.b).proto)
 
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
 
         XCTAssertEqual(model.rows.map(\.index), [3, 10], "two rows, for the two occupied slots")
         XCTAssertEqual(model.poolIndices, "3, 10")
@@ -96,7 +96,7 @@ final class CombosModelTests: XCTestCase {
         _ = try await fixture.client.setCombo(index: 0, combo: comboValue(.a).proto)
         _ = try await fixture.client.setCombo(index: 2, combo: comboValue(.b).proto)
 
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
         XCTAssertEqual(model.pool.firstFreeIndex, 1, "slot 1 is the gap the add fills")
 
         completeDraft(model)
@@ -109,7 +109,7 @@ final class CombosModelTests: XCTestCase {
 
     func testTheEmptyStateExplainsEmptinessAndOffersTheFirstCombo() async throws {
         let fixture = try await makeFixture()
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
 
         XCTAssertTrue(model.isEmpty)
         XCTAssertTrue(
@@ -128,7 +128,7 @@ final class CombosModelTests: XCTestCase {
 
     func testAddingAComboPicksPositionsAndABindingAndItAppears() async throws {
         let fixture = try await makeFixture()
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
 
         completeDraft(model)
         model.setTimeoutMs(120)
@@ -153,7 +153,7 @@ final class CombosModelTests: XCTestCase {
 
     func testAddingWithALayerMaskAndSlowReleaseWritesBoth() async throws {
         let fixture = try await makeFixture()
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
 
         completeDraft(model)
         model.toggleLayer(1)
@@ -172,7 +172,7 @@ final class CombosModelTests: XCTestCase {
 
     func testNoFrameIsWrittenForAnyInvalidCombo() async throws {
         let fixture = try await makeFixture()
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
 
         // Each case is one way a combo can be wrong that the firmware would store
         // anyway — or, for the missing binding, refuse without saying why.
@@ -231,14 +231,14 @@ final class CombosModelTests: XCTestCase {
     /// answers before the keyboard would answer `NO_SPACE`.
     func testAFullPoolNeverOffersACreate() async throws {
         let fixture = try await makeFixture()
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
 
         // Fill the pool past the point where an add can land, so the client's own
         // arithmetic (not its validation) is what collides with the keyboard.
         for index in 0..<Int(TemperForkPool.comboCapacity) {
             _ = try await fixture.client.setCombo(index: UInt32(index), combo: comboValue(.a).proto)
         }
-        await model.load(using: fixture.client)
+        await model.load(using: fixture.client, behaviours: try await fixture.client.sessionBehaviourCatalog())
         XCTAssertTrue(model.pool.isFull)
         XCTAssertFalse(model.canAdd, "a full pool never offers a create")
         XCTAssertEqual(model.addRefusal, "All 64 combo slots are taken — remove one to make room.")
@@ -250,7 +250,7 @@ final class CombosModelTests: XCTestCase {
         let fixture = try await makeFixture()
         _ = try await fixture.client.setCombo(index: 4, combo: comboValue(.a).proto)
 
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
         XCTAssertEqual(model.rows.map(\.index), [4])
 
         model.beginEdit(4)
@@ -289,7 +289,7 @@ final class CombosModelTests: XCTestCase {
         )
         _ = try await fixture.client.setCombo(index: 0, combo: prefixed.proto)
 
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
         model.beginEdit(0)
         model.setTimeoutMs(75)
         await model.save(using: fixture.client)
@@ -310,7 +310,7 @@ final class CombosModelTests: XCTestCase {
         _ = try await fixture.client.setCombo(index: 0, combo: comboValue(.a).proto)
         _ = try await fixture.client.setCombo(index: 5, combo: comboValue(.b).proto)
 
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
         XCTAssertEqual(model.rows.map(\.index), [0, 5])
 
         await model.remove(0, using: fixture.client)
@@ -329,7 +329,7 @@ final class CombosModelTests: XCTestCase {
         let fixture = try await makeFixture()
         _ = try await fixture.client.setCombo(index: 0, combo: comboValue(.a).proto)
 
-        let model = await loadedModel(fixture)
+        let model = try await loadedModel(fixture)
         await model.remove(0, using: fixture.client)
 
         XCTAssertTrue(model.isEmpty, "the empty card comes back, because the keyboard is empty again")
@@ -363,7 +363,7 @@ final class CombosModelTests: XCTestCase {
 
         // The route appeared while the keyboard was locked: every secured read it
         // needs was refused.
-        await model.load(using: client)
+        await model.load(using: client, behaviours: try await client.sessionBehaviourCatalog())
         guard case .failed(let message) = model.state else {
             return XCTFail("a locked keyboard cannot answer combos.get_combos, got \(model.state)")
         }
@@ -382,7 +382,7 @@ final class CombosModelTests: XCTestCase {
 
         // What `.task(id: session.documentGeneration)` re-runs: the same load, now
         // against a keyboard that answers.
-        await model.load(using: try XCTUnwrap(session.studioClient))
+        await model.load(using: client, behaviours: try await client.sessionBehaviourCatalog())
         XCTAssertEqual(model.state, .ready, "the reload after the unlock reads the combos")
         XCTAssertTrue(model.isEmpty, "a fresh Temper holds no combos")
         XCTAssertEqual(model.pool.capacity, TemperForkPool.comboCapacity, "with the pool's real capacity")
@@ -399,7 +399,8 @@ final class CombosModelTests: XCTestCase {
         XCTAssertEqual(session.documentGeneration, 2)
 
         let model = CombosModel()
-        await model.load(using: try XCTUnwrap(session.studioClient))
+        let client = try XCTUnwrap(session.studioClient)
+        await model.load(using: client, behaviours: try await client.sessionBehaviourCatalog())
         XCTAssertEqual(model.state, .ready)
         XCTAssertTrue(model.isEmpty)
     }

@@ -104,6 +104,10 @@ final class KeymapModel {
     /// The task noticing the link close under the session.
     private var disconnectObserver: Task<Void, Never>?
 
+    /// The session's behaviour catalogue as this model last saw it, kept so a load that
+    /// began before the handshake's read landed can apply it rather than drop it.
+    private var sessionBehaviours: BehaviourCatalog?
+
     /// A canvas's model starts loading nothing: the view's `.task` hands it the
     /// session's client. `nonisolated` so the view can own it as `@State`, whose
     /// initial value is evaluated outside the main actor.
@@ -158,7 +162,17 @@ final class KeymapModel {
     /// Physical Layout is drawn (`PhysicalLayoutChoice`) and pre-fills the Behaviour
     /// Picker (`PickerDefaults`). `nil` — a keyboard Tempered does not know — leaves
     /// the canvas on exactly what the keyboard reported.
-    func load(using client: StudioClient, profile: DeviceProfile? = nil) async {
+    ///
+    /// `behaviours` is the session's behaviour catalogue, or `nil` when the handshake's
+    /// read has not landed yet. The session reads the metadata once for every route
+    /// (`EditorSession.behaviourCatalog`); a late arrival is applied by
+    /// `applyBehaviours(_:)`, so this load never waits on it: stage one draws the keymap
+    /// and the labels follow.
+    func load(
+        using client: StudioClient,
+        profile: DeviceProfile? = nil,
+        behaviours: BehaviourCatalog? = nil
+    ) async {
         self.deviceProfile = profile
         state = .loading
         selectedKey = nil
@@ -175,19 +189,39 @@ final class KeymapModel {
             let document = try await KeymapLoader.loadKeymap(using: client, profile: profile)
             adopt(document)
 
-            // The slow half, in the same task: the canvas is already on screen,
-            // and a device that never answers this leaves readable `#id` labels
-            // rather than an empty canvas. The same round fills the Behaviour
-            // Picker — one read of the behaviour metadata per session, not one per
-            // reader.
-            let catalog = await KeymapLoader.loadBehaviourCatalog(using: client)
-            self.catalog = catalog
-            if case .ready(let current) = state {
-                state = .ready(current.replacingBehaviours(catalog.descriptors))
+            // The keycap labels and the Behaviour Picker are the session's catalogue,
+            // when it has one yet: the canvas is already on screen, and a catalogue that
+            // is still arriving is applied by the second task the view keys on
+            // `behaviourGeneration` (`applyBehaviours`). A keyboard that refused the read
+            // leaves readable `#id` labels here, and says why beside them
+            // (`session.behaviourCatalogFailure`).
+            if let behaviours {
+                sessionBehaviours = behaviours
+            }
+            // Not only the argument: the session's read can land *during* this load,
+            // and the `.task` that applies it then finds a model with no document yet.
+            // Remembering it here is what keeps a catalogue that arrived mid-load from
+            // being lost — the two facts describe one keyboard, and this model lives for
+            // exactly one session.
+            if let catalog = sessionBehaviours {
+                applyBehaviours(catalog)
             }
             observeDisconnect(of: client)
         } catch {
             state = .failed(EditorSession.describe(error))
+        }
+    }
+
+    /// Applies the session's behaviour metadata to the document in hand — the late
+    /// arrival of the handshake's read, or the catalogue it had already.
+    ///
+    /// A re-read of the keymap would be a request the user did not ask for: the document
+    /// is the same one, and only the names of its bindings changed.
+    func applyBehaviours(_ catalog: BehaviourCatalog) {
+        sessionBehaviours = catalog
+        self.catalog = catalog
+        if case .ready(let current) = state {
+            state = .ready(current.replacingBehaviours(catalog.descriptors))
         }
     }
 

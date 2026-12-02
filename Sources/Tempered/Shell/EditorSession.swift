@@ -95,10 +95,10 @@ enum EndingRequest: Equatable, Sendable {
 
 /// What the user chose when a session was about to end with unsaved changes.
 enum EndingResolution: Equatable, Sendable {
-    /// Write every dirty subsystem to NVS, then end.
+    /// Write every unsaved subsystem to NVS, then end.
     case save
 
-    /// Reload every dirty subsystem from NVS, then end.
+    /// Reload every unsaved subsystem from NVS, then end.
     case discard
 
     /// Do not end. The session stays exactly as it was — including the edits.
@@ -132,6 +132,16 @@ enum EndingResolution: Equatable, Sendable {
 ///    in `ProbedCapabilities.deferredUntilUnlock` rather than failing the connect.
 /// 4. Then, and only then, the session is live. Route availability follows the
 ///    probe results and nothing else (ADR 0002).
+///
+///    The session then reads the keyboard's **behaviour metadata** (`list_all_behaviors`
+///    plus one `get_behavior_details` per behaviour) and publishes it
+///    (`behaviourCatalog`). That read is part of the handshake, not of a route, because
+///    the canvas's keycap labels, the Behaviour Picker and the Combos route's form are
+///    all derived from it and a session should pay for it once; it runs **after** the
+///    session is live, so the canvas is drawn from the keymap it already has and picks
+///    the catalogue up when it lands (`behaviourGeneration`). A refused list is
+///    reported, not swallowed: `behaviourCatalogFailure` is what the Keymap route says
+///    beside the `#id` labels it leaves behind.
 /// 5. When the keyboard reports `.unlocked` — the user did the `studio_unlock`
 ///    gesture on the hardware, or `runSyntheticUnlock` did it for a demo —
 ///    `probeDeferredCapabilities()` settles what was deferred, so the Combos and
@@ -265,6 +275,37 @@ final class EditorSession {
     /// Not bumped when the keyboard locks again: the document in hand is still the
     /// keyboard's own, and a re-read now would only be refused.
     private(set) var documentGeneration = 0
+
+    /// The behaviour metadata this session read: every behaviour the keyboard
+    /// described, with the parameter schemas the Behaviour Picker's editors are
+    /// generated from.
+    ///
+    /// Session state, read **once**, by the handshake (`begin`) — the canvas labels,
+    /// the picker and the Combos route's form are three readers of one catalogue, and
+    /// each used to fetch it (`ticket 10` follow-up). `nil` until the read lands, and
+    /// after a session ends: a route that asks before then draws `#id` labels, which is
+    /// the same degradation a keyboard that describes nothing gets.
+    private(set) var behaviourCatalog: BehaviourCatalog?
+
+    /// Why the catalogue is absent or incomplete, when the keyboard would not describe
+    /// its behaviours.
+    ///
+    /// Typed and published rather than swallowed, because an empty catalogue has no
+    /// other symptom: every keycap keeps saying `#id` and the Behaviour Picker lists
+    /// nothing, which reads as a keyboard with no behaviours instead of as a read that
+    /// did not land (`KeymapRouteView` says so beside the labels). Cleared by the read
+    /// that succeeds — the unlock path re-reads it, because `list_all_behaviors` is a
+    /// **secured** handler and a locked keyboard answers `UNLOCK_REQUIRED`.
+    private(set) var behaviourCatalogFailure: StudioError?
+
+    /// Moves once per behaviour-metadata read — the "the catalogue changed" fact a
+    /// route applies the late arrival on.
+    ///
+    /// Separate from `documentGeneration` on purpose: that one means "the document on
+    /// screen is not the keyboard's state" and re-reads the keymap, which is exactly the
+    /// wait this must not impose on the canvas. A route keys a second `.task` on this one
+    /// and only applies the metadata.
+    private(set) var behaviourGeneration = 0
 
     /// The demo persona for a live demo session, `nil` otherwise. Its presence is
     /// what makes the demo banner mandatory.
@@ -561,6 +602,11 @@ final class EditorSession {
             // the user's `studio_unlock` is noticed even if the keyboard never
             // announces it.
             armLockResync()
+            // The handshake's last read, and the one allowed to be slow: one
+            // `get_behavior_details` per behaviour. The session is already live, so
+            // the canvas is painting from the keymap while this runs, and a route
+            // applies the catalogue through `behaviourGeneration` when it lands.
+            await loadBehaviourMetadata()
         } catch {
             tearDownLink()
             phase = .failed(Self.describe(error))
@@ -597,6 +643,10 @@ final class EditorSession {
         deviceProfile = nil
         lockState = nil
         capabilities = ProbedCapabilities()
+        // The metadata described the keyboard this session was talking to; a later
+        // session is a different keyboard with a different behaviour table.
+        behaviourCatalog = nil
+        behaviourCatalogFailure = nil
         // The keyboard this session was describing is gone, so its RAM no longer
         // says anything about what is on screen: a later session is a different
         // keyboard state, and an indicator carried across would be a lie about it.
@@ -611,7 +661,7 @@ final class EditorSession {
 
     // MARK: - Unsaved Changes: save, discard, and ending the session
 
-    /// **Save**: write every dirty subsystem to the keyboard's NVS.
+    /// **Save**: write every unsaved subsystem to the keyboard's NVS.
     ///
     /// The indicator does not clear here, and cannot be made to: `save_changes`
     /// returning means NVS was written, and the keyboard's own
@@ -623,7 +673,7 @@ final class EditorSession {
         await unsavedChanges.save(using: client)
     }
 
-    /// **Discard Unsaved Changes**: reload every dirty subsystem from NVS.
+    /// **Discard Unsaved Changes**: reload every unsaved subsystem from NVS.
     ///
     /// Two consequences beyond the flags, and both matter:
     ///
@@ -770,6 +820,13 @@ final class EditorSession {
         // pump. Blocking the stream on it would delay every later lock change.
         Task {
             await self.settleDeferredProbes()
+            // The behaviour metadata is the other read a lock refuses, and it is not a
+            // capability: nothing probes for it, so this is the only place that asks
+            // again. Only when the first read did not land — a catalogue in hand still
+            // describes the same keyboard.
+            if self.behaviourCatalogFailure != nil {
+                await self.loadBehaviourMetadata()
+            }
             // After the probes, never before: a route this unlock opens (Combos,
             // Behaviours) must have its capabilities in hand when the load keyed
             // on the bump runs.
@@ -857,6 +914,35 @@ final class EditorSession {
         lockResync = nil
     }
 
+    // MARK: - Behaviour metadata
+
+    /// Reads the keyboard's behaviour catalogue, once per session.
+    ///
+    /// Two requests per behaviour (`list_all_behaviors`, then one
+    /// `get_behavior_details` each; the protocol has no batch form), so this is the one
+    /// handshake step proportional to the device. Called at the end of `begin` — after
+    /// the session is live — and again after an unlock settles, because the metadata read
+    /// is **secured** too: a locked keyboard refuses it with `UNLOCK_REQUIRED`, and a
+    /// locked session's canvas would otherwise keep its `#id` labels long after the user
+    /// had done the `studio_unlock` gesture.
+    ///
+    /// A refusal is published, never dropped: `behaviourCatalogFailure` is what the
+    /// Keymap route shows, and the next successful read clears it.
+    private func loadBehaviourMetadata() async {
+        guard let client, phase == .connected else { return }
+        do {
+            behaviourCatalog = try await KeymapLoader.loadBehaviourCatalog(using: client)
+            behaviourCatalogFailure = nil
+        } catch let error as StudioError {
+            behaviourCatalogFailure = error
+        } catch {
+            // The loader only throws what the client threw, and the client only throws
+            // `StudioError`; anything else is a bug and still not a silent empty catalogue.
+            behaviourCatalogFailure = .unexpectedResponse
+        }
+        behaviourGeneration += 1
+    }
+
     /// Settles the Capability Probes a **locked** keyboard deferred.
     ///
     /// This is the gap the lock fix left open: `StudioClient` records the
@@ -910,129 +996,55 @@ final class EditorSession {
                 )
             } else {
                 phase = .failed(
-                    """
-                    The link to \(name) was lost. Reconnect to keep editing — Tempered will not reconnect \
-                    on its own, because an edit written to a keyboard you think is disconnected is worse \
-                    than a session that stops.
-                    """
+                    "The link to \(name) was lost. Reconnect to keep editing — \(Self.reconnectPolicy)"
                 )
             }
 
         case .serial?:
             phase = .failed(
                 """
-                The cable to \(name) was disconnected, or the port went away. Reconnect to keep editing \
-                — Tempered will not reconnect on its own, because an edit written to a keyboard you \
-                think is disconnected is worse than a session that stops.
+                The cable to \(name) was disconnected, or the port went away. Reconnect to keep \
+                editing — \(Self.reconnectPolicy)
                 """
             )
 
         case nil:
             phase = .failed(
-                """
-                The link to \(name) was lost. Reconnect to keep editing — Tempered will not reconnect \
-                on its own, because an edit written to a keyboard you think is disconnected is worse \
-                than a session that stops.
-                """
+                "The link to \(name) was lost. Reconnect to keep editing — \(Self.reconnectPolicy)"
             )
         }
         reconnectTarget = link
     }
 
+    /// The half of the dropped-link copy that every link shares: what Tempered
+    /// does **not** do, and why. One string rather than three, because it is a
+    /// policy about not reconnecting behind the user's back, and three copies of a
+    /// policy are three policies waiting to disagree. Each branch keeps the
+    /// sentence that says *which* link died, and this is the sentence that says
+    /// what happens next.
+    private static let reconnectPolicy = """
+        Tempered will not reconnect on its own, because an edit written to a keyboard \
+        you think is disconnected is worse than a session that stops.
+        """
+
     // MARK: - Failure copy
 
     /// A failed start, in the user's terms. The typed error stays the source of
-    /// truth; this only chooses the sentence.
+    /// truth; `StudioError.userFacing(.sessionStart)` chooses the sentence, and the
+    /// two transport failures choose their own (`BLELinkError.userFacing`,
+    /// `SerialLinkError.userFacing`), because a link that failed before a session
+    /// existed is not a Studio error at all.
     nonisolated static func describe(_ error: any Error) -> String {
         if let ble = error as? BLELinkError {
-            return describeBLE(ble)
+            return ble.userFacing
         }
         if let serial = error as? SerialLinkError {
-            return describeSerial(serial)
+            return serial.userFacing
         }
         guard let error = error as? StudioError else {
             return "The session could not start. Try again."
         }
-        return switch error {
-        case .unlockRequired:
-            "The device refused a request because it is locked. Start an unlocked demo, or run the unlock gesture."
-        case .rpcNotFound:
-            "The device does not implement a request the session needs."
-        case .timedOut:
-            "The device stopped answering before the session finished starting. Try again."
-        case .transportClosed:
-            "The link to the device closed before the session started. Try again."
-        case .requestTooLarge:
-            "A session request was larger than the client allows. This is a bug in Tempered, not in your keyboard."
-        case .messageDecodeFailed, .messageEncodeFailed:
-            "The device could not read a request the session sent. This is a bug in Tempered."
-        case .generic:
-            "The device failed a request without saying why. Try again."
-        case .unrecognisedErrorCondition:
-            "The device reported an error Tempered does not recognise."
-        case .unexpectedResponse:
-            "The device answered with something the session did not expect. Try again."
-        }
-    }
-
-    /// A BLE failure, in the user's terms.
-    ///
-    /// Each case says what the person can do, because a link that failed has
-    /// almost always failed for a reason they control: the radio is off, the
-    /// keyboard is asleep, or the pair needs renewing.
-    nonisolated static func describeBLE(_ error: BLELinkError) -> String {
-        switch error {
-        case .radioUnavailable(let availability):
-            availability.issue ?? "Bluetooth is not available, so no keyboard can be reached."
-        case .keyboardUnreachable(let name):
-            "\(name) did not answer. Make sure it is switched on and in range, then try again."
-        case .characteristicMissing(let name):
-            """
-            \(name) connected, but it is not serving ZMK Studio on this link. Check that Studio is \
-            built into the keyboard's firmware and enabled.
-            """
-        case .encryptionRequired(let name):
-            """
-            \(name) refused the link because it is not encrypted. Pair the keyboard in \
-            System Settings › Bluetooth, then connect again.
-            """
-        case .linkLost(let name):
-            "The link to \(name) was lost before the session started. Try again."
-        case .writeRefused(let name, _):
-            "\(name) refused a request over Bluetooth. Try again."
-        case .connectFailed(let name, _):
-            "\(name) refused the connection. Try again."
-        }
-    }
-
-    /// A USB serial failure, in the user's terms.
-    ///
-    /// Each case names the thing the person controls: the cable, the other program
-    /// holding the port, or the port itself. There is no pairing to renew and no
-    /// range to close — the device is on the end of a wire, so a failure is almost
-    /// always the wire or a program that already has it.
-    nonisolated static func describeSerial(_ error: SerialLinkError) -> String {
-        switch error {
-        case .portUnavailable(let name):
-            "\(name) is not connected any more. Plug the cable back in, then refresh the list."
-        case .portBusy(let name):
-            """
-            \(name) is open in another program. Quit whatever is using it — often a terminal \
-            emulator, or another editor — then try again.
-            """
-        case .permissionDenied(let name):
-            "Tempered is not allowed to open \(name). Check the port's permissions, then try again."
-        case .openFailed(let name, _):
-            "\(name) could not be opened. Unplug the cable, plug it back in, then try again."
-        case .unplugged(let name):
-            "The cable to \(name) was disconnected before the session started. Plug it back in and try again."
-        case .linkLost(let name):
-            "The link to \(name) was lost before the session started. Unplug the cable and plug it back in, then try again."
-        case .writeFailed(let name, _):
-            "\(name) refused a request. Unplug the cable and plug it back in, then try again."
-        case .enumerationFailed:
-            "Tempered could not read the list of serial devices from macOS. Try Refresh, then reconnect the cable."
-        }
+        return error.userFacing(.sessionStart)
     }
 }
 

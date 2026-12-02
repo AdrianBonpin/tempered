@@ -67,44 +67,14 @@ final class CombosModel {
         var id: UInt32 { index }
     }
 
-    /// The write that is in flight, if any. One at a time: a pool read and a write
-    /// are not independent, and two clicks racing would answer about a pool that has
-    /// already moved.
-    enum Write: Equatable {
-        case idle
-        case creating
-        case saving(index: UInt32)
-        case removing(index: UInt32)
-
-        var isInFlight: Bool { self != .idle }
-
-        /// What the in-flight strip says.
-        var label: String? {
-            switch self {
-            case .idle: nil
-            case .creating: "Adding the combo…"
-            case .saving: "Saving the combo…"
-            case .removing: "Removing the combo…"
-            }
-        }
-    }
-
-    /// A refusal or a piece of news, in the user's words, with the protocol's own
-    /// code beside it when the device was the one that refused.
-    struct Notice: Equatable {
-        enum Severity: Equatable {
-            case information
-            case refusal
-        }
-
-        let severity: Severity
-        let message: String
-
-        /// The protocol's code, e.g. `ADD_COMBO_ERR_INVALID_PARAMETERS`. Shown, not
-        /// translated away: the typed answer is the truth and the sentence is only a
-        /// reading of it.
-        let code: String?
-    }
+    /// The write that is in flight, if any.
+    ///
+    /// The shared `InFlightWrite` (RouteFeedback.swift), not a type of this model's
+    /// own: the states are the same ones the Behaviours route has, and the labels are
+    /// composed here because this is the model that knows the noun ("the combo"). One
+    /// at a time: a pool read and a write are not independent, and two clicks racing
+    /// would answer about a pool that has already moved.
+    typealias Write = InFlightWrite
 
     // MARK: - State
 
@@ -133,6 +103,11 @@ final class CombosModel {
 
     /// The last refusal or news, until dismissed or superseded.
     private(set) var notice: Notice?
+
+    /// The session's behaviour catalogue as this model last saw it — kept across a load
+    /// so metadata that arrived while one was in flight is applied rather than dropped
+    /// (`EditorSession.behaviourGeneration`).
+    private var sessionBehaviours: BehaviourCatalog?
 
     /// Why the last keycap click did nothing — a full chord or a position off the
     /// layout. `nil` when the last click changed the chord, so the note cannot
@@ -280,10 +255,22 @@ final class CombosModel {
     /// `documentGeneration` — a session that connected, or a keyboard that unlocked,
     /// which is what makes a read that failed while locked worth repeating. A combo
     /// edit is a write, not a reload.
-    func load(using client: StudioClient) async {
+    ///
+    /// `behaviours` is the session's behaviour catalogue (`EditorSession.behaviourCatalog`),
+    /// read once for every route by the handshake; `nil` when it has not landed yet, in
+    /// which case the picker fills in when `applyBehaviours(_:)` is called for the
+    /// session's `behaviourGeneration`.
+    func load(using client: StudioClient, behaviours: BehaviourCatalog? = nil) async {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
+
+        // The session's read can land during this load, in which case `applyBehaviours`
+        // ran while there was no document to name: remember it here so the document this
+        // load is about to build is described by the metadata the session already has.
+        if let behaviours {
+            sessionBehaviours = behaviours
+        }
 
         state = .loading
         cancelDraft()
@@ -294,10 +281,9 @@ final class CombosModel {
             // The pool immediately after the geometry: both are what the route
             // draws, and both are refused together on a locked keyboard.
             let combos = try await client.getCombos()
-            let catalog = await KeymapLoader.loadBehaviourCatalog(using: client)
 
-            self.document = document.replacingBehaviours(catalog.descriptors)
-            self.catalog = catalog
+            self.document = document.replacingBehaviours(sessionBehaviours?.descriptors ?? [:])
+            self.catalog = sessionBehaviours
             pool = ComboPool(combos)
             hasLoaded = true
             state = .ready
@@ -314,6 +300,16 @@ final class CombosModel {
     /// capacity are the keyboard's answers rather than this client's arithmetic.
     private func refresh(using client: StudioClient) async throws {
         pool = ComboPool(try await client.getCombos())
+    }
+
+    /// Applies the session's behaviour catalogue when the handshake's read lands after
+    /// this route's own load: the pool is what it was, and the names of the bindings it
+    /// lists — and the entries the form offers — are what moved.
+    func applyBehaviours(_ catalog: BehaviourCatalog) {
+        sessionBehaviours = catalog
+        self.catalog = catalog
+        guard let document else { return }
+        self.document = document.replacingBehaviours(catalog.descriptors)
     }
 
     // MARK: - The form
@@ -438,7 +434,7 @@ final class CombosModel {
         }
 
         let index = editingIndex
-        write = index.map { .saving(index: $0) } ?? .creating
+        write = index.map { _ in .saving(label: "Saving the combo…") } ?? .creating(label: "Adding the combo…")
         defer { write = .idle }
 
         do {
@@ -541,7 +537,7 @@ final class CombosModel {
     /// rather than hidden, because it tells the user the list moved under them.
     func remove(_ index: UInt32, using client: StudioClient) async {
         guard write == .idle else { return }
-        write = .removing(index: index)
+        write = .removing(label: "Removing the combo…")
         defer { write = .idle }
 
         do {
@@ -594,46 +590,20 @@ final class CombosModel {
         return "\(combo.timeoutMs) ms window · \(layers) · \(priorIdle) · slow release \(combo.slowRelease ? "on" : "off")"
     }
 
-    /// A typed failure, in the user's words. The error stays the source of truth
-    /// (`EditorSession.describe` chooses the same sentences for a session).
+    /// A typed failure, in the user's words.
+    ///
+    /// The error stays the source of truth; `StudioError.userFacing(.change(noun:))`
+    /// chooses the sentence — in this route's voice, and naming this route's pool — and
+    /// `protocolCode` supplies the code beside it when the protocol named one.
     static func notice(for error: any Error) -> Notice {
         guard let error = error as? StudioError else {
             return Notice(severity: .refusal, message: "The change was not made. Try again.", code: nil)
         }
-        let message = switch error {
-        case .unlockRequired:
-            "The keyboard is locked, so it refused the change. Unlock it and try again."
-        case .rpcNotFound:
-            "This keyboard does not implement combos."
-        case .timedOut:
-            "The keyboard stopped answering, so the change was not made."
-        case .transportClosed:
-            "The link to the keyboard closed before the change was made."
-        case .requestTooLarge:
-            "The request was larger than this client allows. This is a bug in Tempered, not in your keyboard."
-        case .messageDecodeFailed, .messageEncodeFailed:
-            "The keyboard could not read a request Tempered sent. This is a bug in Tempered."
-        case .generic:
-            "The keyboard failed the request without saying why."
-        case .unrecognisedErrorCondition:
-            "The keyboard reported an error Tempered does not recognise."
-        case .unexpectedResponse:
-            "The keyboard answered with something Tempered did not expect, so the change was not made."
-        }
-        return Notice(severity: .refusal, message: message, code: code(for: error))
-    }
-
-    /// The protocol's name for a meta error, or `nil` for the ones it does not name.
-    static func code(for error: StudioError) -> String? {
-        switch error {
-        case .unlockRequired: "UNLOCK_REQUIRED"
-        case .rpcNotFound: "RPC_NOT_FOUND"
-        case .generic: "GENERIC"
-        case .unrecognisedErrorCondition: "UNRECOGNISED"
-        case .timedOut, .transportClosed, .requestTooLarge, .messageDecodeFailed,
-             .messageEncodeFailed, .unexpectedResponse:
-            nil
-        }
+        return Notice(
+            severity: .refusal,
+            message: error.userFacing(.change(noun: "combos")),
+            code: error.protocolCode
+        )
     }
 
     static func code(forAddError code: Zmk_Combos_AddComboErrorCode) -> String? {

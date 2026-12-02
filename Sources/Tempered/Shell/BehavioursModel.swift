@@ -68,46 +68,14 @@ final class BehavioursModel {
         var id: String { kind }
     }
 
-    /// The write that is in flight, if any. One at a time: a pool change and a
-    /// config write are not independent, and two clicks racing would give the
-    /// user an answer about a pool that has already moved.
-    enum Write: Equatable {
-        case idle
-        case creating(kind: String)
-        case saving(id: UInt32)
-        case removing(id: UInt32)
-
-        var isInFlight: Bool {
-            self != .idle
-        }
-
-        /// What the in-flight strip says.
-        var label: String? {
-            switch self {
-            case .idle: nil
-            case .creating(let kind): "Creating a \(kind)…"
-            case .saving: "Saving…"
-            case .removing: "Removing…"
-            }
-        }
-    }
-
-    /// A refusal or a piece of news, in the user's words, with the protocol's own
-    /// code beside it when the device was the one that refused.
-    struct Notice: Equatable {
-        enum Severity: Equatable {
-            case information
-            case refusal
-        }
-
-        let severity: Severity
-        let message: String
-
-        /// The protocol's code, e.g. `SET_CUSTOM_BEHAVIOR_RESP_INVALID_PARAMETERS`.
-        /// Shown, not translated away: the typed answer is the truth, and the
-        /// sentence is only a reading of it.
-        let code: String?
-    }
+    /// The write that is in flight, if any.
+    ///
+    /// The shared `InFlightWrite` (RouteFeedback.swift): the same three verbs the
+    /// Combos route has, with this model's own labels ("Creating a hold-tap…"),
+    /// because it is the model that knows the device's kind name. One at a time: a
+    /// pool change and a config write are not independent, and two clicks racing
+    /// would give the user an answer about a pool that has already moved.
+    typealias Write = InFlightWrite
 
     /// The form being edited.
     struct Editor: Identifiable, Equatable {
@@ -289,7 +257,7 @@ final class BehavioursModel {
     func beginCreate(_ kind: String) async {
         guard write == .idle, editor == nil, budget.canCreate(kind) else { return }
 
-        write = .creating(kind: kind)
+        write = .creating(label: "Creating a \(kind)…")
         defer { write = .idle }
 
         do {
@@ -383,7 +351,7 @@ final class BehavioursModel {
             return
         }
 
-        write = .saving(id: editor.id)
+        write = .saving(label: "Saving…")
         defer { write = .idle }
 
         let plan = BehaviourConfigPlan.batches(
@@ -478,7 +446,7 @@ final class BehavioursModel {
         self.editor = nil
         guard editor.isNew else { return }
 
-        write = .removing(id: editor.id)
+        write = .removing(label: "Removing…")
         defer { write = .idle }
         do {
             let reply = try await gateway.remove(id: editor.id)
@@ -506,7 +474,7 @@ final class BehavioursModel {
     /// list that is about to change.
     func remove(_ id: UInt32) async {
         guard write == .idle else { return }
-        write = .removing(id: id)
+        write = .removing(label: "Removing…")
         defer { write = .idle }
 
         do {
@@ -546,9 +514,9 @@ final class BehavioursModel {
 
     /// A typed failure, in the user's words.
     ///
-    /// The error stays the source of truth (`EditorSession.describe` does the
-    /// same for a failed session); this only chooses the sentence, and the code
-    /// travels beside it when the protocol named one.
+    /// The error stays the source of truth; `StudioError.userFacing(.change(noun:))`
+    /// chooses the sentence — in this route's voice, naming this route's pool — and
+    /// `protocolCode` supplies the code beside it when the protocol named one.
     static func notice(for error: any Error) -> Notice {
         guard let error = error as? StudioError else {
             return Notice(
@@ -557,41 +525,11 @@ final class BehavioursModel {
                 code: nil
             )
         }
-        let message = switch error {
-        case .unlockRequired:
-            "The keyboard is locked, so it refused the change. Unlock it and try again."
-        case .rpcNotFound:
-            "This keyboard does not implement runtime behaviours."
-        case .timedOut:
-            "The keyboard stopped answering, so the change was not made."
-        case .transportClosed:
-            "The link to the keyboard closed before the change was made."
-        case .requestTooLarge:
-            "The request was larger than this client allows. This is a bug in Tempered, not in your keyboard."
-        case .messageDecodeFailed, .messageEncodeFailed:
-            "The keyboard could not read a request Tempered sent. This is a bug in Tempered."
-        case .generic:
-            "The keyboard failed the request without saying why."
-        case .unrecognisedErrorCondition:
-            "The keyboard reported an error Tempered does not recognise."
-        case .unexpectedResponse:
-            "The keyboard answered with something Tempered did not expect, so the change was not made."
-        }
-        return Notice(severity: .refusal, message: message, code: Self.code(for: error))
-    }
-
-    /// The protocol's name for a meta error, or `nil` for the ones it does not
-    /// have a name for (a transport failure is not an RPC error condition).
-    static func code(for error: StudioError) -> String? {
-        switch error {
-        case .unlockRequired: "UNLOCK_REQUIRED"
-        case .rpcNotFound: "RPC_NOT_FOUND"
-        case .generic: "GENERIC"
-        case .unrecognisedErrorCondition: "UNRECOGNISED"
-        case .timedOut, .transportClosed, .requestTooLarge, .messageDecodeFailed,
-             .messageEncodeFailed, .unexpectedResponse:
-            nil
-        }
+        return Notice(
+            severity: .refusal,
+            message: error.userFacing(.change(noun: "runtime behaviours")),
+            code: error.protocolCode
+        )
     }
 
     static func code(forAddError code: Zmk_Behaviors_AddCustomBehaviorErrorCode) -> String? {

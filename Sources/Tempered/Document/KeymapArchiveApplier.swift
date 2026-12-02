@@ -371,33 +371,14 @@ enum KeymapArchiveApplier {
 
     // MARK: - Copy
 
-    /// A typed failure, in the user's terms. The error stays the source of truth; this
-    /// chooses the sentence, exactly as each route's notice does for the same errors.
+    /// A typed failure, in the user's terms. The error stays the source of truth;
+    /// `StudioError.userFacing(.archive)` chooses the clause, in the lowercase voice a
+    /// report's sentence uses, and the caller closes it with its own punctuation.
     private static func sentence(for error: any Error, closing: String = ".") -> String {
         guard let error = error as? StudioError else {
             return "the change was not made\(closing)"
         }
-        let text = switch error {
-        case .unlockRequired:
-            "the keyboard is locked, so it refused the write — unlock it and import again"
-        case .rpcNotFound:
-            "this keyboard does not implement that request"
-        case .timedOut:
-            "the keyboard stopped answering"
-        case .transportClosed:
-            "the link to the keyboard closed"
-        case .requestTooLarge:
-            "the request was larger than this client allows, which is a bug in Tempered"
-        case .messageDecodeFailed, .messageEncodeFailed:
-            "the keyboard could not read a request Tempered sent, which is a bug in Tempered"
-        case .generic:
-            "the keyboard failed the request without saying why"
-        case .unrecognisedErrorCondition:
-            "the keyboard reported an error Tempered does not recognise"
-        case .unexpectedResponse:
-            "the keyboard answered with something Tempered did not expect"
-        }
-        return text + closing
+        return error.userFacing(.archive) + closing
     }
 }
 

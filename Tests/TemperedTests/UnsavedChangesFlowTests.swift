@@ -70,9 +70,9 @@ final class UnsavedChangesFlowTests: XCTestCase {
         // own write — `UnsavedChangesTests` pins that over a scripted wire. What is
         // proven here is that a live session's stream is wired to the indicator.
         await expectEventually("the keymap's unsaved changes to be announced") {
-            changes.isDirty(.keymap)
+            changes.hasUnsavedChanges(.keymap)
         }
-        XCTAssertEqual(changes.dirtySubsystems, [.keymap])
+        XCTAssertEqual(changes.unsavedSubsystems, [.keymap])
         let keyboardAgrees = try await client.hasUnsavedChanges(.keymap)
         XCTAssertEqual(
             keyboardAgrees, true,
@@ -86,7 +86,7 @@ final class UnsavedChangesFlowTests: XCTestCase {
         let changes = session.unsavedChanges
 
         // The keymap and the combo pool are independent flags on the keyboard, so
-        // one edit in each is two dirty subsystems and one bar.
+        // one edit in each is two unsaved subsystems and one bar.
         try await writeKey(0, keycode: 0x04, using: client)
         let combo = Zmk_Combos_Combo.with {
             $0.keyPositions = [0, 1]
@@ -105,8 +105,8 @@ final class UnsavedChangesFlowTests: XCTestCase {
             return XCTFail("the Synthetic Temper should accept a valid combo")
         }
 
-        await expectEventually("both subsystems to be announced dirty") {
-            changes.dirtySubsystems == [.keymap, .combos]
+        await expectEventually("both subsystems to be announced unsaved") {
+            changes.unsavedSubsystems == [.keymap, .combos]
         }
         XCTAssertEqual(changes.summary, "the keymap and combos")
     }
@@ -118,7 +118,7 @@ final class UnsavedChangesFlowTests: XCTestCase {
         let changes = session.unsavedChanges
 
         try await writeKey(0, keycode: 0x04, using: client)
-        await expectEventually("the keymap to be announced dirty") { changes.isDirty(.keymap) }
+        await expectEventually("the keymap to be announced unsaved") { changes.hasUnsavedChanges(.keymap) }
 
         await session.saveUnsavedChanges()
 
@@ -139,12 +139,12 @@ final class UnsavedChangesFlowTests: XCTestCase {
         // Two edits: the first is saved, the second is discarded. Discard reloads
         // RAM from NVS, so whatever survives it is what the save wrote.
         try await writeKey(0, keycode: 0x04, using: client)
-        await expectEventually("the keymap to be announced dirty") { changes.isDirty(.keymap) }
+        await expectEventually("the keymap to be announced unsaved") { changes.hasUnsavedChanges(.keymap) }
         await session.saveUnsavedChanges()
         await expectEventually("the keyboard to announce the save") { changes.isClean }
 
         try await writeKey(1, keycode: 0x16, using: client)
-        await expectEventually("the second edit to be announced") { changes.isDirty(.keymap) }
+        await expectEventually("the second edit to be announced") { changes.hasUnsavedChanges(.keymap) }
         await session.discardUnsavedChanges()
         await expectEventually("the keyboard to announce the discard") { changes.isClean }
 
@@ -168,14 +168,14 @@ final class UnsavedChangesFlowTests: XCTestCase {
         let (session, client) = try await startDemo()
         let changes = session.unsavedChanges
         let model = KeymapModel()
-        await model.load(using: client)
+        await model.load(using: client, behaviours: try await client.sessionBehaviourCatalog())
         XCTAssertTrue(model.canUndo == false, "a fresh load has no history")
 
         model.select(key: 0)
         await model.assign(behaviourID: TemperBehaviour.momentaryLayer.localID, using: client)
         XCTAssertTrue(model.canUndo, "the edit is undoable while it is unsaved")
         XCTAssertEqual(model.label(for: 0), "KEY")
-        await expectEventually("the edit to be announced") { changes.isDirty(.keymap) }
+        await expectEventually("the edit to be announced") { changes.hasUnsavedChanges(.keymap) }
 
         let generation = session.documentGeneration
         await session.discardUnsavedChanges()
@@ -194,7 +194,7 @@ final class UnsavedChangesFlowTests: XCTestCase {
             "⌘Z must not be able to resurrect an edit the user just discarded"
         )
 
-        await model.load(using: client)
+        await model.load(using: client, behaviours: try await client.sessionBehaviourCatalog())
         XCTAssertEqual(model.label(for: 0), "Q", "the canvas shows what NVS holds again")
     }
 
@@ -204,7 +204,7 @@ final class UnsavedChangesFlowTests: XCTestCase {
         let (session, client) = try await startDemo()
 
         try await writeKey(0, keycode: 0x04, using: client)
-        await expectEventually("the keymap to be announced dirty") { session.unsavedChanges.isDirty(.keymap) }
+        await expectEventually("the keymap to be announced unsaved") { session.unsavedChanges.hasUnsavedChanges(.keymap) }
 
         session.requestDisconnect()
 
@@ -214,7 +214,7 @@ final class UnsavedChangesFlowTests: XCTestCase {
         await session.resolveEnding(.cancel)
         XCTAssertNil(session.pendingEnding, "Cancel keeps the session, edits and all")
         XCTAssertEqual(session.phase, .connected)
-        XCTAssertTrue(session.unsavedChanges.isDirty(.keymap))
+        XCTAssertTrue(session.unsavedChanges.hasUnsavedChanges(.keymap))
 
         session.requestDisconnect()
         await session.resolveEnding(.save)
@@ -240,7 +240,7 @@ final class UnsavedChangesFlowTests: XCTestCase {
         XCTAssertNil(session.pendingEnding)
 
         try await writeKey(0, keycode: 0x04, using: client)
-        await expectEventually("the keymap to be announced dirty") { session.unsavedChanges.isDirty(.keymap) }
+        await expectEventually("the keymap to be announced unsaved") { session.unsavedChanges.hasUnsavedChanges(.keymap) }
 
         // macOS asks, and the app holds the termination: `false` is `.terminateLater`
         // and AppKit is blocked until the reply is called.
@@ -282,7 +282,7 @@ final class UnsavedChangesFlowTests: XCTestCase {
     func testAQuitHeldByASessionThatEndsIsRefusedRatherThanLeftWaiting() async throws {
         let (session, client) = try await startDemo()
         try await writeKey(0, keycode: 0x04, using: client)
-        await expectEventually("the keymap to be announced dirty") { session.unsavedChanges.isDirty(.keymap) }
+        await expectEventually("the keymap to be announced unsaved") { session.unsavedChanges.hasUnsavedChanges(.keymap) }
 
         var answer: Bool?
         XCTAssertFalse(session.requestQuit { answer = $0 })
@@ -300,7 +300,7 @@ final class UnsavedChangesFlowTests: XCTestCase {
     func testASessionThatEndsDropsTheIndicator() async throws {
         let (session, client) = try await startDemo()
         try await writeKey(0, keycode: 0x04, using: client)
-        await expectEventually("the keymap to be announced dirty") { session.unsavedChanges.isDirty(.keymap) }
+        await expectEventually("the keymap to be announced unsaved") { session.unsavedChanges.hasUnsavedChanges(.keymap) }
 
         session.leave()
 

@@ -30,6 +30,26 @@ import Foundation
 ///
 /// Foundation only, and a value type: the tests pin the arithmetic, the 8/4
 /// split, the exhaustion case and the fallback without a device or a window.
+///
+/// ## The limitation this accepts, on purpose
+///
+/// The firmware reports **one total** and nothing per kind, so *any* per-kind
+/// number in this client is an assumption: the declared 8/4 split is a constant
+/// read out of the fork's own dtsi, and a split derived from the claimed slots
+/// would be an assumption of the same size wearing a different hat (it would
+/// call the pool's empty tail whatever kind was claimed first). Neither is a
+/// fact from the keyboard, and pretending otherwise would be the version
+/// guessing ADR 0002 forbids in another costume.
+///
+/// So the design does not claim to know: the **total** is the only number
+/// checked against the device, the split is trusted only while it adds up to
+/// that total, a keyboard that disagrees makes the per-kind number `nil`
+/// ("capacity not reported") rather than wrong, and a `NO_SPACE` the client
+/// did not predict is recorded as that kind's real capacity — the device
+/// correcting the assumption, at most once per kind. What a user sees is the
+/// worst case of that: a create offered while the pool has room at all, and a
+/// refusal that cannot repeat once the keyboard has taught the client its
+/// partition.
 struct BehaviourSlotBudget: Equatable, Sendable {
     /// One kind's share of the declared pool, as the fork declares it.
     struct DeclaredKind: Equatable, Sendable {

@@ -456,35 +456,41 @@ enum KeymapLoader {
         }
     }
 
-    /// Every behaviour the device lists, described.
+    /// Every behaviour the device lists, described — the drawing half of
+    /// `loadBehaviourCatalog`, for a caller that has already reported a failure to
+    /// read the metadata and only needs the labels it does have.
     ///
     /// Two requests per behaviour (`list_all_behaviors`, then one
-    /// `get_behavior_details` each) — the protocol has no batch form — so this is
-    /// the one part of a load that is proportional to the device. It runs once
-    /// per canvas load, in a task, and never per frame or per layer. Best-effort
-    /// throughout: a device that refuses the list, or any single description,
-    /// still has a keymap worth drawing, and the missing ids' keycaps say `#id`
-    /// rather than nothing.
+    /// `get_behavior_details` each) — the protocol has no batch form — so this is the
+    /// one part of a load that is proportional to the device. It runs once per
+    /// session, in the handshake, and never per frame or per layer.
     static func describeBehaviours(
         using client: StudioClient
     ) async -> [UInt32: BehaviourDescriptor] {
-        await loadBehaviourCatalog(using: client).descriptors
+        let catalog = try? await loadBehaviourCatalog(using: client)
+        return catalog?.descriptors ?? [:]
     }
 
     /// Every behaviour the device lists, at the resolution the Behaviour Picker
     /// needs: display names **and** the parameter metadata its editors are
     /// generated from.
     ///
-    /// The same round of requests `describeBehaviours` makes, read once: a
-    /// session pays for the behaviour list once, not once per reader, and the
-    /// keycap labels' descriptors are derived from the same metadata rather than
-    /// asked for again. Returns an empty catalog rather than throwing, for the
-    /// same reason keycaps fall back to `#id` labels: a keyboard that will not
-    /// enumerate its behaviours still has a keymap worth drawing.
-    static func loadBehaviourCatalog(using client: StudioClient) async -> BehaviourCatalog {
-        guard let ids = try? await client.listAllBehaviors() else {
-            return BehaviourCatalog(metadata: [:])
-        }
+    /// A session pays for the behaviour list **once**: `EditorSession` reads it as the
+    /// last step of the connect sequence and publishes it, so the canvas, the Behaviour
+    /// Picker and the Combos route share one round of requests rather than asking
+    /// again, and the keycap labels' descriptors are derived from the same metadata.
+    ///
+    /// Throws when the keyboard refuses `list_all_behaviors`, and the caller must show
+    /// it: an empty catalogue is not "this keyboard has no behaviours", it is "nothing
+    /// here can be named", and a silent empty one leaves every keycap saying `#id` with
+    /// no explanation (`EditorSession.behaviourCatalogFailure`). A refusal of one
+    /// `get_behavior_details` is **not** thrown: each description is independent, the
+    /// list is proof the keyboard will describe itself, and the ids that did answer are
+    /// worth drawing — that id keeps its `#id` label.
+    static func loadBehaviourCatalog(
+        using client: StudioClient
+    ) async throws -> BehaviourCatalog {
+        let ids = try await client.listAllBehaviors()
 
         var metadata: [UInt32: BehaviourMetadata] = [:]
         for id in ids {

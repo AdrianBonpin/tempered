@@ -34,7 +34,7 @@ final class LayerManagementTests: XCTestCase {
         let harness = SyntheticDeviceHarness()
         try await harness.connect()
         let model = KeymapModel()
-        await model.load(using: harness.client)
+        await model.load(using: harness.client, behaviours: try await harness.client.sessionBehaviourCatalog())
         return (harness, model)
     }
 

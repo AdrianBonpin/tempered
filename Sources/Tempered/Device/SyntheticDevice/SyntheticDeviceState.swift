@@ -377,7 +377,7 @@ struct SyntheticDeviceState: Sendable {
         let layer = TemperLayer(
             id: layerID,
             name: "",
-            bindings: TemperProfile.emptyLayerBindings
+            bindings: TemperProfile.reservedLayerBindings
         )
         layers.append(layer)
 

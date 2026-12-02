@@ -160,12 +160,14 @@ extension XCTestCase {
         waitUntil(timeout: timeout) { (element.value as? String)?.hasPrefix(prefix) == true }
     }
 
-    /// The poll loop every wait above goes through.
+    /// The poll loop every wait above goes through, and the one a call site with
+    /// its own settling condition uses directly (`AppShellUITests` waits for the
+    /// serial section to settle into either of two shapes, which is not "exists").
     ///
     /// The run loop is pumped between reads rather than slept on: a synchronised
     /// `Thread.sleep` would stop this process from servicing the automation
     /// session the next `exists` needs.
-    private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+    func waitUntil(timeout: TimeInterval = 30, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             if condition() { return true }

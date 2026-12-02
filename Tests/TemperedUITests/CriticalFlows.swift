@@ -17,6 +17,15 @@
 /// away, or deleted, fails the gate instead of leaving a green suite that no longer
 /// covers the ticket's definition of done.
 ///
+/// Nothing in the app or the suite reads this type — the gate reads it as **text**,
+/// resolving each `"<TestClass>/<testMethod>"` literal with a grep, because
+/// `scripts/lint.sh` must not build a test bundle to answer a question about source
+/// (AGENTS.md: no test reads the checkout at run time, and the lint stage runs before
+/// the build). So the type carries exactly what the checklist needs and no derived
+/// accessors: `number`, `name` and `test` are the ticket's own vocabulary, and a
+/// `testClass`/`testMethod` split would be one more thing to keep true for a reader
+/// that does not exist.
+///
 /// ## What each flow must NOT be replaced by
 ///
 /// - Flow 1 is the only one that may not use `--ui-test-demo`: it is the connect screen's
@@ -38,15 +47,6 @@ enum CriticalFlows {
         /// `<TestClass>/<testMethod>` — resolved by `scripts/lint.sh`, which is what
         /// keeps this list honest.
         let test: String
-
-        /// `<TestClass>/<testMethod>`
-        var identifier: String { test }
-
-        /// The test class the entry names.
-        var testClass: String { String(test.prefix { $0 != "/" }) }
-
-        /// The test method the entry names.
-        var testMethod: String { String(test.drop { $0 != "/" }.dropFirst()) }
     }
 
     /// The five, in the order the ticket lists them.

@@ -45,7 +45,7 @@ final class SerialLinkFailureTests: XCTestCase {
         let error = SerialFailureMapping.openError(name: "RanTemper", code: .deviceBusy)
 
         XCTAssertEqual(error, .portBusy(name: "RanTemper"))
-        let copy = EditorSession.describeSerial(error)
+        let copy = error.userFacing
         XCTAssertTrue(copy.contains("another program"), copy)
         XCTAssertEqual(SerialReconnectPolicy.offer(after: error), .chooseAnotherPort)
     }
@@ -54,7 +54,7 @@ final class SerialLinkFailureTests: XCTestCase {
         let error = SerialFailureMapping.openError(name: "RanTemper", code: .noSuchDevice)
 
         XCTAssertEqual(error, .portUnavailable(name: "RanTemper"))
-        let copy = EditorSession.describeSerial(error)
+        let copy = error.userFacing
         XCTAssertTrue(copy.contains("not connected any more"), copy)
         XCTAssertTrue(copy.contains("refresh the list"), copy)
         XCTAssertEqual(SerialReconnectPolicy.offer(after: error), .chooseAnotherPort)
@@ -64,7 +64,7 @@ final class SerialLinkFailureTests: XCTestCase {
         let error = SerialFailureMapping.openError(name: "RanTemper", code: .permissionDenied)
 
         XCTAssertEqual(error, .permissionDenied(name: "RanTemper"))
-        XCTAssertTrue(EditorSession.describeSerial(error).contains("not allowed to open"), "the copy must say what to fix")
+        XCTAssertTrue(error.userFacing.contains("not allowed to open"), "the copy must say what to fix")
         XCTAssertEqual(SerialReconnectPolicy.offer(after: error), .fixPermission(name: "RanTemper"))
     }
 
@@ -138,8 +138,8 @@ final class SerialLinkFailureTests: XCTestCase {
         XCTAssertNil(error.portName)
         XCTAssertEqual(SerialReconnectPolicy.offer(after: error), .nothingToOffer(error))
         XCTAssertTrue(
-            EditorSession.describeSerial(error).contains("could not read the list"),
-            EditorSession.describeSerial(error)
+            error.userFacing.contains("could not read the list"),
+            error.userFacing
         )
     }
 }

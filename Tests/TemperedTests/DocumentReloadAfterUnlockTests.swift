@@ -107,7 +107,11 @@ final class DocumentReloadAfterUnlockTests: XCTestCase {
     /// performs no protocol work of its own, it just hands the model this call.
     private func loadKeymapRoute(_ session: EditorSession, into model: KeymapModel) async throws {
         let client = try XCTUnwrap(session.studioClient, "a route cannot load without a live client")
-        await model.load(using: client, profile: session.deviceProfile)
+        await model.load(
+            using: client,
+            profile: session.deviceProfile,
+            behaviours: try await client.sessionBehaviourCatalog()
+        )
     }
 
     // MARK: - The owner's keyboard: unlocked, announced to nobody

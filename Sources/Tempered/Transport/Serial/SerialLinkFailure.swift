@@ -233,3 +233,37 @@ enum SerialReconnectPolicy {
         }
     }
 }
+
+extension SerialLinkError {
+    /// This failure in the user's terms.
+    ///
+    /// Each case names the thing the person controls: the cable, the other program
+    /// holding the port, or the port itself. There is no pairing to renew and no range
+    /// to close — the device is on the end of a wire, so a failure is almost always the
+    /// wire or a program that already has it. Beside the error rather than in
+    /// `EditorSession`, for the same reason `BLELinkError.userFacing` is: the copy is a
+    /// property of the failure.
+    var userFacing: String {
+        switch self {
+        case .portUnavailable(let name):
+            "\(name) is not connected any more. Plug the cable back in, then refresh the list."
+        case .portBusy(let name):
+            """
+            \(name) is open in another program. Quit whatever is using it — often a terminal \
+            emulator, or another editor — then try again.
+            """
+        case .permissionDenied(let name):
+            "Tempered is not allowed to open \(name). Check the port's permissions, then try again."
+        case .openFailed(let name, _):
+            "\(name) could not be opened. Unplug the cable, plug it back in, then try again."
+        case .unplugged(let name):
+            "The cable to \(name) was disconnected before the session started. Plug it back in and try again."
+        case .linkLost(let name):
+            "The link to \(name) was lost before the session started. Unplug the cable and plug it back in, then try again."
+        case .writeFailed(let name, _):
+            "\(name) refused a request. Unplug the cable and plug it back in, then try again."
+        case .enumerationFailed:
+            "Tempered could not read the list of serial devices from macOS. Try Refresh, then reconnect the cable."
+        }
+    }
+}

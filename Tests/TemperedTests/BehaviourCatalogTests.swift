@@ -13,7 +13,7 @@ final class BehaviourCatalogTests: XCTestCase {
     private func deviceCatalog() async throws -> BehaviourCatalog {
         let harness = SyntheticDeviceHarness()
         try await harness.connect()
-        return await KeymapLoader.loadBehaviourCatalog(using: harness.client)
+        return try await KeymapLoader.loadBehaviourCatalog(using: harness.client)
     }
 
     // MARK: - Grouping

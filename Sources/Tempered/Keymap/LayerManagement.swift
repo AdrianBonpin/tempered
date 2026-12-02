@@ -84,8 +84,8 @@ enum LayerCreationOffer: Equatable, Sendable {
         case .offered(let headroom):
             let layers = headroom == 1 ? "1 Reserved Layer" : "\(headroom) Reserved Layers"
             return """
-            Add a layer. It claims one of this keyboard's Reserved Layers — empty layer slots its \
-            keymap declares so layers can be created at runtime. \(layers) left.
+            Add a layer. It claims one of this keyboard's Reserved Layers — a layer its keymap \
+            declares, holding no bindings, so layers can be created at runtime. \(layers) left.
             """
         case .atCapacity:
             return """
@@ -331,20 +331,17 @@ enum LayerFailure: Equatable, Sendable {
         case .setLayerPropsGeneric: "SET_LAYER_PROPS_RESP_ERR_GENERIC"
         case .setLayerPropsInvalidID: "SET_LAYER_PROPS_RESP_ERR_INVALID_ID"
         case .unrecognised(let code): "UNRECOGNISED(\(code))"
-        case .refused(let error):
-            switch error {
-            case .unlockRequired: "UNLOCK_REQUIRED"
-            case .rpcNotFound: "RPC_NOT_FOUND"
-            case .generic: "GENERIC"
-            case .messageDecodeFailed: "MSG_DECODE_FAILED"
-            case .messageEncodeFailed: "MSG_ENCODE_FAILED"
-            case .unrecognisedErrorCondition(let code): "UNRECOGNISED(\(code))"
-            case .requestTooLarge: "REQUEST TOO LARGE"
-            case .timedOut: "TIMEOUT"
-            case .transportClosed: "LINK CLOSED"
-            case .unexpectedResponse: "UNEXPECTED RESPONSE"
-            }
+        case .refused(let error): Self.code(for: error)
         }
+    }
+
+    /// A refusal that never reached the protocol's own handlers: the protocol's name
+    /// where it has one, Tempered's label where it does not
+    /// (`StudioError.refusalCode`), and the raw condition for an error this client has
+    /// no name for.
+    private static func code(for error: StudioError) -> String {
+        if case .unrecognisedErrorCondition(let code) = error { return "UNRECOGNISED(\(code))" }
+        return error.refusalCode
     }
 
     /// What happened, in the user's terms, with the code kept in view.

@@ -469,12 +469,6 @@ actor StudioClient {
         pending.continuation.resume(throwing: StudioError.timedOut(after: timeout))
     }
 
-    private func fail(_ requestID: UInt32, with error: StudioError) {
-        guard let pending = inFlight.removeValue(forKey: requestID) else { return }
-        pending.deadline.cancel()
-        pending.continuation.resume(throwing: error)
-    }
-
     private func disconnect(_ reason: TransportDisconnectReason) {
         connectionState = .disconnected(reason)
         decoder.reset()

@@ -262,6 +262,21 @@ final class KeyboardTestModelTests: XCTestCase {
         XCTAssertEqual(observer.observeRequests.last?.confirming, false)
     }
 
+    /// A candidate set that cannot open reports why instead of a "press a key" card that would
+    /// wait forever for a press the OS will not deliver.
+    func testACandidateSetThatCannotOpenSaysWhy() async {
+        let identity = USBDeviceIdentity(locationID: nil, vendorID: 0x1915, productID: 0x52F0)
+        let (model, _) = makeModel(
+            interfaces: [.withoutLocation(registryID: 3001), .withoutLocation(registryID: 3002)],
+            outcomes: [[.seized]],
+            identity: identity
+        )
+        model.open(offer: offer(identity: identity))
+
+        await expectEventually("the seized state") { model.presentation.stage == .seized }
+        XCTAssertEqual(model.presentation.code, "0xE00002EE")
+    }
+
     /// Closing the surface stops the observation, and the state forgets what was pressed — a
     /// keycap must not glow after the test has stopped.
     func testClosingTheSurfaceStopsObservingAndForgetsPresses() async {

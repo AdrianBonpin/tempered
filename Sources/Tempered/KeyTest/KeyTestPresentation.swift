@@ -260,6 +260,16 @@ enum KeyTestReporter {
             )
 
         case .needsConfirmation(let candidates):
+            // A candidate set can fail to open exactly as a scoped set can, and the failure is
+            // the honest answer: a "press a key" card over an interface another app holds would
+            // wait forever for a press that cannot arrive.
+            if let failure = captureFailure(
+                capture: state.capture,
+                deviceName: deviceName,
+                interfaces: candidates
+            ) {
+                return failure
+            }
             return KeyTestPresentation(
                 stage: .needsConfirmation,
                 headline: "Press a key to confirm the keyboard",
@@ -276,8 +286,10 @@ enum KeyTestReporter {
 
         case .scoped(let interfaces):
             // 3. The capture.
-            switch state.capture {
-            case .idle, .starting:
+            if let failure = captureFailure(capture: state.capture, deviceName: deviceName, interfaces: interfaces) {
+                return failure
+            }
+            guard case .observing(let count) = state.capture else {
                 return KeyTestPresentation(
                     stage: .scoping,
                     headline: "Starting the observation",
@@ -287,62 +299,74 @@ enum KeyTestReporter {
                     code: nil,
                     observation: nil
                 )
-
-            case .seized:
-                return KeyTestPresentation(
-                    stage: .seized,
-                    headline: "Another app has taken control of \(deviceName ?? "this keyboard")",
-                    detail: """
-                    macOS returned kIOReturnExclusiveAccess when Tempered asked to observe the keyboard's HID \
-                    interface: another app has opened it exclusively — a remapper such as Karabiner-Elements, \
-                    a keyboard utility, or a virtual machine capturing USB input. Quit that app, then open the \
-                    test again. Tempered never seizes the device, so it cannot take it back for you.
-                    """,
-                    consent: nil,
-                    action: nil,
-                    code: HIDOpenOutcome.describe(code: HIDOpenOutcome.exclusiveAccess),
-                    observation: nil
-                )
-
-            case .notPermitted:
-                return KeyTestPresentation(
-                    stage: .notPermitted,
-                    headline: "macOS refused to let Tempered watch this keyboard",
-                    detail: """
-                    The pre-flight said Input Monitoring was allowed, but opening the interface returned \
-                    kIOReturnNotPermitted. Check that Tempered is switched on in \(InputMonitoringConsent.settingsPath), \
-                    then open the test again — macOS applies a change on the next launch of the app.
-                    """,
-                    consent: nil,
-                    action: .openSettings,
-                    code: HIDOpenOutcome.describe(code: HIDOpenOutcome.notPermittedCode),
-                    observation: nil
-                )
-
-            case .failed(let code):
-                return KeyTestPresentation(
-                    stage: .captureFailed,
-                    headline: "The observation could not start",
-                    detail: """
-                    Tempered found \(Self.describe(interfaces)) but could not open it. Nothing is being \
-                    watched, so nothing on this screen would glow. Reconnecting the cable and opening the \
-                    test again is worth one try; the code below is what macOS said.
-                    """,
-                    consent: nil,
-                    action: nil,
-                    code: code,
-                    observation: nil
-                )
-
-            case .observing(let count):
-                // 4. What is pressed.
-                return observing(
-                    state: state,
-                    index: index,
-                    interfaceCount: count,
-                    deviceName: deviceName
-                )
             }
+            // 4. What is pressed.
+            return observing(
+                state: state,
+                index: index,
+                interfaceCount: count,
+                deviceName: deviceName
+            )
+        }
+    }
+
+    /// The three ways an open can fail, in words — one helper because they mean the same
+    /// thing whether the interfaces were joined exactly or were candidates awaiting a
+    /// confirmation.
+    private static func captureFailure(
+        capture: KeyTestCaptureState,
+        deviceName: String?,
+        interfaces: [HIDDeviceDescription]
+    ) -> KeyTestPresentation? {
+        switch capture {
+        case .seized:
+            return KeyTestPresentation(
+                stage: .seized,
+                headline: "Another app has taken control of \(deviceName ?? "this keyboard")",
+                detail: """
+                macOS returned kIOReturnExclusiveAccess when Tempered asked to observe the keyboard's HID \
+                interface: another app has opened it exclusively — a remapper such as Karabiner-Elements, \
+                a keyboard utility, or a virtual machine capturing USB input. Quit that app, then open the \
+                test again. Tempered never seizes the device, so it cannot take it back for you.
+                """,
+                consent: nil,
+                action: nil,
+                code: HIDOpenOutcome.describe(code: HIDOpenOutcome.exclusiveAccess),
+                observation: nil
+            )
+
+        case .notPermitted:
+            return KeyTestPresentation(
+                stage: .notPermitted,
+                headline: "macOS refused to let Tempered watch this keyboard",
+                detail: """
+                The pre-flight said Input Monitoring was allowed, but opening the interface returned \
+                kIOReturnNotPermitted. Check that Tempered is switched on in \(InputMonitoringConsent.settingsPath), \
+                then open the test again — macOS applies a change on the next launch of the app.
+                """,
+                consent: nil,
+                action: .openSettings,
+                code: HIDOpenOutcome.describe(code: HIDOpenOutcome.notPermittedCode),
+                observation: nil
+            )
+
+        case .failed(let code):
+            return KeyTestPresentation(
+                stage: .captureFailed,
+                headline: "The observation could not start",
+                detail: """
+                Tempered found \(describe(interfaces)) but could not open it. Nothing is being watched, so \
+                nothing on this screen would glow. Reconnecting the cable and opening the test again is worth \
+                one try; the code below is what macOS said.
+                """,
+                consent: nil,
+                action: nil,
+                code: code,
+                observation: nil
+            )
+
+        case .idle, .starting, .observing:
+            return nil
         }
     }
 

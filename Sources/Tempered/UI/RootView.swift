@@ -18,8 +18,17 @@ struct RootView: View {
     @State private var session = EditorSession()
     @State private var route: AppRoute = .keymap
 
+    /// The app's stored Profiles. Created once, at the root, because a Profile outlives a
+    /// session: it is the app's data ([ADR 0003](../docs/adr/0003-profiles-stored-app-side.md)),
+    /// not the session's state, and a disconnect must not forget the list.
+    ///
+    /// `ProfileStore.app()` resolves the app's own Application Support folder, or — for a
+    /// UI test that asked for one — a directory instead; either way the model starts by
+    /// reading it and the section says what it found.
+    @State private var profiles = ProfilesModel()
+
     var body: some View {
-        RootContent(session: session, route: $route)
+        RootContent(session: session, route: $route, profiles: profiles)
             .temperTheme()
             // The UI test affordance, and the only caller of it: `--ui-test-demo
             // <persona-id>` opens Demo Mode on launch (see `UITestLaunch`), which
@@ -46,12 +55,13 @@ struct RootView: View {
 private struct RootContent: View {
     let session: EditorSession
     @Binding var route: AppRoute
+    let profiles: ProfilesModel
     @Environment(\.temperTheme) private var theme
 
     var body: some View {
         Group {
             if session.isConnected {
-                EditorShellView(session: session, route: $route)
+                EditorShellView(session: session, route: $route, profiles: profiles)
             } else {
                 ConnectView(session: session)
             }

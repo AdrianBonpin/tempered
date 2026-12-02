@@ -18,9 +18,9 @@ enum EditorSidebarSection: String, CaseIterable, Identifiable, Sendable {
     /// copy (GLOSSARY.md) — the section is **Editor**.
     case editor
 
-    /// Stored snapshots of a keyboard's editable state. Ticket 11 fills it; until
-    /// it does, the section exists in the order without being drawn
-    /// (`isPopulated`).
+    /// Stored snapshots of a keyboard's editable state, and the action that takes one.
+    /// Ticket 11 gave it rows and its empty state; tickets 12–14 add the manage popover,
+    /// apply, and file import/export to the same section.
     case profiles
 
     var id: String { rawValue }
@@ -49,13 +49,14 @@ enum EditorSidebarSection: String, CaseIterable, Identifiable, Sendable {
 
     /// Whether the sidebar draws this section yet.
     ///
-    /// A heading over nothing is a promise the app has not kept, so Profiles is
-    /// declared in the order — the spec fixes it — and left out of the drawing
-    /// until ticket 11 has a row to put under it.
+    /// A heading over nothing is a promise the app has not kept, so a section is declared
+    /// in the order before it is drawn. Ticket 11 was the last one: Profiles now draws its
+    /// rows, and — when it has none — an empty state that explains itself and points at
+    /// "Save current state as Profile…", so every section has something to say on the
+    /// first run.
     var isPopulated: Bool {
         switch self {
-        case .session, .editor: true
-        case .profiles: false
+        case .session, .editor, .profiles: true
         }
     }
 }

@@ -131,4 +131,35 @@ final class UITestLaunchTests: XCTestCase {
         }
         XCTAssertEqual(files.directory.path, "/tmp/documents")
     }
+
+    // MARK: - The profile-directory affordance
+
+    /// The argument `ProfilesUITests` passes, so a run that saves a profile writes it to a
+    /// directory the run names instead of the store of whoever is using the Mac. Same two
+    /// properties as the document one: it does nothing unless asked for, and it is read from
+    /// its own position rather than guessed at.
+
+    private let profileDirectoryFlag = UITestLaunch.profileDirectoryArgument
+
+    func testAnOrdinaryLaunchNamesNoProfileDirectory() {
+        XCTAssertNil(UITestLaunch.profileDirectory(arguments: []))
+        XCTAssertNil(UITestLaunch.profileDirectory(arguments: ["/path/to/Tempered.app/Contents/MacOS/Tempered"]))
+        XCTAssertNil(
+            UITestLaunch.profileDirectory(arguments: ["--uitest-profile-directory", "/tmp/x"]),
+            "the flag is spelled exactly"
+        )
+        XCTAssertNil(UITestLaunch.profileDirectory(arguments: [profileDirectoryFlag]))
+        XCTAssertNil(UITestLaunch.profileDirectory(arguments: [profileDirectoryFlag, ""]), "an empty path is not a path")
+        XCTAssertEqual(
+            UITestLaunch.profileDirectory(arguments: ["-SomeArg", profileDirectoryFlag, "/tmp/profiles", "-x"]),
+            "/tmp/profiles"
+        )
+    }
+
+    /// The affordance is inert without Demo Mode: a stray flag in a shell alias cannot point
+    /// a real session's store at a folder (`ProfileStoreTests` asserts the store's side of
+    /// it, because resolving the app's own location needs the app target).
+    func testTheProfileDirectoryFlagIsNotAnOrdinaryLaunchArgument() {
+        XCTAssertNil(UITestLaunch.demoOption(arguments: [profileDirectoryFlag, "/tmp/profiles"]))
+    }
 }

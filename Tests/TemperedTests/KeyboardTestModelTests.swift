@@ -532,6 +532,88 @@ final class KeyboardTestModelTests: XCTestCase {
         XCTAssertEqual(redrawn.layers, loaded.layers, "the keymap itself is untouched")
     }
 
+    // MARK: - The canvas when nothing is being watched
+
+    /// A keymap that has been read is drawn even in a degraded state — seized here, but the same
+    /// holds for refused consent, a USB port with no identity, and a Bluetooth candidate set
+    /// awaiting its press. The canvas is **unlit**: no glow, no inferred layer, no "held open
+    /// by" sentence that would need an observation to justify it. The card above still says why.
+    func testAReadKeymapIsDrawnUnlitWhenNothingCanBeObserved() async throws {
+        let (model, _) = makeModel(outcomes: [[.seized]])
+        model.open(offer: offer())
+        await expectEventually("the seized state") { model.presentation.stage == .seized }
+
+        let presentation = model.presentation
+        XCTAssertNil(presentation.observation, "nothing is watched while the device is seized")
+        let canvas = try XCTUnwrap(presentation.canvas, "the keymap was read, so there is something to draw")
+
+        XCTAssertEqual(canvas.layer.layerID, 0, "the keymap's own first layer, not a guessed one")
+        XCTAssertFalse(canvas.layer.isInferred, "nothing is inferred without a press to infer from")
+        XCTAssertNil(canvas.layer.reason)
+        XCTAssertEqual(canvas.layer.label, "KEY")
+
+        // The strip shows every layer, with the drawn one marked and no inference badge.
+        XCTAssertEqual(canvas.layers.map(\.layerID), [0, 1])
+        XCTAssertEqual(canvas.layers.first(where: { $0.layerID == 0 })?.isDrawn, true)
+        XCTAssertFalse(canvas.layers.contains { $0.isInferred })
+
+        // Nothing is lit, and nothing claims to be.
+        XCTAssertFalse(canvas.isLit)
+        XCTAssertTrue(canvas.glows.isEmpty)
+        XCTAssertTrue(canvas.glowingPositions.isEmpty)
+        XCTAssertNil(canvas.ambiguityNote)
+        XCTAssertTrue(canvas.ambiguityNotes.isEmpty)
+
+        // The layer's own unobservable keys are still named, and the spoken reading says the
+        // canvas is unlit rather than leaving the silence to be misread.
+        XCTAssertEqual(canvas.unobservable.transparent, [2])
+        XCTAssertTrue(canvas.accessibilityValue.contains("no key is lit"), canvas.accessibilityValue)
+        XCTAssertFalse(canvas.accessibilityValue.contains("inferred"), canvas.accessibilityValue)
+    }
+
+    /// A layer pinned while nothing is being watched is the layer drawn: the strip stays usable
+    /// in a degraded state, and pinning invents no glow. `&none` on NAV is named as unobservable.
+    func testAPinnedLayerIsDrawnUnlitWithoutAnObservation() async throws {
+        let (model, _) = makeModel(outcomes: [[.seized]])
+        model.open(offer: offer())
+        await expectEventually("the seized state") { model.presentation.stage == .seized }
+
+        model.pin(layerID: 1)
+
+        let canvas = try XCTUnwrap(model.presentation.canvas)
+        XCTAssertEqual(canvas.layer.layerID, 1)
+        XCTAssertEqual(canvas.layer.label, "NAV")
+        XCTAssertFalse(canvas.isLit)
+        XCTAssertTrue(canvas.glowingPositions.isEmpty)
+        XCTAssertEqual(canvas.layers.first(where: { $0.layerID == 1 })?.isDrawn, true)
+        XCTAssertEqual(canvas.unobservable.none, [1])
+    }
+
+    /// While something *is* watched, the canvas is the observation itself, so the strip, the glow
+    /// and the spoken reading cannot disagree about which layer the press inferred.
+    func testTheCanvasWhileWatchingCarriesTheLiveObservation() async throws {
+        let (model, observer) = makeModel()
+        await opened(model, observer)
+        observer.press([a()])
+        await expectEventually("the glow") { model.presentation.observation?.glowingPositions == [0] }
+
+        let presentation = model.presentation
+        let canvas = try XCTUnwrap(presentation.canvas)
+        XCTAssertTrue(canvas.isLit)
+        XCTAssertEqual(canvas.observation, presentation.observation)
+        XCTAssertEqual(canvas.glowingPositions, [0])
+        XCTAssertEqual(canvas.layer, presentation.observation?.layer)
+    }
+
+    /// With no keymap there is genuinely nothing to draw — a locked session whose read was
+    /// refused keeps the old behaviour (no canvas), because the card already says why.
+    func testNoKeymapMeansNoCanvas() {
+        let model = KeyboardTestModel(makeObserver: { FakeHIDObserver() })
+
+        XCTAssertNil(model.presentation.canvas)
+        XCTAssertNil(model.presentation.observation)
+    }
+
     // MARK: - An observation with no keymap yet
 
     /// The keymap arrives after the observation can start, so the surface says it is still
@@ -545,6 +627,7 @@ final class KeyboardTestModelTests: XCTestCase {
 
         await expectEventually("the observation") { model.presentation.stage == .observing }
         XCTAssertNil(model.presentation.observation)
+        XCTAssertNil(model.presentation.canvas, "a keymap that has not loaded leaves nothing to draw")
         XCTAssertTrue(model.presentation.detail.contains("still loading"), model.presentation.detail)
     }
 }

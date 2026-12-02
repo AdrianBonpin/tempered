@@ -43,8 +43,8 @@ enum EditorSidebarSection: String, CaseIterable, Identifiable, Sendable {
     /// section.
     ///
     /// This is **every** route the section owns; which of them a given session draws is
-    /// `drawn(under:)` (through `SidebarRoutes`), because the Keyboard Test is absent — not
-    /// disabled — where it is meaningless.
+    /// `drawn(under:)` (through `SidebarRoutes` and `RouteAvailability.draws`), because the
+    /// Keyboard Test is absent — not disabled — where it is meaningless.
     var routes: [AppRoute] {
         switch self {
         case .session, .profiles: []
@@ -52,15 +52,19 @@ enum EditorSidebarSection: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The rows this section draws for a session that offers `keyboardTest`.
+    /// The rows this section draws in a session with this availability.
     ///
     /// The difference between a row that is *disabled* and a row that is not drawn is the
     /// difference between "your keyboard cannot do this" (Combos on stock ZMK — you can
     /// flash the fork) and "there is nothing here to do" (a Keyboard Test in Demo Mode:
     /// there is no HID device to test, and the banner rule forbids pretending there is).
     /// So the Keyboard Test is filtered out rather than greyed out, and nothing else is.
-    func drawn(under keyboardTest: KeyboardTestOffer) -> [AppRoute] {
-        routes.filter { $0 != .keyboardTest || keyboardTest.isOffered }
+    ///
+    /// The filter itself is **not** written here: `RouteAvailability.draws` decides it, and
+    /// this reads that one answer (`rows(in:)` reaches the same place through
+    /// `SidebarRoutes`).
+    func drawn(under availability: RouteAvailability) -> [AppRoute] {
+        routes.filter(availability.draws)
     }
 
     /// Whether the sidebar draws this section yet.
@@ -97,18 +101,18 @@ struct SidebarRoutes: Equatable, Sendable {
     /// offer travel together, because the sidebar has to ask both about every row.
     let availability: RouteAvailability
 
-    /// Whether the Keyboard Test exists in this session — read from `availability`, so the
-    /// row and the enablement cannot hold two different answers.
-    var keyboardTest: KeyboardTestOffer { availability.keyboardTest }
-
     /// Whether the route has a row in this session.
+    ///
+    /// Which routes a session draws is `RouteAvailability.draws` and nothing else: this reads
+    /// it here, `EditorSidebarSection.drawn` reads it for the row list, and `isEnabled` reads
+    /// it for the click — one answer, so the three cannot disagree.
     func draws(_ route: AppRoute) -> Bool {
-        route != .keyboardTest || keyboardTest.isOffered
+        availability.draws(route)
     }
 
     /// The rows one section draws, in order.
     func rows(in section: EditorSidebarSection) -> [AppRoute] {
-        section.drawn(under: keyboardTest)
+        section.drawn(under: availability)
     }
 
     /// Whether the row draws **and** may be opened.

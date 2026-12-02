@@ -132,3 +132,10 @@ is running, and AGENTS.md names the symptom so the next person does not debug th
 suite for it. (That guard also had a bug of its own on first writing — `pgrep` under
 `set -e` could end the run when the other copy exited between the check and the
 listing — which is why one intermediate UI run lasted 0.2 s.)
+
+### After merging the integration tip
+
+The integration branch (`feat/tempered-native-client`) was still at this ticket's base, so
+the merge was a fast-forward no-op; the gate was re-run anyway: `check.sh` 736 unit tests,
+0 failures (5.1 s), `ui-test.sh` 19 UI tests, 0 failures (179.7 s) — the fourth consecutive
+green UI run, and the first one after the merge.

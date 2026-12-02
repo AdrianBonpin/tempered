@@ -13,10 +13,10 @@ import Observation
 /// holding an unsaved keymap edit and a clean combo pool, or both at once. A
 /// single boolean would have to be wrong about one of them.
 ///
-/// So this holds a **set** of dirty subsystems, and:
+/// So this holds a **set** of unsaved subsystems, and:
 ///
 /// - the indicator is a function of the set (`isClean`, `summary`);
-/// - Save and Discard act on every dirty subsystem and never on a clean one, so
+/// - Save and Discard act on every unsaved subsystem and never on a clean one, so
 ///   a keyboard is not asked to persist a pool nothing touched;
 /// - each subsystem's flag moves only when that subsystem's notification arrives.
 ///
@@ -43,7 +43,12 @@ import Observation
 @Observable
 final class UnsavedChanges {
     /// The subsystems whose RAM differs from their NVS, in `allCases` order.
-    private(set) var dirty: Set<StudioSubsystem> = []
+    ///
+    /// "Unsaved", not the firmware's "dirty": the bit on the wire is the
+    /// firmware's word for its own RAM (the doc comments below name it as such),
+    /// and what this app shows a person is their **Unsaved Changes**
+    /// (GLOSSARY.md).
+    private(set) var unsaved: Set<StudioSubsystem> = []
 
     /// Whether a save is on the wire right now.
     private(set) var isSaving = false
@@ -74,22 +79,22 @@ final class UnsavedChanges {
     // MARK: - What the shell reads
 
     /// Whether the keyboard's RAM and its NVS agree.
-    var isClean: Bool { dirty.isEmpty }
+    var isClean: Bool { unsaved.isEmpty }
 
     /// Whether one subsystem's RAM is ahead of its NVS, as the keyboard last said.
-    func isDirty(_ subsystem: StudioSubsystem) -> Bool { dirty.contains(subsystem) }
+    func hasUnsavedChanges(_ subsystem: StudioSubsystem) -> Bool { unsaved.contains(subsystem) }
 
-    /// The dirty subsystems, in the order the app names them.
-    var dirtySubsystems: [StudioSubsystem] { StudioSubsystem.allCases.filter(dirty.contains) }
+    /// The unsaved subsystems, in the order the app names them.
+    var unsavedSubsystems: [StudioSubsystem] { StudioSubsystem.allCases.filter(unsaved.contains) }
 
     /// Whether a save or discard is in flight. Both controls are disabled while
     /// one is, so a keyboard is never sent two overlapping change operations.
     var isBusy: Bool { isSaving || isDiscarding }
 
-    /// The dirty subsystems as a noun phrase — "the keymap", "the keymap and
+    /// The unsaved subsystems as a noun phrase — "the keymap", "the keymap and
     /// combos", "the keymap, combos and runtime behaviours". Used as the subject of
     /// every sentence about them, so no copy has to conjugate a list.
-    var summary: String { StudioSubsystem.sentence(for: dirtySubsystems) }
+    var summary: String { StudioSubsystem.sentence(for: unsavedSubsystems) }
 
     /// The indicator's one line, for sighted users and VoiceOver alike.
     var indicatorSummary: String {
@@ -111,7 +116,7 @@ final class UnsavedChanges {
     /// What **Discard** drops, said before it does it.
     ///
     /// "Names what it drops" is the spec's rule for a destructive verb, and the
-    /// name here is the subsystems the keyboard reported as dirty — never "your
+    /// name here is the subsystems the keyboard reported as unsaved — never "your
     /// changes", which is a quantity with no content. The second sentence says
     /// where the state comes back from and what is lost for good, because a
     /// discard cannot be undone and this sheet is the last moment to say so.
@@ -160,9 +165,9 @@ final class UnsavedChanges {
             return
         }
         if hasUnsavedChanges {
-            dirty.insert(subsystem)
+            unsaved.insert(subsystem)
         } else {
-            dirty.remove(subsystem)
+            unsaved.remove(subsystem)
         }
     }
 
@@ -172,7 +177,7 @@ final class UnsavedChanges {
     func reset() {
         announcements?.cancel()
         announcements = nil
-        dirty.removeAll()
+        unsaved.removeAll()
         isSaving = false
         isDiscarding = false
         failure = nil
@@ -180,7 +185,7 @@ final class UnsavedChanges {
 
     // MARK: - Save and discard
 
-    /// **Save**: `save_changes` for every dirty subsystem, in order.
+    /// **Save**: `save_changes` for every unsaved subsystem, in order.
     ///
     /// The indicator does not move here. Each call's reply says NVS was written;
     /// the flag clears when that subsystem's `unsaved_changes_status_changed(false)`
@@ -193,7 +198,7 @@ final class UnsavedChanges {
         failure = nil
         defer { isSaving = false }
 
-        for subsystem in dirtySubsystems {
+        for subsystem in unsavedSubsystems {
             do {
                 switch try await client.saveChanges(subsystem) {
                 case .saved:
@@ -209,7 +214,7 @@ final class UnsavedChanges {
         }
     }
 
-    /// **Discard**: `discard_changes` for every dirty subsystem, in order.
+    /// **Discard**: `discard_changes` for every unsaved subsystem, in order.
     ///
     /// The walk is all-or-nothing in its reporting: the first failure stops it and
     /// is shown, because a half-discarded keyboard is exactly the state a user
@@ -222,7 +227,7 @@ final class UnsavedChanges {
         failure = nil
         defer { isDiscarding = false }
 
-        for subsystem in dirtySubsystems {
+        for subsystem in unsavedSubsystems {
             do {
                 try await client.discardChanges(subsystem)
             } catch {
@@ -233,35 +238,15 @@ final class UnsavedChanges {
         discardGeneration += 1
     }
 
-    /// A typed failure, in the user's terms.
-    ///
-    /// Deliberately its own copy rather than `EditorSession.describe`: that one
-    /// talks about a session that could not *start*, which is the wrong sentence
-    /// for a save that a live keyboard refused.
+    /// A typed failure, in the user's terms — `StudioError.userFacing(.save)`, which is
+    /// the voice for a live keyboard refusing a write the user asked for. Deliberately
+    /// not `.sessionStart`: that one talks about a session that could not *start*, which
+    /// is the wrong sentence for a save that a live keyboard refused.
     private static func describe(_ error: any Error) -> String {
         guard let error = error as? StudioError else {
             return "The keyboard did not answer the request. Try again."
         }
-        return switch error {
-        case .unlockRequired:
-            "The keyboard is locked, and a locked keyboard refuses every write."
-        case .rpcNotFound:
-            "This keyboard does not implement that operation."
-        case .timedOut:
-            "The keyboard stopped answering before the request finished."
-        case .transportClosed:
-            "The link to the keyboard closed before the request finished."
-        case .requestTooLarge:
-            "The request was larger than the client allows. This is a bug in Tempered, not in your keyboard."
-        case .messageDecodeFailed, .messageEncodeFailed:
-            "The keyboard could not read the request. This is a bug in Tempered."
-        case .generic:
-            "The keyboard failed the request without saying why."
-        case .unrecognisedErrorCondition:
-            "The keyboard reported an error Tempered does not recognise."
-        case .unexpectedResponse:
-            "The keyboard answered with something Tempered did not expect."
-        }
+        return error.userFacing(.save)
     }
 }
 

@@ -215,3 +215,38 @@ enum BLEReconnectPolicy {
         }
     }
 }
+
+extension BLELinkError {
+    /// This failure in the user's terms.
+    ///
+    /// Each case says what the person can do, because a link that failed has almost
+    /// always failed for a reason they control: the radio is off, the keyboard is
+    /// asleep, or the pair needs renewing. It lives beside the error rather than in
+    /// `EditorSession`, which used to hold it: the sentences are a property of the
+    /// failure, and a copy about a BLE failure inside a session type was the only
+    /// thing tying the two together.
+    var userFacing: String {
+        switch self {
+        case .radioUnavailable(let availability):
+            availability.issue ?? "Bluetooth is not available, so no keyboard can be reached."
+        case .keyboardUnreachable(let name):
+            "\(name) did not answer. Make sure it is switched on and in range, then try again."
+        case .characteristicMissing(let name):
+            """
+            \(name) connected, but it is not serving ZMK Studio on this link. Check that Studio is \
+            built into the keyboard's firmware and enabled.
+            """
+        case .encryptionRequired(let name):
+            """
+            \(name) refused the link because it is not encrypted. Pair the keyboard in \
+            System Settings › Bluetooth, then connect again.
+            """
+        case .linkLost(let name):
+            "The link to \(name) was lost before the session started. Try again."
+        case .writeRefused(let name, _):
+            "\(name) refused a request over Bluetooth. Try again."
+        case .connectFailed(let name, _):
+            "\(name) refused the connection. Try again."
+        }
+    }
+}

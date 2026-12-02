@@ -173,9 +173,9 @@ final class BLELinkFailureTests: XCTestCase {
             case .fixRadio(let availability):
                 XCTAssertNotNil(availability.issue)
             case .nothingToOffer(let error):
-                // Still a state with copy: `EditorSession.describeBLE` answers for
+                // Still a state with copy: `BLELinkError.userFacing` answers for
                 // every case, so "nothing to offer" is never a blank screen.
-                XCTAssertFalse(EditorSession.describeBLE(error).isEmpty)
+                XCTAssertFalse(error.userFacing.isEmpty)
             }
         }
     }
@@ -193,7 +193,7 @@ final class BLELinkFailureTests: XCTestCase {
             (.connectFailed(name: "RanTemper", code: .other), "refused the connection"),
         ]
         for (error, phrase) in expected {
-            let copy = EditorSession.describeBLE(error)
+            let copy = error.userFacing
             XCTAssertTrue(
                 copy.contains(phrase),
                 "\(error) should mention '\(phrase)', got: \(copy)"

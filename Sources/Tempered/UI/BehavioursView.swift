@@ -446,7 +446,7 @@ private struct BehavioursContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func noticeCard(_ notice: BehavioursModel.Notice) -> some View {
+    private func noticeCard(_ notice: Notice) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: TemperTypeScale.body))

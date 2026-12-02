@@ -47,7 +47,14 @@ struct CombosView: View {
         // unsubscribe.
         .task(id: session.documentGeneration) {
             guard let client = session.studioClient else { return }
-            await model.load(using: client)
+            await model.load(using: client, behaviours: session.behaviourCatalog)
+        }
+        // The session's behaviour catalogue lands after the handshake goes live, and
+        // this route's own load may already have run: the entries the form offers and
+        // the names it shows are what changes, not the pool.
+        .task(id: session.behaviourGeneration) {
+            guard let catalog = session.behaviourCatalog else { return }
+            model.applyBehaviours(catalog)
         }
     }
 
@@ -95,7 +102,7 @@ struct CombosView: View {
         }
     }
 
-    private func noticeCard(_ notice: CombosModel.Notice) -> some View {
+    private func noticeCard(_ notice: Notice) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: notice.severity == .refusal ? "exclamationmark.triangle" : "checkmark.circle")
                 .font(.system(size: TemperTypeScale.caption))

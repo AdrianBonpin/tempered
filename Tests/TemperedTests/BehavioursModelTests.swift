@@ -413,7 +413,7 @@ final class BehavioursModelTests: XCTestCase {
         let create = Task { await model.beginCreate("hold-tap") }
 
         await waitUntil("the create to be in flight") { model.write != .idle }
-        XCTAssertEqual(model.write, .creating(kind: "hold-tap"))
+        XCTAssertEqual(model.write, .creating(label: "Creating a hold-tap…"))
         XCTAssertEqual(model.write.label, "Creating a hold-tap…")
         XCTAssertEqual(model.write.isInFlight, true)
         XCTAssertFalse(model.canCreate("hold-tap"), "a second create cannot start underneath it")
@@ -507,10 +507,10 @@ final class BehavioursModelTests: XCTestCase {
             .refusal
         )
         XCTAssertNil(
-            BehavioursModel.code(for: .timedOut(after: .seconds(4))),
+            StudioError.timedOut(after: .seconds(4)).protocolCode,
             "a timeout is not an RPC error condition, so it carries no protocol code"
         )
-        XCTAssertEqual(BehavioursModel.code(for: .generic), "GENERIC")
+        XCTAssertEqual(StudioError.generic.protocolCode, "GENERIC")
     }
 
     // MARK: - Fixtures

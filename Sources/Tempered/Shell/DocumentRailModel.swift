@@ -497,29 +497,13 @@ final class DocumentRailModel {
 
     /// A typed failure, in the user's terms. `action` completes "…while Tempered tried to
     /// ___", so one function covers every verb.
+    ///
+    /// The sentences are `StudioError.userFacing(.action(_:))`'s (StudioError+Copy.swift),
+    /// so this pane and every other reader of the same failure agree.
     private static func describe(_ error: any Error, whileDoing action: String) -> String {
         guard let error = error as? StudioError else {
             return "Tempered could not \(action). Try again."
         }
-        return switch error {
-        case .unlockRequired:
-            "The keyboard is locked, and a locked keyboard refuses this: unlock it, then try again."
-        case .rpcNotFound:
-            "This keyboard does not implement the operation Tempered used to \(action)."
-        case .timedOut:
-            "The keyboard stopped answering before Tempered could \(action)."
-        case .transportClosed:
-            "The link to the keyboard closed before Tempered could \(action)."
-        case .requestTooLarge:
-            "The request was larger than the client allows. This is a bug in Tempered, not in your keyboard."
-        case .messageDecodeFailed, .messageEncodeFailed:
-            "The keyboard could not read the request. This is a bug in Tempered."
-        case .generic:
-            "The keyboard failed the request without saying why, so Tempered could not \(action)."
-        case .unrecognisedErrorCondition:
-            "The keyboard reported an error Tempered does not recognise."
-        case .unexpectedResponse:
-            "The keyboard answered with something Tempered did not expect, so it could not \(action)."
-        }
+        return error.userFacing(.action(action))
     }
 }

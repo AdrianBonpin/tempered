@@ -91,7 +91,7 @@ enum TemperProfile {
 
     /// The bindings a newly created layer starts with: `&none` everywhere, which
     /// is what a layer that has just claimed a Reserved Layer holds.
-    static let emptyLayerBindings = Array(
+    static let reservedLayerBindings = Array(
         repeating: TemperBinding.none.proto,
         count: keyPositionCount
     )

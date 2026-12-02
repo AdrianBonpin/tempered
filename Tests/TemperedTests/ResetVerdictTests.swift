@@ -456,7 +456,13 @@ final class ResetVerdictTests: XCTestCase {
     /// Criterion 4: a link death **after** a completed reset no longer paints "not restored" over
     /// a reset that happened. The reset stands as the keyboard acknowledged it; what the keyboard
     /// holds now is unverified, and the session's reconnect path is its own.
-    func testALinkDeathAfterAnAcknowledgedResetIsUnverifiedRatherThanAFailure() async throws {
+    ///
+    /// A **separate name from the value-level test above**, not an overload of it: Swift treats a
+    /// duplicated `func test…` name as an `async`/`throws` overload and says nothing, and XCTest
+    /// finds tests by Objective-C selector — so an `async` member is invisible to that scan and
+    /// would never run. `scripts/lint.sh` fails on any duplicated test name in a class for exactly
+    /// this reason.
+    func testALinkDeathAfterAnAcknowledgedResetIsUnverifiedThroughTheRail() async throws {
         let acknowledged = TestFlag()
         let device = SyntheticDeviceSession(persona: .temper)
         let deferred = DeferredReplyTransport(wrapping: device.clientTransport) { response in

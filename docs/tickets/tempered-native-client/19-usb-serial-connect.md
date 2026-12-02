@@ -9,7 +9,7 @@
 **Seams:** Scripted handshake rides seam 2; real IOKit enumeration is that seam's stated miss — verified manually with a USB-connected keyboard.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/17
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] A USB-connected Studio keyboard appears in the serial section by product name and connects *(**observed on a real cable**: the section reported "1 port" and listed **`RanTemper` — `/dev/cu.usbmodem2101`**; Connect opened the shell with device name `RanTemper` and no demo banner. Proven by test too: `SerialPortListTests`, `SerialSessionConnectTests.testChoosingAListedPortByNameConnectsIt` — see [the verdict](#manual-hardware-verification-the-real-cables-verdict))*

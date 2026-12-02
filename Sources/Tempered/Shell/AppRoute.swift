@@ -69,7 +69,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Sendable {
         case .keymap:
             "The keymap canvas arrives in ticket 09: keycaps drawn from the keyboard's own Physical Layout, with layers, zoom and selection."
         case .combos:
-            "Combo editing arrives in ticket 15: sparse slots, canvas position picking, validated writes."
+            "Sparse combo slots with their capacity, and a form that picks the chord on the keyboard's own Physical Layout and the binding from the Behaviour Picker."
         case .behaviours:
             "Runtime behaviour editing arrives in ticket 16: schema-driven forms, one slot per behaviour kind."
         }

@@ -10,11 +10,11 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/21
 **Tracker state:** in_progress
-**Status:** in_progress
+**Status:** done
 
-- [ ] The route lists combos with sparse-index truth: absent slots absent, capacity shown, slot identity clear
-- [ ] The empty state says the keyboard has no combos and offers to add the first one
-- [ ] Adding a combo picks key positions over the canvas and a Binding via the picker
-- [ ] Timeout, prior-idle, layer mask, and slow-release are validated client-side — including 0-means-all-layers — before any write
-- [ ] Editing an occupied slot and removing a combo both persist in the synthetic session
-- [ ] Invalid parameters are refused with an explanation, never written
+- [x] The route lists combos with sparse-index truth: absent slots absent, capacity shown, slot identity clear
+- [x] The empty state says the keyboard has no combos and offers to add the first one
+- [x] Adding a combo picks key positions over the canvas and a Binding via the picker
+- [x] Timeout, prior-idle, layer mask, and slow-release are validated client-side — including 0-means-all-layers — before any write
+- [x] Editing an occupied slot and removing a combo both persist in the synthetic session
+- [x] Invalid parameters are refused with an explanation, never written

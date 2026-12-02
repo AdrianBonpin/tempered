@@ -30,9 +30,11 @@ describe_local_build
 # XCTest's queries resolve to whichever window it finds and fail with "not hittable"
 # at coordinates beyond the display. The machine-wide lock below serialises
 # `xcodebuild`; it cannot close a window someone else opened. Say so, then run.
-# `|| true`: the copies can exit between the pgrep and the listing, and under
+# The pattern ends at the process name (or its first argument): a build in another
+# worktree has that path in a `clang`/`ld` command line too, and those are not running
+# copies. `|| true`: the copies can exit between the pgrep and the listing, and under
 # `set -e` that would end the run before it started.
-running="$(pgrep -fl "Tempered\.app/Contents/MacOS/Tempered" || true)"
+running="$(pgrep -fl "Tempered\.app/Contents/MacOS/Tempered( |$)" || true)"
 if [[ -n "$running" ]]; then
     echo "==> warning: another Tempered is already running:" >&2
     printf '%s\n' "$running" | sed 's/^/    /' >&2

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The pull-request gate: layout staleness -> lint -> generate -> build -> unit
-# tests. Exits non-zero on the first failing stage.
+# The pull-request gate: layout staleness -> icon slots -> lint -> generate ->
+# build -> unit tests. Exits non-zero on the first failing stage.
 set -euo pipefail
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

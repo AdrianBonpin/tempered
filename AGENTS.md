@@ -60,10 +60,10 @@ Notes:
   the job; the `xcodegen` → `xcodebuild` commands above are what they wrap, so
   this file stays correct if a script is renamed.
 - `scripts/check.sh` is the gate and runs, in order: bundled-layout staleness →
-  lint → generate → build → unit tests. A new gate stage belongs there *and* in
-  `.github/workflows/ci.yml`, which runs the individual scripts rather than
-  `check.sh` so each stage keeps its own name in the CI log. Do not weaken a
-  stage to make CI green.
+  icon slots → lint → generate → build → unit tests. A new gate stage belongs
+  there *and* in `.github/workflows/ci.yml`, which runs the individual scripts
+  rather than `check.sh` so each stage keeps its own name in the CI log; the two
+  are kept stage for stage. Do not weaken a stage to make CI green.
 - Generated artefacts — `Tempered.xcodeproj`, `build/`, `DerivedData`, `.pb.swift`
   output produced by a codegen run into a scratch directory — stay out of git.
   Committed generated code (the protocol messages, the bundled Temper layout) is

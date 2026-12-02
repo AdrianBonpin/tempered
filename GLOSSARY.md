@@ -3,10 +3,6 @@
 A native macOS client for ZMK Studio: edit keymaps, combos and runtime
 behaviours on ZMK keyboards over BLE or USB, with a device-free demo mode.
 
-> Staging note: this file moves to the repository root (as `GLOSSARY.md`)
-> when the Tempered repository is created. Vocabulary carried from the
-> firmware repo is marked as such.
-
 ## Language
 
 **Tempered**:
@@ -100,6 +96,16 @@ inference.
 _Avoid_: "test matrix" (VIA's firmware-RPC feature, deliberately not
 built); "key tester" for anything that is not this surface.
 
+**Disconnect**:
+The verb that ends a session, offered in the toolbar and the app menu; with
+**Unsaved Changes** it raises the confirm whose answers are Save and
+Disconnect, Discard and Disconnect, or Cancel. Demo Mode is **left**, not
+disconnected — a Synthetic Device is not connected hardware, so the same
+control reads *Leave Demo Mode* there.
+_Avoid_: "log out", "close the connection" (the control ends the session,
+not the link), "quit" (that is the app's own termination and keeps its
+own warning).
+
 **Modifier display**:
 The Settings pane's one preference, and the label layer's selection: which
 spelling the eight modifier keys take on every surface — macOS glyphs
@@ -144,6 +150,9 @@ Keymap so Studio can create layers at runtime. _Avoid_: "empty layer",
   validated path as **Import**.
 - **Modifier display** chooses the words the label layer uses; a keycap, the
   sentence beside it and the pickers' option lists all read that one choice.
+- The **Keyboard Test** observes the session's own keyboard through the
+  platform's HID side, never through the protocol; the layer it shows is
+  inferred from the bindings, never read from the firmware.
 
 ## Flagged ambiguities
 

@@ -9,11 +9,11 @@
 **Seams:** Documentation — catches copy that names real behavior and links that resolve; misses nothing further (it is the description, not the behavior).
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/49
-**Tracker state:** in_progress
-**Status:** in_progress
+**Tracker state:** done
+**Status:** done
 
-- [ ] The README describes every v2 surface listed above, in the glossary's vocabulary, with no retired terms ("Routes", "preset", "offline mode").
-- [ ] The battery section names the firmware prerequisite and points at the firmware repo's recorded rationale rather than restating it.
-- [ ] AGENTS' critical-flows list matches the lint-enforced flow map exactly (all flows from v2 tickets included).
-- [ ] AGENTS records the Application Support app-data note and the Input Monitoring consent rule.
-- [ ] Every relative link in the touched documents resolves in the repository.
+- [x] The README describes every v2 surface listed above, in the glossary's vocabulary, with no retired terms ("Routes", "preset", "offline mode").
+- [x] The battery section names the firmware prerequisite and points at the firmware repo's recorded rationale rather than restating it.
+- [x] AGENTS' critical-flows list matches the lint-enforced flow map exactly (all flows from v2 tickets included).
+- [x] AGENTS records the Application Support app-data note and the Input Monitoring consent rule.
+- [x] Every relative link in the touched documents resolves in the repository.

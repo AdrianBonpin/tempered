@@ -28,4 +28,9 @@
 | 17 | 16 | Keyboard Test over BLE |
 | 18 | 01–17 | v2 docs pass: README + AGENTS |
 
-Initial frontier: **01, 02, 03, 04, 05, 07**.
+Initial frontier (history — the tickets that were startable on day one): **01, 02, 03, 04, 05, 07**.
+
+Decisions recorded alongside this run: [ADR 0003](../../adr/0003-profiles-stored-app-side.md)
+(Profiles are app-stored data, never the keyboard's live state) and
+[ADR 0004](../../adr/0004-non-rpc-device-surfaces.md) (battery and the Keyboard Test
+read platform channels, under the honest-degradation rules).

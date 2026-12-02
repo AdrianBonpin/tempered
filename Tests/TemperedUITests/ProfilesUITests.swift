@@ -26,11 +26,12 @@ import XCTest
 /// alone, and a delete that asks first, names the one Profile it drops, and removes exactly
 /// that one.
 ///
-/// Ticket 14's file verbs, as far as a UI test can go: **Import…** offered with no keyboard
-/// connected, **Export…** on the row it writes out, and the sentence that says full
-/// validation against a keyboard happens when the Profile is applied. Neither panel is
-/// clicked — an `NSSavePanel`/`NSOpenPanel` is drawn out of process, so a click on it is not
-/// a click this process can make; the file-layer outcomes are `ProfilesFileImportTests`'.
+/// Ticket 14's file verbs, as far as a UI test can go: **Import…** offered on the section (it is
+/// a question about a file, so no keyboard gates it), **Export…** on the row it writes out, and
+/// the sentence that says full validation against a keyboard happens when the Profile is
+/// applied. Neither panel is clicked — an `NSSavePanel`/`NSOpenPanel` is drawn out of process,
+/// so a click on it is not a click this process can make; the file-layer outcomes are
+/// `ProfilesFileImportTests`'.
 ///
 /// ## What it does not cover
 ///
@@ -261,7 +262,7 @@ final class ProfilesUITests: XCTestCase {
             waitUntilExists(importButton, timeout: 30),
             "Import is offered on the Profiles section: \(app.buttons.debugDescription)"
         )
-        XCTAssertTrue(importButton.isEnabled, "importing a settings file needs no keyboard")
+        XCTAssertTrue(importButton.isEnabled, "importing a settings file is not gated on the keyboard")
 
         let note = app.staticTexts["sidebar.profiles.import.note"]
         XCTAssertTrue(waitUntilExists(note, timeout: 10), "the copy that qualifies the import is on screen, not in a tooltip")

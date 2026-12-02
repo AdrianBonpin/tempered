@@ -15,6 +15,7 @@ and a spec disagree, the spec wins.
 | [ADR 0002](docs/adr/0002-capability-probing-not-version-gating.md) | Features are probed at connect, never gated on a firmware version |
 | [ADR 0003](docs/adr/0003-profiles-stored-app-side.md) | Profiles are app-stored data, and never the keyboard's live state |
 | [ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md) | Battery and the Keyboard Test read platform channels, under honest-degradation rules |
+| [ADR 0005](docs/adr/0005-offline-import-consequence-retired.md) | ADR 0003's decision stands; its "offline import" consequence is retired, because the file actions live in a session |
 | [Design tokens](docs/design-tokens.md) | The token table with its gridline sources, the font fallbacks, and the generated app icon |
 | [v1 spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md) | Problem, solution, constraints, testing seams, open questions |
 | [v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md) | Profiles, Settings, battery, the Keyboard Test, and the editor's rough edges |

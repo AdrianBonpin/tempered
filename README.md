@@ -782,6 +782,7 @@ that produced it is recorded ticket by ticket under
 | [ADR 0002](docs/adr/0002-capability-probing-not-version-gating.md) | Why features are probed, never version-gated |
 | [ADR 0003](docs/adr/0003-profiles-stored-app-side.md) | Why Profiles are stored app-side, and what that amends |
 | [ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md) | Why battery and the Keyboard Test read platform channels outside the protocol |
+| [ADR 0005](docs/adr/0005-offline-import-consequence-retired.md) | Why ADR 0003's decision stands and its "offline import" consequence does not |
 | [The v1 spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md) | Problem, solution, constraints, seams, and open questions |
 | [The v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md) | Profiles, Settings, battery, the Keyboard Test, and the editor's rough edges |
 | [v1 tickets](docs/tickets/tempered-native-client/README.md) | The v1 build order, ticket by ticket |

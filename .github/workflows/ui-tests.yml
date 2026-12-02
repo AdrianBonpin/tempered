@@ -1,0 +1,80 @@
+name: UI tests (macOS, manual)
+
+# Ticket 23's hosted-runner question, made answerable by one click.
+#
+# `workflow_dispatch` only, and deliberately so: the PR gate (`ci.yml`) must stay
+# green-or-red on things a hosted runner decides deterministically, and XCUITest on a
+# hosted runner is not (yet) one of them.
+#
+# ## What is known, and where it comes from
+#
+# - XCUITest needs a GUI (Aqua) login session — there is no headless substitute on
+#   macOS (AGENTS.md).
+# - GitHub's macOS images do provision one *and* the automation authorization that a
+#   person would otherwise click: `images/macos/scripts/build/configure-machine.sh` in
+#   `actions/runner-images` runs `DevToolsSecurity --enable` and
+#   `automationmodetool enable-automationmode-without-authentication`, and fails the
+#   image build unless automation mode "DOES NOT REQUIRE" authentication. So the
+#   historical blocker (`actions/runner-images` #5410, #7621) is fixed for the current
+#   images.
+# - The remaining risk is geometry, not authorization: the runner's display is a small
+#   virtual screen. Waits on a control that has to be scrolled to, and clicks whose
+#   target moved because the window is a different size, are the known CI-only failure
+#   class. A public example (johnny4young/vitrine, run 27308930312, macos-15 arm64) ran
+#   a whole XCUITest suite — 34 tests, 173 s — and still had four geometry-sensitive
+#   tests fail there and only there. This suite has one such step: `rail.export` inside
+#   the right rail's ScrollView (`DocumentRoundTripUITests`).
+#
+# So a red run here is a *result about the runner*, not a broken build, and it costs
+# 30 minutes of a macOS runner each time. Hence: manual, honest, never in the gate.
+#
+# ## What the run reports
+#
+# The suite runs through `./scripts/ui-test.sh` unchanged — the same command
+# AGENTS.md documents — and its `.xcresult` is kept on failure. Treat the first run as
+# the experiment ticket 23 asks for, and write down what it did in
+# docs/tickets/tempered-native-client/23-xcuitest-critical-flows.md.
+
+on:
+  workflow_dispatch:
+
+# No signing certificate on a hosted runner, and none needed: the scripts detect the
+# ad-hoc fallback and the UI test host signs with it (scripts/_common.sh).
+env:
+  TEMPERED_CODE_SIGN_IDENTITY: none
+
+jobs:
+  ui-tests:
+    runs-on: macos-latest
+    # A blocked automation session hangs rather than fails, so the attempt needs a
+    # ceiling of its own. The same suite takes about three minutes locally.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      # Recorded, never asserted: `automationmodetool` has been observed to report
+      # "Automation Mode is disabled" on images where automation demonstrably works,
+      # so a gate on its output would be a false red. The image build is what
+      # guarantees the provisioning.
+      - name: Automation and display state (diagnostic)
+        run: |
+          sw_vers
+          xcodebuild -version
+          csrutil status || true
+          DevToolsSecurity -status || true
+          echo "automationmodetool: $(automationmodetool || true)"
+          system_profiler SPDisplaysDataType | grep -E "Resolution|UI Looks like" || true
+
+      - name: UI suite
+        run: ./scripts/ui-test.sh
+
+      - name: Keep the test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test-results
+          path: ~/Library/Caches/Tempered/DerivedData-*/Logs/Test/*.xcresult
+          if-no-files-found: warn

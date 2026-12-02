@@ -6,7 +6,11 @@ name: CI
 # as separate steps so each keeps its own name in the CI log; keep the two in
 # step.
 # XCUITest is deliberately absent — macOS UI tests need a GUI login session
-# (see AGENTS.md) and hosted-runner viability is ticket 23's open question.
+# (see AGENTS.md). Hosted-runner viability is recorded there too: the images do
+# provision the automation a session needs, but the small virtual display makes
+# geometry-sensitive steps fail only on CI, so the suite lives in a
+# `workflow_dispatch`-only workflow (`.github/workflows/ui-tests.yml`) rather than in
+# this gate. Ticket 23 owns the attempt.
 
 on:
   pull_request:

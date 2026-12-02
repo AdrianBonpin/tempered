@@ -3,8 +3,8 @@ import XCTest
 /// The Combos route in Demo Mode, driven the way the ticket's criteria are written:
 /// the empty state tells the truth about a sparse pool, a chord is picked on the
 /// keyboard's own Physical Layout, a binding is picked in the Behaviour Picker's
-/// vocabulary, the combo appears in the slot the keyboard gave it, and it can be
-/// removed again.
+/// vocabulary, the combo appears in the slot the keyboard gave it, it can be edited
+/// in place, and it can be removed again.
 ///
 /// Demo Mode only (AGENTS.md: UI tests target the Synthetic Device, never hardware).
 /// Every assertion is on an accessibility identifier attached to an individual
@@ -128,6 +128,39 @@ final class CombosUITests: XCTestCase {
             "the settings the firmware does not check are read back as they were written"
         )
         attachScreenshot("combos-route-filled", app)
+
+        // Criterion 5, editing: the same form opens on the combo that is already in the
+        // slot, filled in from what the keyboard reported rather than from a local
+        // guess, and a change made there goes through the same validation a new one
+        // goes through.
+        app.buttons["combos.row.0.edit"].click()
+        XCTAssertTrue(waitUntilExists(title, timeout: 20), "Edit opens the form on the combo in that slot")
+        XCTAssertEqual(string(title), "Editing slot 0")
+        XCTAssertEqual(
+            string(app.staticTexts["combos.draft.positions"]),
+            "0, 1",
+            "the form is pre-filled with the chord the keyboard holds"
+        )
+        XCTAssertEqual(string(app.staticTexts["combos.draft.binding"]), "A")
+        XCTAssertTrue(app.buttons["combos.editor.save"].isEnabled, "a combo that is already legal may be saved")
+
+        app.buttons["combos.position.2"].click()
+        XCTAssertTrue(
+            waitUntilValue(app.staticTexts["combos.draft.positions"], is: "0, 1, 2"),
+            "a third keycap extends the chord"
+        )
+        app.buttons["combos.editor.save"].click()
+
+        XCTAssertTrue(waitUntilGone(title, timeout: 20), "an accepted edit closes the form")
+        XCTAssertTrue(
+            waitUntilValue(app.staticTexts["combos.row.0.positions"], is: "keys 0, 1, 2"),
+            "the row re-read from the keyboard shows the chord the edit wrote"
+        )
+        XCTAssertEqual(string(app.staticTexts["combos.row.0.binding"]), "A", "a positions-only edit leaves the binding alone")
+        XCTAssertTrue(
+            waitUntilValue(occupancy, is: "1 of 64 combo slots in use"),
+            "an edit occupies no extra slot"
+        )
 
         // Criterion 5, the other half: removing a combo persists, and the slot goes
         // back to being empty — which the empty state says again.

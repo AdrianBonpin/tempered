@@ -17,7 +17,7 @@ import SwiftUI
 struct DocumentRailView: View {
     let session: EditorSession
 
-    @State private var model = DocumentRailModel()
+    @State private var model = DocumentRailModel(files: KeymapArchiveFiles.resolved())
 
     /// Whether the Restore Stock Settings confirmation is on screen. A local `@State`
     /// because it is this view's question: nothing outside the rail needs to know a

@@ -61,9 +61,36 @@ while IFS= read -r violation; do
 done < <(grep -rnE "$TEST_READ_PATTERNS" "$REPO_ROOT/Tests" \
     | grep -vE ':[0-9]+:[[:space:]]*//' || true)
 
+# ---------------------------------------------------------------------------
+# 3. Ticket 23's five critical flows are still there, under the names they are
+#    documented by.
+# ---------------------------------------------------------------------------
+# `Tests/TemperedUITests/CriticalFlows.swift` is the ticket's definition of done in
+# code: five flows, each naming the one XCUITest that proves it. A map that can rot is
+# worse than no map, so every entry is resolved here against the test file it names —
+# a renamed or deleted test fails the gate instead of leaving a green suite that no
+# longer covers the ticket. It is a grep for the same reason as the rules above: no
+# test bundle reads the checkout at run time.
+FLOWS="$REPO_ROOT/Tests/TemperedUITests/CriticalFlows.swift"
+if [[ ! -f "$FLOWS" ]]; then
+    fail "expected ticket 23's critical-flow map at ${FLOWS#"$REPO_ROOT"/}"
+else
+    while IFS= read -r entry; do
+        [[ -z "$entry" ]] && continue
+        class="${entry%%/*}"
+        method="${entry#*/}"
+        file="$REPO_ROOT/Tests/TemperedUITests/$class.swift"
+        if [[ ! -f "$file" ]]; then
+            fail "critical flow $entry: Tests/TemperedUITests/$class.swift does not exist"
+        elif ! grep -qE "^[[:space:]]*func[[:space:]]+$method\\(" "$file"; then
+            fail "critical flow $entry: $class.swift has no test method named $method (Tests/TemperedUITests/CriticalFlows.swift must name a test that exists)"
+        fi
+    done < <(grep -oE '"[A-Za-z][A-Za-z0-9]*UITests/[A-Za-z0-9_]+"' "$FLOWS" | tr -d '"')
+fi
+
 if (( failures > 0 )); then
     echo "lint: $failures violation(s)" >&2
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the five critical flows resolve"

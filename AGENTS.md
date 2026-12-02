@@ -156,11 +156,13 @@ a remote machine, this is almost always the cause, not a code bug.
 Consequences worth remembering:
 
 - Running the full `test` action in CI means a macOS runner with a GUI session.
-  That viability is an explicit open question in the spec — do not assume hosted
-  runners can do it, and do not quietly delete or skip UI tests to make CI green.
+  **That viability is settled below, and it is not "no".**
 - XCUITest targets Demo Mode, not hardware: connect-to-demo, quick-assign +
   auto-advance, combo add/edit, the unsaved-changes flow, export/import
-  round-trip. Never add a UI test that requires a real keyboard.
+  round-trip. Never add a UI test that requires a real keyboard. Those five are
+  the ticket's definition of done and they are listed, with the one test that
+  proves each, in `Tests/TemperedUITests/CriticalFlows.swift`; `scripts/lint.sh`
+  resolves every entry, so a renamed test cannot quietly retire a flow.
 - App launch dominates the suite's cost, so a test that needs nothing from the
   connect screen launches with `XCUIApplication.demo("temper")` — the app's
   `--ui-test-demo <persona-id>` argument (`Sources/Tempered/App/UITestLaunch.swift`),
@@ -174,7 +176,49 @@ Consequences worth remembering:
   last time, and one that lands off the display makes XCUITest see every element
   at a negative coordinate. `UITestSupport.windowPlacementNote` says so in one
   sentence; `defaults delete com.adrianbonpin.tempered` resets it.
+- A click that fails as **not hittable at an x coordinate beyond the display** is a
+  *second copy of the app*, not a wrong window frame. Two worktrees' runs — or one
+  person with Tempered open — share the bundle identifier, so XCTest's queries land
+  on whichever window it finds. The machine-wide lock serialises `xcodebuild`; it
+  cannot close a window someone else opened, and the failure reads as ten unrelated
+  "not hittable" assertions rather than as one cause. `scripts/ui-test.sh` warns at
+  start when another Tempered is running; quit it (or wait for the other run) and the
+  suite is green again.
 - Unit tests have no such constraint and should be the default coverage.
+
+### Hosted runners (spec open question 3, recorded by ticket 23)
+
+A hosted macOS runner **can** run this suite, and the reason is provisioning rather
+than luck: `images/macos/scripts/build/configure-machine.sh` in `actions/runner-images`
+runs `DevToolsSecurity --enable` and
+`automationmodetool enable-automationmode-without-authentication`, and fails the image
+build unless automation mode "DOES NOT REQUIRE" authentication. The session that
+XCUITest needs is therefore there without a person clicking Allow, which is what the
+old reports in that repository (#5410, #7621) were about.
+
+What is *not* settled is geometry. The runner's display is a small virtual screen, so
+waits on a control that has to be scrolled to — `rail.export` in the right rail, for
+one — and clicks whose target moved because the window is a different size, are the
+class of failure that happens only on CI. A public project with a macOS XCUITest suite
+reports exactly that (34 tests, 173 s, all executed on `macos-15` arm64; four
+geometry-sensitive tests red there and green locally, with the display enlarged to
+1920×1080 and still too small).
+
+Two consequences, both enforced by files rather than by memory:
+
+- **The PR gate does not run UI tests.** `ci.yml` stays deterministic. The suite runs
+  from a `workflow_dispatch`-only workflow (`.github/workflows/ui-tests.yml`), which
+  runs `scripts/ui-test.sh` unchanged and keeps the `.xcresult` on failure. A red run
+  there is an answer about the runner, so record it rather than "fixing" it by
+  skipping tests.
+- **A test that needs more than a small virtual screen is a test to reconsider**, not a
+  test to mark flaky. Prefer assertions on the accessibility tree, which does not move
+  with the window, over assertions that need a control to be hittable at its drawn
+  position.
+
+No hosted run of *this* repository has happened yet at the time of writing: the branch
+that added these tests was never pushed. The verdict above is the record of what the
+images do and what the risk is; the workflow is the one-click attempt.
 
 ## Branching and merging
 

@@ -232,7 +232,7 @@ final class KeyboardTestModel {
             observingRequested = true
             observer.observe(candidates, confirming: true)
 
-        case .noInterface, .cannotIdentifyPort:
+        case .noInterface, .noBluetoothInterface, .cannotIdentifyPort:
             break
         }
     }

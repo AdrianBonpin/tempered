@@ -40,10 +40,11 @@ protocol HIDObserverDriving: AnyObject {
     /// seizes; an interface another app holds exclusively is reported as `.seized`.
     ///
     /// - Parameter confirming: `true` for the confirm-by-press fallback, where the
-    ///   interfaces are *candidates* rather than one keyboard's own collections. The driver
-    ///   then keeps the first interface that reports a keystroke, says so with
-    ///   `.confirmed`, and ignores the rest — so one keyboard's presses can never be
-    ///   attributed to another's keymap.
+    ///   interfaces are *candidates* rather than one keyboard's known interfaces — a USB
+    ///   device narrowed only by vendor/product ids, or the Bluetooth HID nodes on a Mac that
+    ///   publishes no mapping from peripheral to node. The driver then keeps the first
+    ///   interface that reports a keystroke, says so with `.confirmed`, and ignores the rest —
+    ///   so one keyboard's presses can never be attributed to another's keymap.
     func observe(_ interfaces: [HIDDeviceDescription], confirming: Bool)
 
     /// Stops observing and releases every interface. Called when the surface closes.
@@ -73,11 +74,12 @@ enum HIDObserverEvent: Equatable, Sendable {
 
     /// The interface that reported a keystroke first, by its registry id.
     ///
-    /// The confirm-by-press fallback: when the port's USB identity has no location id and
-    /// several interfaces match its vendor/product ids, the interface that reports a
-    /// press *is* the keyboard being tested, and this event is how that answer comes back.
-    /// It is inert when the join was exact, because the driver only sends it while
-    /// confirming.
+    /// The confirm-by-press fallback, for the joins the registry cannot settle: a USB port
+    /// whose identity has no location id and whose vendor/product ids match several
+    /// interfaces, and every Bluetooth keyboard, whose peripheral-to-node mapping macOS does
+    /// not expose. The interface that reports a press *is* the keyboard being tested, and this
+    /// event is how that answer comes back. It is inert when the join was exact, because the
+    /// driver only sends it while confirming.
     case confirmed(UInt64)
 
     /// The observer could not list or open anything at all, in the OS's own words.

@@ -103,11 +103,15 @@ struct KeyTestState: Equatable, Sendable {
 
     /// Which HID interfaces are the keyboard being edited, or why that cannot be said.
     ///
+    /// The keyboard's link decides how the registry is joined: a USB-serial session has the
+    /// port's USB identity, and a Bluetooth session has no join key at all, so its candidates
+    /// are the Bluetooth keyboard nodes and a press settles them (ticket 17).
+    ///
     /// A confirmed interface settles a join the registry could not: the person pressed a
     /// key, and the interface that reported it is the keyboard (see
     /// `HIDObserverEvent.confirmed`).
     var scoping: HIDScoping {
-        let resolved = HIDScoping.resolve(port: offer.device?.identity, interfaces: interfaces)
+        let resolved = HIDScoping.resolve(join: offer.device?.join, interfaces: interfaces)
         guard case .needsConfirmation(let candidates) = resolved,
               let confirmedInterfaceID,
               let confirmed = candidates.first(where: { $0.registryID == confirmedInterfaceID })

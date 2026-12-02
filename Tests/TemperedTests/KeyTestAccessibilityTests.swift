@@ -40,6 +40,30 @@ final class KeyTestAccessibilityTests: XCTestCase {
         XCTAssertEqual(denied.actionURLString, InputMonitoringConsent.settingsURLString)
     }
 
+    // MARK: - The Bluetooth states (ticket 17)
+
+    /// A Bluetooth session's honest absence, and its confirm-by-press prompt, read as the same
+    /// sentences a sighted user reads — and the keyboard is named, so the absence says *whose*.
+    func testTheBluetoothAbsenceAndConfirmationAreReadable() {
+        var absent = KeyTestState(offer: .offered(.bluetooth(name: "RanTemper")))
+        absent.apply(.access(.granted))
+        absent.apply(.interfaces([.usbKeyboard()]))
+        let absence = KeyTestReporter.present(state: absent, index: nil)
+        XCTAssertEqual(absence.stage, .noBluetoothHIDNode)
+        XCTAssertEqual(absence.accessibilityIdentifier, "keytest.stage.noBluetoothHIDNode")
+        XCTAssertTrue(absence.accessibilityValue.contains("RanTemper"), absence.accessibilityValue)
+        XCTAssertNil(absence.observation, "an absent keyboard glows nothing")
+
+        var confirming = KeyTestState(offer: .offered(.bluetooth(name: "RanTemper")))
+        confirming.apply(.access(.granted))
+        confirming.apply(.interfaces([.bluetoothKeyboard(registryID: 8001), .bluetoothKeyboard(registryID: 8002)]))
+        let confirmation = KeyTestReporter.present(state: confirming, index: nil)
+        XCTAssertEqual(confirmation.stage, .needsConfirmation)
+        XCTAssertEqual(confirmation.accessibilityIdentifier, "keytest.stage.needsConfirmation")
+        XCTAssertTrue(confirmation.accessibilityValue.contains("Press a key"), confirmation.accessibilityValue)
+        XCTAssertNil(confirmation.observation, "nothing glows before the keyboard is confirmed")
+    }
+
     // MARK: - The observing canvas
 
     private func observation(pressed: [KeyTestUsage]) -> KeyTestObservation? {
@@ -66,7 +90,7 @@ final class KeyTestAccessibilityTests: XCTestCase {
             geometry: KeymapGeometry(keys: []),
             behaviours: Self.behaviours
         )
-        var state = KeyTestState(offer: .offered(USBKeyboardDevice(name: "RanTemper", identity: .keyboard())))
+        var state = KeyTestState(offer: .offered(.usb(name: "RanTemper", identity: .keyboard())))
         state.apply(.access(.granted))
         state.apply(.interfaces([.usbKeyboard()]))
         state.apply(.capture(.observing(interfaceCount: 1)))

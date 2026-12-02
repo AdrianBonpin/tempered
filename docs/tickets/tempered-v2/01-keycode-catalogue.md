@@ -9,8 +9,8 @@
 **Seams:** Keycode naming + selection — catches every label regression including the original `0x700E8` keycap, modifier-wrapped decode, the collision fix, and completeness against ZMK's published keycode list; misses rendering and glyph shape (asserted at the string level).
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/32
-**Tracker state:** ready
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The Temper's `&kp K_PP` binding renders "Play/Pause" on the keycap, in tooltips, and in sentences — never raw hex.
 - [ ] Every keycode on ZMK's published keycode list has a short and a plain spelling, pinned by a completeness test against that list, so a future keycode cannot silently miss the tables.

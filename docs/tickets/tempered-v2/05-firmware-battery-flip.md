@@ -9,8 +9,8 @@
 **Seams:** Firmware build verification (that repo's own readback discipline) — catches symbol presence in the built `.config` and unchanged peripheral output; misses on-air behavior, confirmed in person once flashed.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/36
-**Tracker state:** ready
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The central build's `.config` readback shows the Battery Service, the split battery-level fetching, and the battery level proxy symbols all enabled; the log shows no "undefined symbol" assignment warnings.
 - [ ] The peripheral build's `.config` shows none of the three symbols and no additional HID interface count — the right-half image is unchanged in content.

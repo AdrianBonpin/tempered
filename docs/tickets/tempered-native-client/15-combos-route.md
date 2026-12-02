@@ -9,7 +9,7 @@
 **Seams:** Synthetic Device (seam 3) + device-model validation (seam 4). Catches slot truthfulness and client-side validation of the firmware's unvalidated fields. Misses hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/21
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] The route lists combos with sparse-index truth: absent slots absent, capacity shown, slot identity clear

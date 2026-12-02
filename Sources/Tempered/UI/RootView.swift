@@ -62,7 +62,14 @@ private struct RootContent: View {
         // use when the content can say for itself. These are the window's
         // minimums — an editor with a sidebar, a canvas and a banner needs the
         // room — and both screens lay out inside them without clipping.
-        .frame(minWidth: 980, minHeight: 720)
+        //
+        // The width accounts for the three columns the editor shell has had since
+        // ticket 21: the sidebar's minimum (190), the document rail (272) and a route
+        // pane wide enough for the Behaviour editor's 620pt form and its 48pt of
+        // padding. It used to be 980 for two columns; a third one inside the same
+        // minimum would have squeezed the form until its own Save button fell below
+        // the window's bottom edge.
+        .frame(minWidth: 1160, minHeight: 720)
         .background(theme.color(.canvas))
         .animation(TemperMotion.curve(), value: session.isConnected)
         .animation(TemperMotion.curve(), value: session.phase)

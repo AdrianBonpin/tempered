@@ -33,7 +33,20 @@ struct EditorShellView: View {
                 sidebar
                     .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 280)
             } detail: {
-                RouteDetailView(route: route, session: session)
+                // The spec's IA: the route's canvas in the middle, the document's rail on
+                // the right (`DocumentRailView`: the Physical Layout selector, Export /
+                // Import / Reset). A column of the detail pane rather than a third
+                // `NavigationSplitView` column, because the rail belongs to the session's
+                // document and not to a route — it stays put when the route changes, which
+                // is exactly what a third column's selection would not do.
+                HStack(spacing: 0) {
+                    RouteDetailView(route: route, session: session)
+
+                    TemperRule(axis: .vertical)
+
+                    DocumentRailView(session: session)
+                        .frame(width: 272)
+                }
             }
             .navigationSplitViewStyle(.balanced)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

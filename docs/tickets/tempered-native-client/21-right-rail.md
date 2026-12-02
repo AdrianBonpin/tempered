@@ -9,8 +9,8 @@
 **Seams:** Keymap document (seam 5) + Synthetic Device (seam 3) for reset semantics. Catches wiring and the destructive-verb guards. Misses hardware reset behavior — check against a real keyboard when available.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/24
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The Physical Layout selector lists the device's layouts and switches the active layout through the device's own operation
 - [ ] Export and Import open native save/open dialogs wired to the keymap document

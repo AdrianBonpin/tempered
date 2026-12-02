@@ -405,7 +405,7 @@ final class ProfilesModel {
             fileReport = .importRefused(
                 headline: "Nothing was imported: \(filename) is already in the list as \"\(clash.title)\".",
                 detail: """
-                A Profile's identity travels with its file, so the same Profile cannot be listed                 twice. Delete or rename the one that is listed, then import this file again.
+                A Profile's identity travels with its file, so the same Profile cannot be listed twice. Delete or rename the one that is listed, then import this file again.
                 """
             )
             return nil

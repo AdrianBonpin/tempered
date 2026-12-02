@@ -830,8 +830,8 @@ private struct KeycapView: View {
 
         return Button(action: onSelect) {
             VStack(spacing: max(1, rect.height * 0.02)) {
-                if let secondary = label.secondary {
-                    Text(secondary)
+                if let micro = label.microCopy {
+                    Text(micro)
                         .font(theme.font(.technical, size: secondarySize(rect)))
                         .foregroundStyle(theme.color(isSelected ? .accentMuted : .textMuted))
                         .lineLimit(1)

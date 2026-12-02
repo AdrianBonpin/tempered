@@ -179,7 +179,10 @@ extension BehaviourParameterEditor {
                     in: HIDUsage.keyboardPage
                 )
             }
-            let named = HIDUsageName.consumerPage.keys.filter { $0 <= consumerMax }
+            let named = HIDUsageName.consumerPage.keys.filter {
+                $0 <= consumerMax
+                    && Self.canBeWritten(id: $0, on: HIDUsage.consumerPage, as: usageEncoding)
+            }
             return usageEncoding.encoded(id: named.min() ?? 0, in: HIDUsage.consumerPage)
         }
     }
@@ -251,7 +254,10 @@ extension BehaviourParameterEditor {
             }
         case let .hidUsage(keyboardMax, consumerMax):
             let keyboard = HIDUsageName.keyboardPage
-                .filter { $0.key <= keyboardMax }
+                .filter {
+                    $0.key <= keyboardMax
+                        && Self.canBeWritten(id: $0.key, on: HIDUsage.keyboardPage, as: usageEncoding)
+                }
                 .map {
                     BehaviourParameterOption(
                         value: usageEncoding.encoded(id: $0.key, in: HIDUsage.keyboardPage),
@@ -259,7 +265,10 @@ extension BehaviourParameterEditor {
                     )
                 }
             let consumer = HIDUsageName.consumerPage
-                .filter { $0.key <= consumerMax }
+                .filter {
+                    $0.key <= consumerMax
+                        && Self.canBeWritten(id: $0.key, on: HIDUsage.consumerPage, as: usageEncoding)
+                }
                 .map {
                     BehaviourParameterOption(
                         value: usageEncoding.encoded(id: $0.key, in: HIDUsage.consumerPage),
@@ -267,6 +276,30 @@ extension BehaviourParameterEditor {
                     )
                 }
             return (keyboard + consumer).sorted { $0.value < $1.value }
+        }
+    }
+}
+
+// MARK: - What a device's spelling can express
+
+extension BehaviourParameterEditor {
+    /// Whether a usage on `page` can be **written** in this device's spelling
+    /// without becoming a different key.
+    ///
+    /// A page-prefixed device says which page every value is on, so everything it
+    /// is offered round-trips. A bare device does not: its value carries the id
+    /// alone, and the flat numbering spends `KeycodeCatalogue.bareConsumerIDs` on
+    /// the consumer page. A keyboard-page `F20` (0x6F) written bare would come
+    /// back as Brightness Up, and a consumer `C_POWER` (0x30) written bare would
+    /// come back as `]` — so neither is offered. Offering a value that reads back
+    /// as a different key would be the same class of lie as a hex keycap.
+    private static func canBeWritten(id: UInt32, on page: UInt32, as encoding: HIDUsageEncoding) -> Bool {
+        switch encoding {
+        case .pagePrefixed:
+            return true
+        case .bare:
+            let isConsumerID = KeycodeCatalogue.bareConsumerIDs.contains(id)
+            return page == HIDUsage.consumerPage ? isConsumerID : !isConsumerID
         }
     }
 }

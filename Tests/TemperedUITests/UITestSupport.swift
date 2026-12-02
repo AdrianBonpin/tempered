@@ -22,6 +22,16 @@ enum UITestSupport {
     /// `LaunchUITests`/`AppShellUITests` assert by launching with no arguments.
     static let demoArgument = "--ui-test-demo"
 
+    /// The second affordance: `--ui-test-document-directory <path>` points Export and
+    /// Import at a directory instead of a native panel (`UITestLaunch`,
+    /// `KeymapArchiveFiles` in `Sources/Tempered/App`).
+    ///
+    /// An `NSSavePanel` is not drivable from XCUITest — its UI is drawn by an
+    /// out-of-process service, so its Save button is not a click this test can make —
+    /// so `DocumentRoundTripUITests` uses this to run the rail's own Export and Import
+    /// over a real session. It is inert unless the launch also asked for Demo Mode.
+    static let documentDirectoryArgument = "--ui-test-document-directory"
+
     /// How often a wait re-reads the element. XCTest's own `waitForExistence`
     /// re-evaluates about once a second, so every such wait costs a second even
     /// when the element was already there — and a flow makes a dozen of them.
@@ -87,13 +97,20 @@ extension XCUIApplication {
     /// `connect.persona.<id>`. A test that needs the connect screen uses
     /// `launch()` with no arguments instead.
     ///
+    /// `documentDirectory` is `DocumentRoundTripUITests`' one addition: a path Export
+    /// and Import use instead of a native panel. `nil` — every other test in the suite
+    /// — leaves the real panels in place.
+    ///
     /// The window placement is checked as the app comes up, so a restored frame
     /// that landed off the display fails in one sentence instead of as a timeout
     /// in whichever assertion happens to be first (`UITestSupport.windowPlacementNote`).
     @MainActor
-    static func demo(_ persona: String) -> XCUIApplication {
+    static func demo(_ persona: String, documentDirectory: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [UITestSupport.demoArgument, persona]
+        if let documentDirectory {
+            app.launchArguments += [UITestSupport.documentDirectoryArgument, documentDirectory]
+        }
         app.launch()
         if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
         return app
@@ -128,6 +145,19 @@ extension XCTestCase {
     @discardableResult
     func waitUntilLabel(_ element: XCUIElement, is expected: String, timeout: TimeInterval = 30) -> Bool {
         waitUntil(timeout: timeout) { element.label == expected }
+    }
+
+    /// Waits, by polling, for a static text's accessibility **value** to begin with
+    /// `prefix` — for a sentence whose tail depends on the keyboard's own counts
+    /// (`KeymapArchiveOutcome.headline`), where the part the test means is the part
+    /// it can name and not the numbers beside it.
+    @discardableResult
+    func waitUntilValue(
+        _ element: XCUIElement,
+        beginsWith prefix: String,
+        timeout: TimeInterval = 30
+    ) -> Bool {
+        waitUntil(timeout: timeout) { (element.value as? String)?.hasPrefix(prefix) == true }
     }
 
     /// The poll loop every wait above goes through.

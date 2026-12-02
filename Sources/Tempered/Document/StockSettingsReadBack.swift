@@ -334,15 +334,6 @@ enum StockSettingsResetVerdict: Equatable, Sendable {
     /// header and the sentence never disagree.
     static let notRestoredHeadline = "Stock Settings were not restored."
 
-    /// Whether the reset's effect is unknown rather than settled either way — the rail's
-    /// `.unverified`, and the one place the two ways in meet.
-    var isUnverified: Bool {
-        switch self {
-        case .acceptedUnread, .unsettled: true
-        case .restored, .notRestored: false
-        }
-    }
-
     /// Whether the keyboard's state may have moved, so the caller re-reads every route's
     /// document.
     var didChangeKeyboard: Bool {

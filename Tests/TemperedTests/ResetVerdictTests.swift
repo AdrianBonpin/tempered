@@ -186,7 +186,11 @@ final class ResetVerdictTests: XCTestCase {
 
         for ack in [StockSettingsResetAck.acknowledged, .noAnswer(.timedOut(after: .seconds(30)))] {
             let verdict = failed.verdict(ack: ack)
-            XCTAssertTrue(verdict.isUnverified, "\(ack) with a failed read-back is unverified")
+            switch verdict {
+            case .acceptedUnread, .unsettled: break
+            case .restored, .notRestored:
+                XCTFail("\(ack) with a failed read-back is unverified, not \(verdict)")
+            }
             XCTAssertEqual(verdict.didChangeKeyboard, true, "the keyboard may have moved, so every route re-reads")
             let report = DocumentRailReport.stockSettings(verdict, deviceName: "RanTemper", readBack: failed)
             XCTAssertEqual(report.verdict, .unverified, "\(ack)")

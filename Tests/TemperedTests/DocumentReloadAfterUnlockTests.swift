@@ -105,12 +105,20 @@ final class DocumentReloadAfterUnlockTests: XCTestCase {
     ///
     /// Spelled out here rather than assumed, because it is the whole fix: the view
     /// performs no protocol work of its own, it just hands the model this call.
+    ///
+    /// The catalogue is the **session's** (`session.behaviourCatalog`), exactly as
+    /// `KeymapCanvasView` passes it — never a second read of the keyboard's behaviour
+    /// metadata. That distinction matters on a locked keyboard: there is no catalogue in
+    /// hand yet (the descriptions are secured, so the read was refused), and a helper that
+    /// re-read them would fail at the call site instead of drawing the document the route
+    /// really has. After the unlock the session's own re-read has landed before the
+    /// generation moves, so the reload below is handed the full catalogue.
     private func loadKeymapRoute(_ session: EditorSession, into model: KeymapModel) async throws {
         let client = try XCTUnwrap(session.studioClient, "a route cannot load without a live client")
         await model.load(
             using: client,
             profile: session.deviceProfile,
-            behaviours: try await client.sessionBehaviourCatalog()
+            behaviours: session.behaviourCatalog
         )
     }
 
@@ -322,8 +330,10 @@ final class DocumentReloadAfterUnlockTests: XCTestCase {
         let generation = fixture.session.documentGeneration
         let readsWhileLocked = await keymapReads(fixture)
 
-        // The unlock, as the wire saw it: the poll's unsecured read, then the two
-        // deferred probes. No keymap read — noticing an unlock is not a reload.
+        // The unlock, as the wire saw it: the poll's unsecured read, the two
+        // deferred probes, then the behaviour metadata the lock refused at connect
+        // (one list, one description per behaviour). No keymap read — noticing an
+        // unlock is not a document load.
         fixture.counting.reset()
         await fixture.device.simulateUnlockGesture()
         await fixture.clock.fireAll()
@@ -331,9 +341,9 @@ final class DocumentReloadAfterUnlockTests: XCTestCase {
             fixture.session.documentGeneration == generation + 1
         }
         let framesSpentNoticing = fixture.counting.writeCount
-        XCTAssertLessThan(
-            framesSpentNoticing, 18,
-            "noticing the unlock is a handful of frames, not a document load: \(framesSpentNoticing)"
+        XCTAssertEqual(
+            framesSpentNoticing, 3 + 16,
+            "one lock read, two probes, and the catalogue the lock refused: 1 list + 15 descriptions"
         )
 
         // The poll's read is published on the lock-state stream *and* applied by
@@ -351,15 +361,17 @@ final class DocumentReloadAfterUnlockTests: XCTestCase {
             "the session issues no keymap.get_keymap by itself"
         )
 
-        // The one reload the route runs is one bounded round: the layouts, the
-        // keymap, the behaviour list, and one description per behaviour.
+        // The one reload the route runs is the **document** half: the layouts and the
+        // keymap. The descriptions were the session's, read once when the unlock made them
+        // answerable and handed to the route here — a route that re-read them would be the
+        // per-route cost ticket 10's follow-up removed.
         fixture.counting.reset()
         try await loadKeymapRoute(fixture.session, into: model)
         guard case .ready(let document) = model.state else {
             return XCTFail("expected a ready document, got \(model.state)")
         }
-        XCTAssertEqual(fixture.counting.writeCount, 18, "3 reads plus one detail per 15 behaviours")
-        XCTAssertEqual(fixture.counting.writeCount, 3 + document.behaviours.count)
+        XCTAssertEqual(fixture.counting.writeCount, 2, "the layouts and the keymap, and no description round")
+        XCTAssertEqual(document.behaviours.count, 15, "named from the session's catalogue")
         let readsAfterReload = await keymapReads(fixture)
         XCTAssertEqual(readsAfterReload, readsWhileLocked + 1, "exactly one keymap.get_keymap")
     }

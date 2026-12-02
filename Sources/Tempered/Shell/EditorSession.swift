@@ -139,9 +139,11 @@ enum EndingResolution: Equatable, Sendable {
 ///    the canvas's keycap labels, the Behaviour Picker and the Combos route's form are
 ///    all derived from it and a session should pay for it once; it runs **after** the
 ///    session is live, so the canvas is drawn from the keymap it already has and picks
-///    the catalogue up when it lands (`behaviourGeneration`). A refused list is
-///    reported, not swallowed: `behaviourCatalogFailure` is what the Keymap route says
-///    beside the `#id` labels it leaves behind.
+///    the catalogue up when it lands (`behaviourGeneration`). A refused list — or a list
+///    whose every description was refused, which is a locked keyboard's signature, since
+///    the list is unsecured and the descriptions are not — is reported, not swallowed:
+///    `behaviourCatalogFailure` is what the Keymap route says beside the `#id` labels it
+///    leaves behind.
 /// 5. When the keyboard reports `.unlocked` — the user did the `studio_unlock`
 ///    gesture on the hardware, or `runSyntheticUnlock` did it for a demo —
 ///    `probeDeferredCapabilities()` settles what was deferred, so the Combos and
@@ -921,10 +923,21 @@ final class EditorSession {
     /// Two requests per behaviour (`list_all_behaviors`, then one
     /// `get_behavior_details` each; the protocol has no batch form), so this is the one
     /// handshake step proportional to the device. Called at the end of `begin` — after
-    /// the session is live — and again after an unlock settles, because the metadata read
-    /// is **secured** too: a locked keyboard refuses it with `UNLOCK_REQUIRED`, and a
-    /// locked session's canvas would otherwise keep its `#id` labels long after the user
-    /// had done the `studio_unlock` gesture.
+    /// the session is live — and again after an unlock settles, because the two halves of
+    /// this read are gated **differently**, and that asymmetry is the whole reason the
+    /// re-read exists:
+    ///
+    /// - `list_all_behaviors` is one of exactly **three unsecured** tags
+    ///   (`SyntheticDeviceState.isSecured`, read from `app/src/studio/rpc.c`), so a locked
+    ///   keyboard answers it;
+    /// - `get_behavior_details` is **secured**, so a locked keyboard refuses it — every
+    ///   time, for every behaviour.
+    ///
+    /// A locked session therefore reads a full list and not one description, and
+    /// `KeymapLoader.loadBehaviourCatalog` reports that all-refused catalogue as the
+    /// lock's own refusal rather than as an empty success. That is what puts a sentence
+    /// beside the `#id` labels, and what makes the post-unlock re-read fire at all
+    /// (`applyLockState` only re-reads when `behaviourCatalogFailure` is set).
     ///
     /// A refusal is published, never dropped: `behaviourCatalogFailure` is what the
     /// Keymap route shows, and the next successful read clears it.

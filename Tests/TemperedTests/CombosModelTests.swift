@@ -362,8 +362,9 @@ final class CombosModelTests: XCTestCase {
         XCTAssertEqual(session.documentGeneration, 1, "going live is the first readable generation")
 
         // The route appeared while the keyboard was locked: every secured read it
-        // needs was refused.
-        await model.load(using: client, behaviours: try await client.sessionBehaviourCatalog())
+        // needs was refused. The catalogue it is handed is the session's, which on a
+        // locked keyboard is nothing at all — the descriptions are secured too.
+        await model.load(using: client, behaviours: session.behaviourCatalog)
         guard case .failed(let message) = model.state else {
             return XCTFail("a locked keyboard cannot answer combos.get_combos, got \(model.state)")
         }
@@ -381,11 +382,13 @@ final class CombosModelTests: XCTestCase {
         )
 
         // What `.task(id: session.documentGeneration)` re-runs: the same load, now
-        // against a keyboard that answers.
-        await model.load(using: client, behaviours: try await client.sessionBehaviourCatalog())
+        // against a keyboard that answers — with the catalogue the unlock's re-read
+        // published before the generation moved.
+        await model.load(using: client, behaviours: session.behaviourCatalog)
         XCTAssertEqual(model.state, .ready, "the reload after the unlock reads the combos")
         XCTAssertTrue(model.isEmpty, "a fresh Temper holds no combos")
         XCTAssertEqual(model.pool.capacity, TemperForkPool.comboCapacity, "with the pool's real capacity")
+        XCTAssertEqual(model.catalog?.metadata.count, 15, "named from the session's catalogue")
     }
 
     /// A route whose load failed for the lock recovers on a **second** session too:

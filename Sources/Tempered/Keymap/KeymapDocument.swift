@@ -460,6 +460,10 @@ enum KeymapLoader {
     /// `loadBehaviourCatalog`, for a caller that has already reported a failure to
     /// read the metadata and only needs the labels it does have.
     ///
+    /// So a failed read here is drawn as "no descriptions", not reported again: the
+    /// typed failure belongs to the session (`behaviourCatalogFailure`), and this call
+    /// is only ever asked what the canvas can still show.
+    ///
     /// Two requests per behaviour (`list_all_behaviors`, then one
     /// `get_behavior_details` each) — the protocol has no batch form — so this is the
     /// one part of a load that is proportional to the device. It runs once per
@@ -480,22 +484,54 @@ enum KeymapLoader {
     /// Picker and the Combos route share one round of requests rather than asking
     /// again, and the keycap labels' descriptors are derived from the same metadata.
     ///
-    /// Throws when the keyboard refuses `list_all_behaviors`, and the caller must show
-    /// it: an empty catalogue is not "this keyboard has no behaviours", it is "nothing
-    /// here can be named", and a silent empty one leaves every keycap saying `#id` with
-    /// no explanation (`EditorSession.behaviourCatalogFailure`). A refusal of one
-    /// `get_behavior_details` is **not** thrown: each description is independent, the
-    /// list is proof the keyboard will describe itself, and the ids that did answer are
-    /// worth drawing — that id keeps its `#id` label.
+    /// Throws when nothing could be described, and the caller must show it: an empty
+    /// catalogue is not "this keyboard has no behaviours", it is "nothing here can be
+    /// named", and a silent empty one leaves every keycap saying `#id` with no
+    /// explanation (`EditorSession.behaviourCatalogFailure`).
+    ///
+    /// ## Why the all-refused case is a failure, and a partial one is not
+    ///
+    /// A refusal of one `get_behavior_details` is tolerated: each description is
+    /// independent and the ids that answered are worth drawing (that id keeps its
+    /// `#id` label). The reason the tolerance is honest there is that **the list
+    /// proves the keyboard describes itself** — some ids answered, so the missing ones
+    /// are a per-behaviour fact, not a statement about the keyboard's state.
+    ///
+    /// When *no* id answers, that reasoning is gone and the shape is diagnostic: the
+    /// two behaviours tags are gated differently on real firmware. `list_all_behaviors`
+    /// is one of exactly three **unsecured** tags (`SyntheticDeviceState.isSecured`, read
+    /// from `app/src/studio/rpc.c`), while `get_behavior_details` is secured. So "the
+    /// list answered, every description was refused" is the signature of a **locked**
+    /// keyboard — the one device state that answers the list and refuses every
+    /// description — and reporting it as success is what left a real locked-then-unlocked
+    /// Temper with an empty picker and nothing on screen saying why. Throwing here is
+    /// also what makes the unlock path the retry: `EditorSession` re-reads after an
+    /// unlock only when `behaviourCatalogFailure` is set.
+    ///
+    /// The boundary, in one place: a list that named behaviours **and** not one of them
+    /// described is a failure; anything else is a catalogue. A device that lists no
+    /// behaviours at all really has none, and is not a failure (the loop never asks).
+    /// The refusal reported is the first one the keyboard gave — on a locked keyboard
+    /// that is its own `UNLOCK_REQUIRED`, which is the sentence the canvas shows.
     static func loadBehaviourCatalog(
         using client: StudioClient
     ) async throws -> BehaviourCatalog {
         let ids = try await client.listAllBehaviors()
 
         var metadata: [UInt32: BehaviourMetadata] = [:]
+        var refusal: StudioError?
         for id in ids {
-            guard let details = try? await client.getBehaviorDetails(id: id) else { continue }
-            metadata[id] = BehaviourMetadata(details)
+            do {
+                metadata[id] = BehaviourMetadata(try await client.getBehaviorDetails(id: id))
+            } catch {
+                // The client only throws `StudioError`; anything else is still not a
+                // description, and is remembered as such rather than dropped.
+                refusal = refusal ?? (error as? StudioError) ?? .unexpectedResponse
+            }
+        }
+
+        if !ids.isEmpty && metadata.isEmpty {
+            throw refusal ?? .unexpectedResponse
         }
         return BehaviourCatalog(metadata: metadata)
     }

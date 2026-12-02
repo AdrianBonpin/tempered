@@ -9,8 +9,8 @@
 **Seams:** RPC client + Synthetic Device — scripted transports catch slow ack, late ack after timeout, read-back mismatch, and link death after reset, in both error directions; misses real firmware timing, confirmed on hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/35
-**Tracker state:** ready
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] A reset whose reply arrives slowly (beyond the old five-second global timeout) is reported as restored, not failed.
 - [ ] The verdict is derived from a post-reset read-back of the keyboard's state, not from the ack alone, and the report says which documents were re-read.

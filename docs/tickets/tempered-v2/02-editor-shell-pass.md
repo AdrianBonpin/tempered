@@ -9,8 +9,8 @@
 **Seams:** Editor shell flows — catches the section order, the renamed copy, lock-state visibility after the icon removal, and the rail-collapse behavior at the logic level; misses joined-up feel, covered by the existing app-shell UI tests.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/33
-**Tracker state:** ready
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The sidebar renders Session above Editor; a demo session shows both sections in that order.
 - [ ] No user-facing copy says "Routes" anywhere in the app.

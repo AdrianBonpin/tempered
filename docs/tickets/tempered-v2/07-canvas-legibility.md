@@ -9,8 +9,8 @@
 **Seams:** Editor shell flows (canvas variant) — catches the marker classification and the held-open-by derivation at the logic level; misses drawn pixels, covered by canvas UI tests and the accessibility label assertions.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/37
-**Tracker state:** ready
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] Adjacent keycaps show a visible gap at every zoom level; no firmware layout data is modified to produce it.
 - [ ] Every layer-switch binding carries its marker on the layer where the binding lives, on every layer, including inside the layer strip's summary copy.

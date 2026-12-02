@@ -51,6 +51,16 @@ struct KeymapRouteView: View {
             guard let client = session.studioClient else { return }
             await model.load(using: client)
         }
+        // **Discard Unsaved Changes** put the keyboard's RAM back to what its NVS
+        // holds: the edits the undo history would replay no longer exist, so the
+        // history is dropped (`KeymapModel.discardEdits`) rather than left able to
+        // resurrect a change the user just discarded. The reload above is the other
+        // half — the session bumps its generation when a discard lands — and the two
+        // are different jobs: one forgets what the keyboard no longer holds, the
+        // other redraws what it does.
+        .onChange(of: session.unsavedChanges.discardGeneration) { _, _ in
+            model.discardEdits()
+        }
         // Removing a layer is a destructive verb, so it is behind a confirm that
         // names what it drops: which layer, and how many of its keys carry a
         // binding. The draft builds the sentence; this only shows it.

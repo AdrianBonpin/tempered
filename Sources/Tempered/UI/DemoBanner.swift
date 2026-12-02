@@ -37,8 +37,12 @@ struct DemoBanner: View {
 
             Spacer(minLength: 8)
 
+            // The way out of a demo session asks the session rather than ending it
+            // outright: leaving with RAM-only edits would lose them, so
+            // `requestDisconnect()` ends a clean session at once and raises the
+            // Save / Discard / Cancel warning when there is work in RAM.
             Button("Leave Demo Mode") {
-                session.leave()
+                session.requestDisconnect()
             }
             .buttonStyle(TemperSecondaryButtonStyle())
             .accessibilityIdentifier("demo.leave")

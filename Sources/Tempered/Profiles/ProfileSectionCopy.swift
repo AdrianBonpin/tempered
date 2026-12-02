@@ -20,7 +20,36 @@ enum ProfileSectionCopy {
     static let emptyDetail = """
     A Profile is a snapshot of this keyboard's whole editable state — its keymap, combos and \
     runtime behaviours — kept by Tempered and never written to the keyboard. Save the current \
-    state to make the first one.
+    state to make the first one, or import a settings file with no keyboard connected.
+    """
+
+    /// The action that imports a settings file into the list. Offered with **no keyboard
+    /// connected**, because importing one is a question about a file and not about a keyboard.
+    static let importAction = "Import…"
+
+    /// The action a row offers: write that Profile out as a settings file.
+    static let exportAction = "Export…"
+
+    /// **The sentence this ticket cannot leave unsaid.**
+    ///
+    /// An import with no keyboard connected validates the file against itself — its schema
+    /// version and its internal consistency — and nothing else. Full device-level validation
+    /// happens at apply time, through the same validated Import path as any other Profile. The
+    /// copy says so where the action is, on the panel, and in the report after an import, so
+    /// the offline path never implies more safety than it has.
+    static let importNote = """
+    A settings file is checked here against itself — that it is one keymap and that its version is one Tempered reads. Full validation against a keyboard happens when you apply the Profile, and a document that does not fit is refused whole then.
+    """
+
+    /// The open panel's message: the same truth, on the panel a person is reading when they
+    /// pick the file.
+    static let importPanelMessage = """
+    A settings file: a Profile Tempered exported, or a keymap document. It is checked against itself now — full validation against a keyboard happens when you apply the Profile.
+    """
+
+    /// The save panel's message: what the file is, in the vocabulary of the thing it holds.
+    static let exportPanelMessage = """
+    This Profile as a settings file: its title, icon, colour and origin keyboard, around the same keymap document Export writes.
     """
 
     /// The section while the store is being read.
@@ -33,6 +62,24 @@ enum ProfileSectionCopy {
     Nothing is listed, and nothing has been changed on disk: the store is left exactly as it \
     was so it can be recovered.
     """
+
+    /// What the import action says when it cannot be offered — a store this build could not
+    /// read is never written over, so importing into it would be a write that destroys the
+    /// only copy of whatever the file holds. `nil` when the action is available.
+    static func importHelp(storeIsUnreadable: Bool) -> String? {
+        guard storeIsUnreadable else {
+            return """
+            Import a settings file into Profiles. It is checked against itself now, and against a \
+            keyboard when you apply it.
+            """
+        }
+        return "The Profiles store could not be read, so importing would write over it."
+    }
+
+    /// The export action's tooltip, naming the Profile it would write out.
+    static func exportHelp(_ profile: Profile) -> String {
+        "Write \"\(profile.title)\" to a settings file, with no keyboard needed."
+    }
 
     /// What the save action says when it cannot be offered, so a disabled button is not a
     /// mystery. `nil` when the action is available.

@@ -127,7 +127,12 @@ final class BatterySessionTests: XCTestCase {
         XCTAssertEqual(fixture.session.deviceName, TemperProfile.deviceName)
         XCTAssertEqual(fixture.session.lockState, .unlocked)
         XCTAssertEqual(fixture.session.capabilities.combos, .supported)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, AppRoute.allCases)
+        // A fourth route exists now: the Keyboard Test, which a Bluetooth session does not
+        // offer (ticket 16 scopes it by USB; ticket 17 is the Bluetooth half). So the set is
+        // "every route a BLE fork session has", not "every route there is" — the expectation
+        // predates the route, and this assertion still proves only what its test names: a
+        // battery read leaves the Studio session exactly as the handshake left it.
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.forkWithoutUSB)
     }
 
     // MARK: - The gate closes with the session

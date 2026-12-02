@@ -9,8 +9,8 @@
 **Seams:** Device model (seam 4) for recognition and profile application; manual hardware verification for the real-device path.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/22
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] Connecting a Temper applies the profile: the bundled layout is the drawn layout and the picker's defaults are in place
 - [ ] Recognition keys off the reported device name; a non-Temper board gets no Temper profile

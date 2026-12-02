@@ -203,7 +203,40 @@ shape was found.
   macOS/Xcode versions and a real `security` keychain import have not executed
   on CI; the harness substituted stubs for the first and third.
 
-What the first real `v*` tag will prove, and nothing before it: real certificate
-import, App Store Connect acceptance, notarization, stapling, Gatekeeper
-acceptance and the release itself. Everything else in the pipeline has been
-executed.
+### The real notarization run — 2026-12-02
+
+Run locally with `./scripts/release.sh --arch all` and live App Store Connect
+credentials (API key `B3PG5A5Z67`, issuer `b180e9a5-…`; the key is the owner's, not
+committed). **Four submissions, all `Accepted`:**
+
+| Submitted | Submission id | Status |
+| --- | --- | --- |
+| `Tempered-0.1.0-arm64.zip` (the `.app`) | — | Accepted |
+| `Tempered-0.1.0-x86_64.zip` (the `.app`) | — | Accepted |
+| `Tempered-0.1.0-arm64.dmg` | — | Accepted |
+| `Tempered-0.1.0-x86_64.dmg` | `c57920db-0d44-4974-90df-23117cc33861` | Accepted |
+
+Verified for **both** shipped DMGs, not just the app inside them:
+
+```
+identity:     Authority=Developer ID Application: Adrian Alfred Bonpin (RYYQYRYY9T)
+              TeamIdentifier=RYYQYRYY9T
+runtime:      hardened (flags=…runtime)
+Timestamp=    Dec 2, 2026 at 18:43
+entitlements: none (minimal verified set: empty)
+ticket:       stapled (xcrun stapler validate)   → "The staple and validate action worked!"
+gatekeeper:   accepted for execution / accepted for opening (spctl --assess)
+```
+
+`verify-release: PASS — notarization ticket stapled and accepted by Gatekeeper`.
+Artifacts: `Tempered-0.1.0-arm64.dmg` (3.0 MB), `Tempered-0.1.0-x86_64.dmg` (3.2 MB).
+
+**What this closes:** App Store Connect acceptance, notarization, stapling and
+Gatekeeper acceptance are now observed facts, so the criterion's "a download runs
+without Gatekeeper complaints" is proven for a local run.
+
+**What is still unproven, and only a tag will prove:** the certificate import on a
+hosted runner (`security import` of the `.p12` into a throwaway keychain), the
+workflow's own notarization path end to end, and release publication
+(`gh release create` with the generated notes). Nothing has been tagged, and
+nothing has been published.

@@ -78,23 +78,6 @@ struct KeymapArchiveDevice: Equatable, Sendable {
     /// judged by the keyboard at write time, and the outcome says so per item.
     let behaviourForms: [String: BehaviourForm]
 
-    /// An empty keyboard: nothing is supported and nothing is reported. A plan built
-    /// against it is refused before it is built (every document demands more than
-    /// this), which is what makes "no evidence" the same answer as "not supported".
-    static let unreachable = KeymapArchiveDevice(
-        deviceName: "",
-        layoutName: "",
-        layers: [],
-        keyPositionCount: 0,
-        supportsCombos: false,
-        combos: .empty,
-        supportsCustomBehaviours: false,
-        behaviourPoolTotal: 0,
-        behaviourIDs: [],
-        claimedBehaviours: [],
-        behaviourForms: [:]
-    )
-
     // MARK: - Derived facts
 
     /// The layer ids the keymap reported, in the keyboard's order.

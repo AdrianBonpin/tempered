@@ -10,7 +10,7 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/46
 **Tracker state:** blocked
-**Status:** ready
+**Status:** in_progress
 
 - [ ] Applying a Profile during a session validates the whole payload against the connected keyboard first; any issue refuses the whole Profile with named reasons and writes nothing.
 - [ ] A successful apply writes through the same path as Import, produces Unsaved Changes, and only an explicit Save persists to NVS.

@@ -10,7 +10,7 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/45
 **Tracker state:** blocked
-**Status:** ready
+**Status:** in_progress
 
 - [ ] A popover from a Profile row offers rename, icon, color, duplicate, and delete.
 - [ ] Icon choices draw from the curated symbol set and colors from the design-token palette only.

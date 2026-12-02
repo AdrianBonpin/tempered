@@ -9,7 +9,7 @@
 **Seams:** Profile store + document — catches metadata updates, duplication, and deletion through the store; misses popover interaction, covered by the app-shell UI tests.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/45
-**Tracker state:** blocked
+**Tracker state:** in_progress
 **Status:** in_progress
 
 - [ ] A popover from a Profile row offers rename, icon, color, duplicate, and delete.

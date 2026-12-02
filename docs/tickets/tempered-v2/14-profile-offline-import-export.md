@@ -9,7 +9,7 @@
 **Seams:** Profile store + document — catches the offline structural validation mode, whole-document refusal, and the export round-trip; misses panel interactions, covered by unit tests of the file-layer outcomes.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/47
-**Tracker state:** blocked
+**Tracker state:** in_progress
 **Status:** in_progress
 
 - [ ] With no keyboard connected, importing a valid settings file creates a Profile in the list with its metadata filled in.

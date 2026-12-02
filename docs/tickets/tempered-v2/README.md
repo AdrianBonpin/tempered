@@ -34,3 +34,4 @@ Decisions recorded alongside this run: [ADR 0003](../../adr/0003-profiles-stored
 (Profiles are app-stored data, never the keyboard's live state) and
 [ADR 0004](../../adr/0004-non-rpc-device-surfaces.md) (battery and the Keyboard Test
 read platform channels, under the honest-degradation rules).
+**Spec state:** done

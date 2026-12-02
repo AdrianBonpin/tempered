@@ -1,4 +1,3 @@
-import SwiftProtobuf
 import XCTest
 @testable import Tempered
 
@@ -90,30 +89,6 @@ final class KeymapArchiveImportTests: XCTestCase {
         _ = try await client.request(.with { $0.core = .with { $0.resetSettings = true } })
         let combos = try await client.getCombos()
         XCTAssertTrue(combos.combos.isEmpty, "a reset empties the combo pool")
-    }
-
-    /// The keymap's own **Unsaved Changes** flag, as the keyboard reports it — the same
-    /// request the app's indicator is driven from (through the notification, which is what a
-    /// write announces; this asks, so the test does not depend on when the announcement lands).
-    private func keymapHasUnsavedChanges(_ client: StudioClient) async throws -> Bool {
-        let reply = try await client.request(
-            .with { $0.keymap = .with { $0.checkUnsavedChanges = true } }
-        )
-        guard case .keymap(let keymap) = reply.subsystem,
-              case .checkUnsavedChanges(let flag) = keymap.responseType
-        else { throw StudioError.unexpectedResponse }
-        return flag
-    }
-
-    /// The runtime-behaviour pool's own flag, which is a different subsystem's.
-    private func behavioursHaveUnsavedChanges(_ client: StudioClient) async throws -> Bool {
-        let reply = try await client.request(
-            .with { $0.behaviors = .with { $0.checkUnsavedChanges = true } }
-        )
-        guard case .behaviors(let behaviors) = reply.subsystem,
-              case .checkUnsavedChanges(let flag) = behaviors.responseType
-        else { throw StudioError.unexpectedResponse }
-        return flag
     }
 
     // MARK: - Criterion 1 and 2: the document Export writes
@@ -307,7 +282,7 @@ final class KeymapArchiveImportTests: XCTestCase {
             document.layers.count,
             "the keymap was written through set_layer_binding, the editor's own write"
         )
-        let keymapIsDirty = try await keymapHasUnsavedChanges(fresh.client)
+        let keymapIsDirty = try await fresh.client.hasUnsavedChanges(.keymap)
         XCTAssertTrue(
             keymapIsDirty,
             "an import is RAM writes: the keymap reports Unsaved Changes"
@@ -397,7 +372,7 @@ final class KeymapArchiveImportTests: XCTestCase {
             document.layers[0].bindings[4],
             "the binding was never attempted either"
         )
-        let poolIsDirty = try await behavioursHaveUnsavedChanges(fixture.client)
+        let poolIsDirty = try await fixture.client.hasUnsavedChanges(.behaviors)
         XCTAssertTrue(
             poolIsDirty,
             "the behaviour pool reports Unsaved Changes for the writes that landed"

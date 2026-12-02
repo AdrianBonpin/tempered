@@ -1,16 +1,20 @@
-/// Ticket 23's definition of done, in one place: the five critical flows, each mapped
+/// Ticket 23's definition of done, in one place: the critical flows, each mapped
 /// onto the one XCUITest that proves it against Demo Mode.
 ///
-/// ## Why this is a file and not five new tests
+/// ## Why this is a file and not a pile of new tests
 ///
-/// The suite already had all five flows — scattered across `AppShellUITests`,
+/// The suite already had ticket 23's five flows — scattered across `AppShellUITests`,
 /// `QuickAssignUITests`, `CombosUITests`, `UnsavedChangesUITests` and (since the round
 /// trip's seam landed) `DocumentRoundTripUITests` — and each is one method because each
 /// is one flow. A second copy under a "critical flows" heading would have bought the
 /// suite two launches per flow and no assertion it did not already make. What was
-/// missing was not coverage but **legibility**: nothing said "these five, and no
-/// others, are the ticket", so a reader had to reconstruct the mapping and a rename
-/// could quietly retire a flow.
+/// missing was not coverage but **legibility**: nothing said "these, and no others, are
+/// the ticket", so a reader had to reconstruct the mapping and a rename could quietly
+/// retire a flow.
+///
+/// The v2 flows join the same way — seam 7 lists four more Demo-Mode flows, of which
+/// the Key Selector's is here (ticket 09) and the rest arrive with their tickets — so
+/// the list is one list rather than a v1 set and a v2 set that can drift apart.
 ///
 /// So the map lives here, it is the ticket's checklist in code, and `scripts/lint.sh`
 /// resolves every entry against the test file it names: a flow whose test is renamed
@@ -49,7 +53,9 @@ enum CriticalFlows {
         let test: String
     }
 
-    /// The five, in the order the ticket lists them.
+    /// The flows, in the order the tickets list them: ticket 23's five, then the v2
+    /// flows in the order the spec's seam 7 names them (profiles, key selector,
+    /// settings, exit-editor).
     static let all: [Flow] = [
         Flow(
             number: 1,
@@ -75,6 +81,14 @@ enum CriticalFlows {
             number: 5,
             name: "the export/import round trip",
             test: "DocumentRoundTripUITests/testExportThenImportRoundTripsThroughTheRailsOwnButtons"
+        ),
+        // Ticket 09: the spec's seam 7 asks the Key Selector flow to cover the modal
+        // ("open, search, pick"), and ticket 10 extends the same flow to both view
+        // modes rather than adding a second one.
+        Flow(
+            number: 7,
+            name: "the Key Selector (open, search, pick)",
+            test: "KeySelectorUITests/testTheKeycodeControlOpensTheSelectorSearchNarrowsItAndAPickLands"
         ),
     ]
 }

@@ -9,12 +9,12 @@
 **Seams:** Keycode naming + selection — catches option completeness (tied to the catalogue), search aliases, and the write-through; misses modal visuals. The key-selector XCUITest critical flow — catches the joined-up open/search/pick path.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/40
-**Tracker state:** in_progress
-**Status:** in_progress
+**Tracker state:** done
+**Status:** done
 
-- [ ] The keycode parameter control in the editor opens the modal; the flat menu is gone from both the editor and the Combos route — there is exactly one way to pick a keycode.
-- [ ] The list renders the catalogue's groups with every keycode offered — an option-completeness test ties the modal's options to the catalogue so nothing can go missing silently.
-- [ ] Search finds keycodes by short spelling, plain spelling, and alias ("cmd" finds LGUI; "play" finds the play/pause keycodes).
-- [ ] Picking a keycode applies through the existing parameter write path, participates in undo, and quick-assign auto-advance is unchanged.
-- [ ] The modal is fully keyboard-navigable and carries accessibility labels for VoiceOver.
-- [ ] The key-selector XCUITest critical flow (open, search, pick) joins the lint-enforced flow map.
+- [x] The keycode parameter control in the editor opens the modal; the flat menu is gone from both the editor and the Combos route — there is exactly one way to pick a keycode.
+- [x] The list renders the catalogue's groups with every keycode offered — an option-completeness test ties the modal's options to the catalogue so nothing can go missing silently.
+- [x] Search finds keycodes by short spelling, plain spelling, and alias ("cmd" finds LGUI; "play" finds the play/pause keycodes).
+- [x] Picking a keycode applies through the existing parameter write path, participates in undo, and quick-assign auto-advance is unchanged.
+- [x] The modal is fully keyboard-navigable and carries accessibility labels for VoiceOver.
+- [x] The key-selector XCUITest critical flow (open, search, pick) joins the lint-enforced flow map.

@@ -298,6 +298,18 @@ final class EditorSession {
     /// machinery, which lives in `SessionEnding.swift`.
     var quitDecision: (@MainActor (Bool) -> Void)?
 
+    /// Whether the document rail is collapsed, leaving the canvas the whole width.
+    ///
+    /// Session state, not a view's: the spec makes the collapse state **per
+    /// session**, so a route change, a re-read or an unlock cannot restore a rail
+    /// the person put away, and a new session starts with it open (`tearDownLink`).
+    private(set) var isDocumentRailCollapsed = false
+
+    /// The one way the rail moves, so the shell never assigns the flag itself.
+    func toggleDocumentRail() {
+        isDocumentRailCollapsed.toggle()
+    }
+
     // MARK: - The lock-state poll
 
     /// The bounded re-read of `core.get_lock_state` that notices an unlock the
@@ -359,6 +371,19 @@ final class EditorSession {
         case .locked: "Locked — editing is paused"
         case .unlocked: "Unlocked — editing enabled"
         case nil: "Lock state unknown — editing is paused"
+        }
+    }
+
+    /// The lock in one word, for the route header.
+    ///
+    /// `lockSummary` is the Session section's sentence; the header shares its line
+    /// with the route's title, so it gets the short form. Unknown fails closed and
+    /// says so rather than claiming either state.
+    var lockWord: String {
+        switch lockState {
+        case .locked: "Locked"
+        case .unlocked: "Unlocked"
+        case nil: "Lock unknown"
         }
     }
 
@@ -483,6 +508,10 @@ final class EditorSession {
         let reply = quitDecision
         quitDecision = nil
         reply?(false)
+        // The rail's collapse belonged to the editor that is over; a different
+        // keyboard is a different editor, and a preference nobody chose for this
+        // one would be inherited silently.
+        isDocumentRailCollapsed = false
     }
 
     // MARK: - Watching the link

@@ -10,10 +10,10 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/33
 **Tracker state:** ready
-**Status:** ready
+**Status:** in_review
 
-- [ ] The sidebar renders Session above Editor; a demo session shows both sections in that order.
-- [ ] No user-facing copy says "Routes" anywhere in the app.
-- [ ] The top-right lock indicator is gone; lock state remains visible in the Session section, the route header, and the lock modal while a keyboard is locked — and while unlocked, the editor shows it is unlocked.
-- [ ] The right rail collapses and restores behind a visible toggle; the collapse state holds for the session; the canvas reflows to use the freed width.
-- [ ] Existing app-shell and right-rail UI tests still pass (adapted where the reorder moves their targets).
+- [x] The sidebar renders Session above Editor; a demo session shows both sections in that order.
+- [x] No user-facing copy says "Routes" anywhere in the app.
+- [x] The top-right lock indicator is gone; lock state remains visible in the Session section, the route header, and the lock modal while a keyboard is locked — and while unlocked, the editor shows it is unlocked.
+- [x] The right rail collapses and restores behind a visible toggle; the collapse state holds for the session; the canvas reflows to use the freed width.
+- [x] Existing app-shell and right-rail UI tests still pass (adapted where the reorder moves their targets).

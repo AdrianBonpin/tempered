@@ -86,29 +86,33 @@ enum RouteUnavailability: Equatable, Sendable {
 
     /// The explanatory copy for a route's detail pane — graceful, and specific
     /// about what happened rather than about versions.
+    ///
+    /// The copy names the surface (Combos, Behaviours), never "this route": the
+    /// sidebar section is **Editor** and "Routes" is retired from user-facing copy
+    /// (GLOSSARY.md).
     func explanation(for route: AppRoute) -> String {
         switch (self, route) {
         case (.notOnThisKeyboard, .combos):
             """
             This keyboard has no combos subsystem. Tempered asked it directly and the request \
             came back as not found — which is how a keyboard says a feature is absent. Nothing \
-            is broken: your keymap is unaffected, and this route needs the ZMK fork the Temper runs.
+            is broken: your keymap is unaffected, and Combos needs the ZMK fork the Temper runs.
             """
         case (.notOnThisKeyboard, .behaviours):
             """
             This keyboard has no runtime behaviours. Tempered asked for the custom-behaviour \
-            list and the request came back as not found, so this route needs the ZMK fork the \
+            list and the request came back as not found, so Behaviours needs the ZMK fork the \
             Temper runs. Your keymap, including the behaviours it already binds, is unaffected.
             """
         case (.notConfirmed, .combos):
             """
             Tempered has not confirmed that this keyboard has combos yet. It asks when a session \
-            connects, and this route opens only once the keyboard answers that it does.
+            connects, and Combos opens only once the keyboard answers that it does.
             """
         case (.notConfirmed, .behaviours):
             """
             Tempered has not confirmed that this keyboard has runtime behaviours yet. It asks when \
-            a session connects, and this route opens only once the keyboard answers that it does.
+            a session connects, and Behaviours opens only once the keyboard answers that it does.
             """
         case (_, .keymap):
             // Keymap has no capability gate, so this is unreachable through
@@ -154,6 +158,33 @@ struct RouteAvailability: Equatable, Sendable {
     /// The routes that may open, in sidebar order.
     var enabledRoutes: [AppRoute] {
         AppRoute.allCases.filter(isEnabled)
+    }
+
+    /// The one sentence the sidebar shows when a route is closed, or `nil` when
+    /// every route is open.
+    ///
+    /// A disabled row cannot be selected, so the reason has to be readable without
+    /// clicking it. Short enough to wrap in a 210pt sidebar; each row's tooltip
+    /// (`rowHelp(for:)`) carries the full explanation.
+    var unavailableSummary: String? {
+        let closed = AppRoute.allCases.compactMap { route -> (AppRoute, RouteUnavailability)? in
+            guard let unavailability = unavailability(of: route) else { return nil }
+            return (route, unavailability)
+        }
+        guard !closed.isEmpty else { return nil }
+
+        let names = closed.map(\.0.title).joined(separator: " and ")
+        if closed.contains(where: { $0.1 == .notConfirmed }) {
+            return "\(names) open once the keyboard confirms it has them."
+        }
+        return "\(names) are not available: this keyboard answered not found."
+    }
+
+    /// The tooltip a route's sidebar row carries: the full explanation when it is
+    /// closed, and one plain sentence when it is open.
+    func rowHelp(for route: AppRoute) -> String {
+        unavailability(of: route)?.explanation(for: route)
+            ?? "\(route.title) is available on this keyboard."
     }
 
     /// Keeps the sidebar's selection legal: a route that closes under the current

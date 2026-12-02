@@ -268,7 +268,7 @@ final class AppShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["route.behaviours.title"].exists)
         XCTAssertFalse(app.staticTexts["route.combos.unavailable"].exists, "the Temper opens the Combos route")
         XCTAssertFalse(app.staticTexts["route.behaviours.unavailable"].exists)
-        XCTAssertFalse(app.staticTexts["sidebar.routes.reason"].exists, "nothing is closed on the fork")
+        XCTAssertFalse(app.staticTexts["sidebar.editor.reason"].exists, "nothing is closed on the fork")
         for route in ["keymap", "combos", "behaviours"] {
             XCTAssertTrue(
                 app.staticTexts["route.\(route).title"].isEnabled,
@@ -276,9 +276,45 @@ final class AppShellUITests: XCTestCase {
             )
         }
 
+        // Criterion 1: the sidebar opens with Session and then Editor, in that
+        // order on screen — not merely in the model. The two headings are read by
+        // their vertical position, which is the one fact a screenshot would show.
+        let sessionHeading = app.staticTexts["sidebar.section.session"]
+        let editorHeading = app.staticTexts["sidebar.section.editor"]
+        XCTAssertTrue(waitUntilExists(sessionHeading, timeout: 10), "the sidebar has a Session section")
+        XCTAssertTrue(editorHeading.exists, "and an Editor section")
+        // A section heading's string is its *label*: a `Text` in a `List` section
+        // header publishes an empty value, unlike the `Text`s the helper reads.
+        XCTAssertEqual(sessionHeading.label, "Session")
+        XCTAssertEqual(editorHeading.label, "Editor")
+        XCTAssertLessThan(
+            sessionHeading.frame.minY,
+            editorHeading.frame.minY,
+            "Session must be drawn above Editor"
+        )
+
+        // Criterion 2: the retired word is gone from the chrome, and the section
+        // that holds the routes is the one called Editor.
+        XCTAssertEqual(
+            app.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@", "Routes", "Routes")).count,
+            0,
+            "no user-facing copy says \"Routes\" any more"
+        )
+        XCTAssertGreaterThan(
+            keymap.frame.minY,
+            editorHeading.frame.minY,
+            "the routes sit under the Editor heading, not above it"
+        )
+
         // The session facts come from the device, not from the UI.
         XCTAssertEqual(string(app.staticTexts["sidebar.device-name"]), "RanTemper")
-        XCTAssertEqual(string(app.staticTexts["shell.lock.state"]), "Unlocked")
+
+        // Criterion 3: the toolbar's lock read-out is gone, and the lock is still
+        // stated twice on an unlocked editor — in the Session section and in the
+        // route header. Both say *unlocked*, rather than going quiet.
+        XCTAssertFalse(app.staticTexts["shell.lock.state"].exists, "the top-right lock indicator is gone")
+        XCTAssertEqual(string(app.staticTexts["sidebar.lock"]), "Unlocked — editing enabled")
+        XCTAssertEqual(string(app.staticTexts["detail.lock"]), "Unlocked")
 
         // Leaving: the banner belongs to the session, not to the app.
         app.buttons["demo.leave"].click()
@@ -321,7 +357,12 @@ final class AppShellUITests: XCTestCase {
 
         XCTAssertTrue(waitUntilGone(app.staticTexts["lock.modal.title"], timeout: 20))
 
-        XCTAssertEqual(string(app.staticTexts["shell.lock.state"]), "Unlocked")
+        // Criterion 3: the toolbar read-out is gone, and the lock is still stated
+        // where it belongs — the Session section and the route header now say the
+        // keyboard is unlocked.
+        XCTAssertFalse(app.staticTexts["shell.lock.state"].exists, "the top-right lock indicator is gone")
+        XCTAssertEqual(string(app.staticTexts["sidebar.lock"]), "Unlocked — editing enabled")
+        XCTAssertEqual(string(app.staticTexts["detail.lock"]), "Unlocked")
         XCTAssertTrue(app.staticTexts["demo.banner"].exists, "the demo banner outlives the unlock")
     }
 
@@ -354,7 +395,7 @@ final class AppShellUITests: XCTestCase {
 
         // Graceful copy, in the open: a disabled row cannot be selected, so the
         // explanation sits beside the routes and in each row's tooltip.
-        let reason = app.staticTexts["sidebar.routes.reason"]
+        let reason = app.staticTexts["sidebar.editor.reason"]
         XCTAssertTrue(reason.exists, "a closed route must explain itself in the sidebar")
         XCTAssertTrue(
             string(reason).contains("not available"),
@@ -363,6 +404,10 @@ final class AppShellUITests: XCTestCase {
         XCTAssertTrue(
             string(reason).contains("answered not found"),
             "the explanation should name the probe's answer: got \(string(reason))"
+        )
+        XCTAssertFalse(
+            string(reason).lowercased().contains("route"),
+            "the retired word is not in the sidebar's own copy: got \(string(reason))"
         )
     }
 

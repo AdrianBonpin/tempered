@@ -181,9 +181,11 @@ struct RouteAvailability: Equatable, Sendable {
     ///
     /// **The one place "which routes this session draws" is decided.** The sidebar's row list
     /// (`SidebarRoutes.draws`, `EditorSidebarSection.drawn`), its selectability
-    /// (`SidebarRoutes.selected`) and this type's own `isEnabled` all read it, so the three
-    /// cannot drift into a row that draws but cannot be selected, or a selection that
-    /// survives into a session that no longer draws it.
+    /// (`SidebarRoutes.selected`), the detail pane
+    /// (`RouteDetailView`) and this type's own `isEnabled` all read it, so they
+    /// cannot drift into a row that draws but cannot be selected, a selection that
+    /// survives into a session that no longer draws it, or a pane drawn for a route the sidebar
+    /// does not offer.
     ///
     /// Every route is drawn from the moment its section exists; the Keyboard Test is the one
     /// exception, and it is drawn only where the session offers it (`KeyboardTestOffer`) —

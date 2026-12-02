@@ -104,8 +104,9 @@ struct SidebarRoutes: Equatable, Sendable {
     /// Whether the route has a row in this session.
     ///
     /// Which routes a session draws is `RouteAvailability.draws` and nothing else: this reads
-    /// it here, `EditorSidebarSection.drawn` reads it for the row list, and `isEnabled` reads
-    /// it for the click — one answer, so the three cannot disagree.
+    /// it here, `EditorSidebarSection.drawn` reads it for the row list, `isEnabled` reads it
+    /// for the click, and `RouteDetailView` reads it for the pane — one answer, so they cannot
+    /// disagree.
     func draws(_ route: AppRoute) -> Bool {
         availability.draws(route)
     }

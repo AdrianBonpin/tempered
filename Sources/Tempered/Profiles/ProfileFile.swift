@@ -17,16 +17,17 @@ import Foundation
 /// by trying one and falling back on a parse error: a corrupt Profile must be reported as a
 /// corrupt Profile, not as a corrupt document.
 ///
-/// ## Offline structural validation, and what it does not claim
+/// ## Structural validation, and what it does not claim
 ///
-/// A file imported with **no keyboard connected** can only be checked against itself
-/// (`KeymapArchiveStructure`): its schema version, and whether it is one self-consistent
-/// keymap. Everything a keyboard has to answer — does it have these layers, this behaviour
-/// kind, this chord width — is **not** guessed at here; it is checked when the Profile is
-/// applied, through the same validated Import path as any other Profile
-/// ([ADR 0003](../../../docs/adr/0003-profiles-stored-app-side.md)). A file that passes is
-/// structurally sound and nothing more, and the copy that offers Import says so plainly
-/// (`ProfileSectionCopy.importNote`).
+/// A file is checked against **itself** here (`KeymapArchiveStructure`): its schema version,
+/// and whether it is one self-consistent keymap. Everything a keyboard has to answer — does it
+/// have these layers, this behaviour kind, this chord width — is **not** guessed at here; it is
+/// checked when the Profile is applied, through the same validated Import path as any other
+/// Profile ([ADR 0003](../../../docs/adr/0003-profiles-stored-app-side.md)). A file that passes
+/// is structurally sound and nothing more, and the copy that offers Import says so plainly
+/// (`ProfileSectionCopy.importNote`). The control that reaches this type sits in a session's
+/// Profiles section, so an import happens while a keyboard is connected (spec, Amendment 1);
+/// that is a fact about where the button is, not about what this type reads.
 ///
 /// ## Refusal is whole, and named
 ///

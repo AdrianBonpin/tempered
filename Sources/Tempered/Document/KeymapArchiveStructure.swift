@@ -14,9 +14,9 @@ import Foundation
 ///
 /// - **Apply** (`ProfileApplyModel`) runs it first, because a document that is not
 ///   self-consistent is not worth a single read, and a refusal here costs no frame at all.
-/// - **Import** runs it alone, because a settings file is imported **with no keyboard
-///   connected** ([ADR 0003](../../../docs/adr/0003-profiles-stored-app-side.md)) and there is
-///   nothing else to ask.
+/// - **Import** runs it alone, because the file it reads is checked against itself and nothing
+///   else ([ADR 0003](../../../docs/adr/0003-profiles-stored-app-side.md)): the keyboard's own
+///   answers are not asked for on that path, whatever else is connected.
 ///
 /// Both call this one function, so the two paths cannot disagree about what a document must
 /// be before it is either stored or written to a keyboard.

@@ -32,10 +32,9 @@ extension ProfileFileReport {
     /// **Import** landed: the Profile that is now in the list, and how far its check went.
     ///
     /// The second line is the ticket's honesty requirement, in the section's own words
-    /// (`ProfileSectionCopy.importNote`): a settings file imported with no keyboard connected
-    /// has been checked against itself, not against a keyboard. Saying it in the report as well
-    /// as under the action means a person who imports a file is told, at the moment they would
-    /// otherwise assume otherwise.
+    /// (`ProfileSectionCopy.importNote`): a settings file has been checked against itself, not
+    /// against a keyboard. Saying it in the report as well as under the action means a person
+    /// who imports a file is told, at the moment they would otherwise assume otherwise.
     static func imported(_ profile: Profile, filename: String) -> ProfileFileReport {
         ProfileFileReport(
             verdict: .done,
@@ -79,8 +78,7 @@ extension ProfileFileReport {
             lines: [
                 """
                 The file is the Profile itself — its name, icon, colour and origin, around the same \
-                keymap document Export writes. Import reads it back into this list on any Mac, with \
-                no keyboard connected.
+                keymap document Export writes. Import reads it back into this list unchanged.
                 """
             ]
         )

@@ -349,11 +349,19 @@ modifier convention: what a key *is* is not a preference, and a `⌘` glyph is
 neither typeable nor ZMK's name for the key.
 
 What the selector offers is what the parameter path both writes and reads back as
-itself, which is why the list is not literally every catalogue row: ZMK's 24
-modifier-wrapped aliases (`!` is `LS(NUMBER_1)`, and a keycode parameter carries
-one usage) and rows this keyboard's bounds would rename are not offered, because
-offering one would put a different key on the wire than the row named. Picking
-writes through the existing parameter path, participates in the existing undo,
+itself, which is why the list is not literally every catalogue row. Three classes of row
+are not offered, and each would be a different key on the wire from the one the row names:
+
+- **ZMK's 24 modifier-wrapped aliases** (`!` is `LS(NUMBER_1)`, and a keycode parameter
+  carries one usage, so a pick of `!` would arrive as `1`).
+- **Rows a keyboard's bounds or spelling would rename** — a bare-speaking keyboard's `F20`
+  (bare `0x6F` is Brightness Up), a `K_PP` above a metadata bound.
+- **The three page-`0x01` generic-desktop power keys** (`SYSTEM_POWER`, `SYSTEM_SLEEP`,
+  `SYSTEM_WAKE_UP`). ZMK's binding validation accepts the keyboard and consumer pages and
+  refuses every other page, so a pick of one would be a write the keyboard itself rejects
+  (spec, Amendment 2).
+
+Picking writes through the existing parameter path, participates in the existing undo,
 and leaves quick-assign's auto-advance unchanged.
 
 ## Demo Mode
@@ -774,6 +782,7 @@ that produced it is recorded ticket by ticket under
 | [ADR 0002](docs/adr/0002-capability-probing-not-version-gating.md) | Why features are probed, never version-gated |
 | [ADR 0003](docs/adr/0003-profiles-stored-app-side.md) | Why Profiles are stored app-side, and what that amends |
 | [ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md) | Why battery and the Keyboard Test read platform channels outside the protocol |
+| [ADR 0005](docs/adr/0005-offline-import-consequence-retired.md) | Why ADR 0003's decision stands and its "offline import" consequence does not |
 | [The v1 spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md) | Problem, solution, constraints, seams, and open questions |
 | [The v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md) | Profiles, Settings, battery, the Keyboard Test, and the editor's rough edges |
 | [v1 tickets](docs/tickets/tempered-native-client/README.md) | The v1 build order, ticket by ticket |

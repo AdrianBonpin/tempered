@@ -92,14 +92,17 @@ fi
 # 4. A test class cannot declare the same test method name twice.
 # ---------------------------------------------------------------------------
 # Swift accepts a duplicated `func test…` name in one class as an async/throws
-# overload and emits no warning. XCTest finds tests through Objective-C selectors,
-# and an `async` member is not `@objc`, so the selector scan never sees it: the class
-# reports fewer children than it declares and the shadowed test quietly never runs
-# (v2 ticket 04 shipped a link-death case exactly that way). Grep cannot see this —
-# it is a fact about one class body — so each file is walked with awk, tracking which
-# class it is in, and the second declaration of a name in the same class is a
-# violation. `extension` blocks are followed when they extend a class from the same
-# file, so a test declared that way is still checked.
+# overload and emits no warning. XCTest keys a class's children by test name, so the
+# result tree reports fewer children than the class declares and the pair shares one
+# identifier: only one of the two methods is addressable by name, and a name-based
+# selection or a results scan never runs the other, even though it executed. v2 ticket
+# 04 shipped a link-death case exactly that way — 19 declared methods, 18 children,
+# and the entry carrying the shared name was the 0.4 ms pure case, with the scripted
+# witness reachable by nothing. Grep cannot see this — it is a fact about one class
+# body — so each file is walked with awk, tracking which class it is in, and the
+# second declaration of a name in the same class is a violation. `extension` blocks
+# are followed when they extend a class from the same file, so a test declared that
+# way is still checked.
 duplicate_test_names() {
     while IFS= read -r -d '' file; do
         awk '
@@ -141,7 +144,7 @@ duplicate_test_names() {
 
 while IFS=$'\t' read -r file testClass method firstLine secondLine; do
     [[ -z "$file" ]] && continue
-    fail "${file#"$REPO_ROOT"/}: $testClass declares func $method twice (lines $firstLine and $secondLine) — Swift accepts the pair as an async/throws overload with no warning and XCTest only runs the non-async one; give each test its own name"
+    fail "${file#"$REPO_ROOT"/}: $testClass declares func $method twice (lines $firstLine and $secondLine) — Swift accepts the pair as an async/throws overload with no warning, and XCTest keys a class's children by test name, so the two share one identifier and only one is ever selected or reported; give each test its own name"
 done < <(duplicate_test_names)
 
 if (( failures > 0 )); then

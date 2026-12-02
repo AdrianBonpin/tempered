@@ -458,10 +458,11 @@ final class ResetVerdictTests: XCTestCase {
     /// holds now is unverified, and the session's reconnect path is its own.
     ///
     /// A **separate name from the value-level test above**, not an overload of it: Swift treats a
-    /// duplicated `func test…` name as an `async`/`throws` overload and says nothing, and XCTest
-    /// finds tests by Objective-C selector — so an `async` member is invisible to that scan and
-    /// would never run. `scripts/lint.sh` fails on any duplicated test name in a class for exactly
-    /// this reason.
+    /// duplicated `func test…` name as an `async`/`throws` overload and says nothing, while XCTest
+    /// keys a class's children by test name — so the two share one identifier, only one of them is
+    /// addressable by name, and the scripted case is pinned by nothing a name-based selection or a
+    /// results scan can reach. `scripts/lint.sh` fails on any duplicated test name in a class for
+    /// exactly this reason.
     func testALinkDeathAfterAnAcknowledgedResetIsUnverifiedThroughTheRail() async throws {
         let acknowledged = TestFlag()
         let device = SyntheticDeviceSession(persona: .temper)

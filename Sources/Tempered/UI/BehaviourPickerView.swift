@@ -427,7 +427,8 @@ struct BehaviourPickerPanel: View {
                 identifier: "picker.parameter.\(index)",
                 value: value,
                 editor: editor,
-                usageEncoding: usageEncoding
+                usageEncoding: usageEncoding,
+                modifierDisplay: document.modifierDisplay
             ) { picked in
                 writeParameter(index: index, value: picked)
             }

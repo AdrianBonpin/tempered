@@ -34,6 +34,11 @@ struct KeycodeParameterControl: View {
     /// How this device spells a usage (see `HIDUsageEncoding`).
     let usageEncoding: HIDUsageEncoding
 
+    /// Which convention a modifier is drawn in — the document's (`ModifierDisplay`),
+    /// from the same place the keycap behind this control reads it. The control and the
+    /// modal it opens both take it from here, so the two cannot spell one key two ways.
+    let modifierDisplay: ModifierDisplay
+
     /// The label column's width, so the two call sites keep their own alignment.
     var labelWidth: Double = 88
 
@@ -54,7 +59,7 @@ struct KeycodeParameterControl: View {
                 isSelectorOpen = true
             } label: {
                 HStack(spacing: 6) {
-                    Text(HIDUsageName.label(value))
+                    Text(HIDUsageName.label(value, display: modifierDisplay))
                         .temperTechnical(size: TemperTypeScale.caption, weight: .medium)
                         .foregroundStyle(theme.color(.text))
                         .lineLimit(1)
@@ -82,7 +87,7 @@ struct KeycodeParameterControl: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier(identifier)
             .accessibilityLabel(Text(name))
-            .accessibilityValue(Text(HIDUsageName.label(value)))
+            .accessibilityValue(Text(HIDUsageName.label(value, display: modifierDisplay)))
             .accessibilityHint(Text("Opens the Key Selector to choose a keycode"))
             .help("Choose a keycode — opens the Key Selector")
 
@@ -91,7 +96,11 @@ struct KeycodeParameterControl: View {
         .sheet(isPresented: $isSelectorOpen) {
             KeySelectorSheet(
                 name: name,
-                model: KeySelectorModel(editor: editor, usageEncoding: usageEncoding),
+                model: KeySelectorModel(
+                    editor: editor,
+                    usageEncoding: usageEncoding,
+                    modifierDisplay: modifierDisplay
+                ),
                 current: value
             ) { picked in
                 isSelectorOpen = false
@@ -113,7 +122,11 @@ struct KeycodeParameterControl: View {
 /// The catalogue's own headings (Letters / Digits / … / Media / Power / Language), each
 /// with the rows this parameter admits, and a search field over the catalogue's short
 /// spellings, plain spellings and every alias it carries — so `cmd` finds LGUI and
-/// `play` finds the transport keys. The state is `KeySelectorModel`'s, not this view's:
+/// `play` finds the transport keys, under every convention: the search matches the
+/// catalogue's words even when the row is drawn `⌘`, because what a key *is* is not a
+/// preference. The rows themselves are drawn in the document's `ModifierDisplay`, so a
+/// row reading `⌘` sits beside a keycap reading `⌘` rather than a row reading `LGUI`.
+/// The state is `KeySelectorModel`'s, not this view's:
 /// the offering, the search and the view mode are one value the sheet owns, which is
 /// what lets ticket 10's drawn keyboard be a second rendering of it rather than a
 /// second modal with its own copy of the catalogue.
@@ -239,7 +252,7 @@ struct KeySelectorSheet: View {
                 .temperMicro()
                 .foregroundStyle(theme.color(.textMuted))
 
-            Text(HIDUsageName.label(current))
+            Text(HIDUsageName.label(current, display: model.modifierDisplay))
                 .temperTechnical(size: TemperTypeScale.micro, weight: .medium)
                 .foregroundStyle(theme.color(.textMuted))
                 .accessibilityIdentifier("keyselector.current")
@@ -428,7 +441,8 @@ struct KeySelectorSheet: View {
         name: "Key",
         model: KeySelectorModel(
             editor: .hidUsage(keyboardMax: 0xE7, consumerMax: 0x29C),
-            usageEncoding: .bare
+            usageEncoding: .bare,
+            modifierDisplay: .macOS
         ),
         current: 0x04,
         onPick: { _ in }

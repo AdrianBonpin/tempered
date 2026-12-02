@@ -975,6 +975,7 @@ private struct ComboBindingPicker: View {
                 value: parameter.value,
                 editor: parameter.editor,
                 usageEncoding: usageEncoding,
+                modifierDisplay: model.document?.modifierDisplay ?? modifierDisplay,
                 labelWidth: 80
             ) { picked in
                 model.setParameter(at: parameter.index, to: picked)

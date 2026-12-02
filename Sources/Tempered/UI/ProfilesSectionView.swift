@@ -9,8 +9,14 @@ import SwiftUI
 /// icon and its title.
 ///
 /// What it deliberately does **not** do: apply a profile (ticket 13 — the validated Import
-/// path), rename or delete one (ticket 12 — the inline manage popover), or import/export one
-/// as a file (ticket 14). A row is a label until those tickets give it verbs.
+/// path) or import/export one as a file (ticket 14). What it does do, since ticket 12, is
+/// manage one inline: each row carries `ProfileManageButton`, a popover that renames,
+/// re-icons, re-colours, duplicates and deletes **that** profile — never a free-form icon or
+/// colour picker, and never a write to the keyboard.
+///
+/// A row's actions are composed rather than owned: the manage button is one affordance in
+/// the row's trailing `HStack`, so ticket 13's apply and ticket 14's file actions join that
+/// row instead of replacing its menu.
 struct ProfilesSection: View {
     let profiles: ProfilesModel
     let session: EditorSession
@@ -72,7 +78,8 @@ struct ProfilesSection: View {
 
     // MARK: - Rows
 
-    /// One stored profile: its colour, its icon, and its title.
+    /// One stored profile: its colour, its icon, its title, and the one affordance this
+    /// ticket gives it.
     ///
     /// The colour is a dot *and* the icon's tint, because a colour alone is not a
     /// difference a colour-blind person can read — and the row's accessibility label names
@@ -101,6 +108,12 @@ struct ProfilesSection: View {
                 .accessibilityIdentifier("sidebar.profile.title")
 
             Spacer(minLength: 4)
+
+            // The row's actions, composed rather than owned: ticket 13's apply and ticket
+            // 14's file verbs join this HStack, and the manage popover stays one of them.
+            HStack(spacing: 2) {
+                ProfileManageButton(profile: profile, profiles: profiles)
+            }
         }
         .padding(.vertical, 1)
         .help(ProfileSectionCopy.rowHelp(profile))

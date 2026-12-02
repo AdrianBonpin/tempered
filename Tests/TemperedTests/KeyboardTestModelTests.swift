@@ -506,6 +506,32 @@ final class KeyboardTestModelTests: XCTestCase {
         XCTAssertEqual(model.presentation.code, "0xE00002EE")
     }
 
+    // MARK: - The Settings pane's modifier convention
+
+    /// The keymap is read in the session's convention, and a change is a copy of the keymap in
+    /// hand — never a second read.
+    ///
+    /// The label layer is a preference (GLOSSARY: *Modifier display*), and this surface is one
+    /// of the places it must reach: before this, the Keyboard Test asked for a sentence with no
+    /// convention at all and read macOS glyphs whatever the person had chosen.
+    func testTheKeymapIsReadAndReRenderedInTheSessionsConvention() async throws {
+        let harness = SyntheticDeviceHarness()
+        try await harness.connect()
+        let model = KeyboardTestModel(makeObserver: { FakeHIDObserver() })
+
+        await model.loadKeymap(using: harness.client, modifierDisplay: .text)
+        let loaded = try XCTUnwrap(model.loadedDocument)
+        XCTAssertEqual(loaded.modifierDisplay, .text, "the load carries the session's convention")
+
+        // A copy: the same layers and bindings, re-rendered. Nothing is asked of the keyboard —
+        // the model has no client to ask with after the load, so a re-read would be a bug this
+        // assertion cannot miss.
+        model.applyModifierDisplay(.macOS)
+        let redrawn = try XCTUnwrap(model.loadedDocument)
+        XCTAssertEqual(redrawn.modifierDisplay, .macOS)
+        XCTAssertEqual(redrawn.layers, loaded.layers, "the keymap itself is untouched")
+    }
+
     // MARK: - An observation with no keymap yet
 
     /// The keymap arrives after the observation can start, so the surface says it is still

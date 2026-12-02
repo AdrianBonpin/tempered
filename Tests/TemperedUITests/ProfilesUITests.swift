@@ -26,9 +26,16 @@ import XCTest
 /// alone, and a delete that asks first, names the one Profile it drops, and removes exactly
 /// that one.
 ///
+/// Ticket 14's file verbs, as far as a UI test can go: **Import…** offered with no keyboard
+/// connected, **Export…** on the row it writes out, and the sentence that says full
+/// validation against a keyboard happens when the Profile is applied. Neither panel is
+/// clicked — an `NSSavePanel`/`NSOpenPanel` is drawn out of process, so a click on it is not
+/// a click this process can make; the file-layer outcomes are `ProfilesFileImportTests`'.
+///
 /// ## What it does not cover
 ///
-/// Importing or exporting a Profile as a file (ticket 14). And the
+/// What happens inside a save or open panel, which is why the file layer is
+/// `ProfileFileIO`'s seam and not the app's. And the
 /// store's file is never written into the real Application Support folder: every launch here
 /// passes `--ui-test-profile-directory` (`ProfileStore.app`), which is inert without Demo Mode
 /// (`ProfileStoreTests.testTheUITestDirectoryIsUsedOnlyForADemoLaunch`), so a run cannot
@@ -231,6 +238,47 @@ final class ProfilesUITests: XCTestCase {
             "a refused Profile wrote nothing, so there is nothing unsaved"
         )
         attachScreenshot("profiles-refused", stock)
+    }
+
+    // MARK: - The file verbs, on screen (ticket 14)
+
+    /// Ticket 14's surface, as a person sees it: **Import…** offered with nothing but a session
+    /// at all, **Export…** on the row it writes out, and the sentence that says where the real
+    /// validation happens.
+    ///
+    /// Neither panel is clicked, and that is not a shortcut: an `NSSavePanel`/`NSOpenPanel` is
+    /// drawn by an out-of-process service since macOS 10.15, so a click on it is not a click this
+    /// process can make, and one opened anyway would hold the machine-wide test lock until a
+    /// person dismissed it. The file-layer outcomes — a file imported, a refusal whole, the
+    /// round trip — are pinned in `ProfilesFileImportTests`; what only this test can say is that
+    /// the verbs and the honest sentence are on screen.
+    @MainActor
+    func testTheFileVerbsAndTheApplyTimeNoteAreOnScreen() throws {
+        let app = XCUIApplication.demo("temper", profileDirectory: profileDirectory())
+
+        let importButton = app.buttons["sidebar.profiles.import"]
+        XCTAssertTrue(
+            waitUntilExists(importButton, timeout: 30),
+            "Import is offered on the Profiles section: \(app.buttons.debugDescription)"
+        )
+        XCTAssertTrue(importButton.isEnabled, "importing a settings file needs no keyboard")
+
+        let note = app.staticTexts["sidebar.profiles.import.note"]
+        XCTAssertTrue(waitUntilExists(note, timeout: 10), "the copy that qualifies the import is on screen, not in a tooltip")
+        let noteText = [note.label, (note.value as? String) ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+        XCTAssertTrue(noteText.contains("Full validation against a keyboard"), noteText)
+        XCTAssertTrue(noteText.contains("apply the Profile"), noteText)
+
+        // A row offers its own Export — the stored Profile is the thing that is written out.
+        let save = app.buttons["sidebar.profiles.save"]
+        XCTAssertTrue(waitUntilExists(save, timeout: 30))
+        save.click()
+
+        let titles = app.staticTexts.matching(identifier: "sidebar.profile.title")
+        XCTAssertTrue(waitUntil(timeout: 30) { titles.count == 1 }, "a saved profile is listed: \(app.staticTexts.debugDescription)")
+        let export = app.buttons["sidebar.profile.export"]
+        XCTAssertTrue(export.exists, "the row carries the Export verb: \(app.buttons.debugDescription)")
+        XCTAssertTrue(export.isEnabled)
     }
 
     // MARK: - Driving the app

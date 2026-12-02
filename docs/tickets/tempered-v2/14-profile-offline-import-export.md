@@ -9,12 +9,12 @@
 **Seams:** Profile store + document — catches the offline structural validation mode, whole-document refusal, and the export round-trip; misses panel interactions, covered by unit tests of the file-layer outcomes.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/47
-**Tracker state:** in_progress
-**Status:** in_progress
+**Tracker state:** done
+**Status:** done
 
-- [ ] With no keyboard connected, importing a valid settings file creates a Profile in the list with its metadata filled in.
-- [ ] Importing a corrupt or structurally invalid file refuses whole with named reasons and creates nothing; an unsupported schema version is refused with its own words.
-- [ ] The import surface states that device-level validation happens at apply time, so the offline path never implies more safety than it has.
-- [ ] Exporting a Profile writes a file whose payload round-trips back into an identical Profile.
-- [ ] A document created offline applies later through the same validated path as any other Profile.
-- [ ] Unit tests pin the offline validation mode's refusals and the round-trip.
+- [x] With no keyboard connected, importing a valid settings file creates a Profile in the list with its metadata filled in.
+- [x] Importing a corrupt or structurally invalid file refuses whole with named reasons and creates nothing; an unsupported schema version is refused with its own words.
+- [x] The import surface states that device-level validation happens at apply time, so the offline path never implies more safety than it has.
+- [x] Exporting a Profile writes a file whose payload round-trips back into an identical Profile.
+- [x] A document created offline applies later through the same validated path as any other Profile.
+- [x] Unit tests pin the offline validation mode's refusals and the round-trip.

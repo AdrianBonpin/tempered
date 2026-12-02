@@ -20,6 +20,12 @@ import Observation
 /// promise the delete confirmation makes — a Profile is the app's, and removing one cannot
 /// touch the keyboard.
 ///
+/// Two of its verbs are about **files** rather than the keyboard: "Import…" reads a
+/// settings file with no keyboard connected (`ProfileFile`, validated against itself), and
+/// "Export…" writes one Profile back out through the save panel. Neither consults a
+/// `StudioClient`, and neither is a second way to reach the keyboard — applying an imported
+/// Profile is ticket 13's validated path, unchanged.
+///
 /// ## Why the payload is read, not assembled
 ///
 /// `saveCurrentState` calls `KeymapArchiveTransfer.export(using:)` — Export's own read —
@@ -64,6 +70,11 @@ final class ProfilesModel {
     /// nothing outside this type writes it.
     nonisolated let store: ProfileStore
 
+    /// Where a settings file goes and where one comes from — the save and open panels, or a
+    /// test's double (`ProfileFileIO`). Injected for the same reason the store's files are:
+    /// a native panel is not a thing a unit test may drive.
+    private let files: any ProfileFileIO
+
     /// The current time, injected so a saved profile's `created` is a test's value rather
     /// than a wall clock's.
     private nonisolated let now: @Sendable () -> Date
@@ -81,13 +92,28 @@ final class ProfilesModel {
     /// stored — the list on screen is still the list on disk.
     private(set) var saveFailure: String?
 
+    /// Whether an import or an export is running. Each verb has its own flag so the section
+    /// can say which one is in flight (spec: "the UI never blocks on I/O"), and the actions
+    /// are disabled while one is.
+    private(set) var isImporting = false
+    private(set) var isExporting = false
+
+    /// The last file verb's report, or `nil` when nothing has been reported since the last
+    /// one. Cleared by the next verb, so a stale success can never stand over a fresh refusal.
+    private(set) var fileReport: ProfileFileReport?
+
     /// The list as last read from the store. `nil` until a load succeeds, and it stays
     /// `nil` after a failed one — which is what stops a save from overwriting a store this
     /// build could not read.
     private var loaded: [Profile]? = nil
 
-    init(store: ProfileStore = .app(), now: @escaping @Sendable () -> Date = { Date() }) {
+    init(
+        store: ProfileStore = .app(),
+        files: any ProfileFileIO = ProfileFilePanels(),
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.store = store
+        self.files = files
         self.now = now
     }
 
@@ -289,6 +315,158 @@ final class ProfilesModel {
         loaded = updated
         state = updated.isEmpty ? .empty : .ready(updated)
         return true
+    }
+
+    // MARK: - "Import…" — a settings file, with no keyboard connected
+
+    /// Imports a settings file into the list.
+    ///
+    /// ## No keyboard, by construction
+    ///
+    /// Nothing here touches a `StudioClient`, and nothing asks the session anything: a settings
+    /// file is imported **with no keyboard connected**, so the only questions it can be asked
+    /// are about the file ([ADR 0003](../../../docs/adr/0003-profiles-stored-app-side.md)). The
+    /// file layer is the one injected seam (`ProfileFileIO`), and it is where a panel would be
+    /// if a person were looking at one.
+    ///
+    /// ## Offline structural validation, and no more
+    ///
+    /// `ProfileFile` decodes the file (either format this app writes) and runs
+    /// `KeymapArchiveStructure` over its document: the schema versions, and whether the
+    /// document is one self-consistent keymap. Whether it *fits this keyboard* is not
+    /// decidable here and is not claimed — that is Import's validated path, run when the
+    /// Profile is applied (ticket 13), and the copy says so
+    /// (`ProfileSectionCopy.importNote`).
+    ///
+    /// ## Refused whole, or nothing
+    ///
+    /// A file that is not a settings file, is at a version this build does not read, or does
+    /// not describe one keymap creates nothing and is reported with every reason named. A
+    /// Profile whose identity is already in the list is refused too, rather than imported as a
+    /// second Profile sharing one id: the store refuses a file holding two of those, so the
+    /// whole list would stop loading.
+    ///
+    /// - Returns: the Profile now in the list, or `nil` when nothing was imported.
+    @discardableResult
+    func importProfile() async -> Profile? {
+        guard !isImporting, !isSaving else { return nil }
+
+        // A click that beats the first load is a load, not a refusal.
+        if case .loading = state { await load() }
+
+        isImporting = true
+        fileReport = nil
+        defer { isImporting = false }
+
+        let chosen = await files.read(fileExtension: ProfileFile.fileExtension)
+        let filename: String
+        let data: Data
+        switch chosen {
+        case .file(let name, let contents):
+            filename = name
+            data = contents
+        case .cancelled:
+            // A dismissed panel did not fail at anything, so it is not reported.
+            return nil
+        case .failed(let message):
+            fileReport = .failed(headline: "No settings file was read.", detail: message)
+            return nil
+        }
+
+        let profile: Profile
+        do {
+            profile = try ProfileFile.profile(from: data, created: now())
+        } catch let error as ProfileFileReadError {
+            fileReport = .importRefused(error, filename: filename)
+            return nil
+        } catch {
+            fileReport = .failed(
+                headline: "Nothing was imported.",
+                detail: "\(filename) could not be read as a Tempered settings file."
+            )
+            return nil
+        }
+
+        // Never write over a store this build could not read: those bytes are the only copy of
+        // whatever they hold, and an import is a write.
+        guard let existing = loaded else {
+            fileReport = .failed(
+                headline: "Nothing was imported.",
+                detail: "The Profiles store could not be read, so nothing was written over it."
+            )
+            return nil
+        }
+
+        // Two Profiles cannot share an identity: the store refuses such a file whole (so the
+        // list would stop loading), and a rename of one of them would be ambiguous. The file is
+        // refused rather than given a new identity, because a Profile's id is what its file
+        // means.
+        if let clash = existing.first(where: { $0.id == profile.id }) {
+            fileReport = .importRefused(
+                headline: "Nothing was imported: \(filename) is already in the list as \"\(clash.title)\".",
+                detail: """
+                A Profile's identity travels with its file, so the same Profile cannot be listed                 twice. Delete or rename the one that is listed, then import this file again.
+                """
+            )
+            return nil
+        }
+
+        let updated = existing + [profile]
+        let store = self.store
+        let result = await Task.detached(priority: .userInitiated) { Result { try store.save(updated) } }.value
+        if case .failure(let error) = result {
+            saveFailure = Self.message(for: error)
+            return nil
+        }
+
+        loaded = updated
+        state = .ready(updated)
+        fileReport = .imported(profile, filename: filename)
+        return profile
+    }
+
+    // MARK: - "Export…" — one Profile as a settings file
+
+    /// Writes one stored Profile out as a settings file, through the standard save panel.
+    ///
+    /// The bytes are the Profile's own (`Profile.encoded()`), so the file **is** the Profile:
+    /// its title, icon, colour and origin around the same keymap document Export writes.
+    /// Importing it back yields the same Profile — identity, instant and payload — which is
+    /// what makes an exported Profile a backup rather than a description of one.
+    ///
+    /// - Returns: whether a file was written. A dismissed panel changed nothing.
+    @discardableResult
+    func export(_ profile: Profile) async -> Bool {
+        guard !isExporting, !isSaving else { return false }
+        fileReport = nil
+        isExporting = true
+        defer { isExporting = false }
+
+        let data: Data
+        do {
+            data = try profile.encoded()
+        } catch {
+            fileReport = .failed(
+                headline: "The Profile was not exported.",
+                detail: "It could not be written as JSON: \(error.localizedDescription)"
+            )
+            return false
+        }
+
+        switch await files.write(
+            data,
+            suggestedFilename: ProfileFile.suggestedFilename(for: profile),
+            fileExtension: ProfileFile.fileExtension
+        ) {
+        case .file(let filename, _):
+            fileReport = .exported(profile, filename: filename)
+            return true
+        case .cancelled:
+            return false
+        case .failed(let message):
+            fileReport = .failed(headline: "The Profile was not exported.", detail: message)
+            return false
+        }
     }
 
     // MARK: - Failure copy

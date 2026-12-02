@@ -9,12 +9,12 @@
 **Seams:** Editor shell flows (canvas variant) — catches the marker classification and the held-open-by derivation at the logic level; misses drawn pixels, covered by canvas UI tests and the accessibility label assertions.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/37
-**Tracker state:** in_progress
-**Status:** in_progress
+**Tracker state:** done
+**Status:** done
 
-- [ ] Adjacent keycaps show a visible gap at every zoom level; no firmware layout data is modified to produce it.
-- [ ] Every layer-switch binding carries its marker on the layer where the binding lives, on every layer, including inside the layer strip's summary copy.
-- [ ] Viewing a layer opened by a hold key shows the "held open by…" note naming that key.
-- [ ] Rebinding a marked key is not blocked anywhere; the marker is presentational.
-- [ ] The accessibility representation carries the marker information, so a VoiceOver user gets the same warning.
-- [ ] Canvas UI tests pass, adapted to the spacing and markers.
+- [x] Adjacent keycaps show a visible gap at every zoom level; no firmware layout data is modified to produce it.
+- [x] Every layer-switch binding carries its marker on the layer where the binding lives, on every layer, including inside the layer strip's summary copy.
+- [x] Viewing a layer opened by a hold key shows the "held open by…" note naming that key.
+- [x] Rebinding a marked key is not blocked anywhere; the marker is presentational.
+- [x] The accessibility representation carries the marker information, so a VoiceOver user gets the same warning.
+- [x] Canvas UI tests pass, adapted to the spacing and markers.

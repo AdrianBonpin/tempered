@@ -243,6 +243,72 @@ struct KeymapGeometry: Equatable, Sendable {
     }
 }
 
+/// The rendering inset that makes neighbouring keycaps read as two keys rather
+/// than one continuous tile.
+///
+/// **The Physical Layout stays firmware-authoritative** (spec: "Keycap spacing is a
+/// rendering inset; nobody 'fixes' the firmware's geometry to add gaps"). So the gap
+/// is not in `KeycapGeometry` at all: the declared rect, its corners and the content
+/// box are exactly what `temper.dtsi` said, and the pull-in happens once, in points,
+/// where the canvas is painted. `KeymapViewport.drawing(of:)` is that one place.
+///
+/// The size is **proportionate**, not a constant: a fixed 2 pt would be most of a
+/// zoomed-out key and invisible on a zoomed-in one. It is a fraction of the keycap's
+/// own shorter side, with a floor in points so that at the fit scale of a small
+/// window two keys still read as two.
+enum KeycapSpacing {
+    /// How far each edge of a keycap is pulled in, as a fraction of its shorter side.
+    ///
+    /// 3.5% per side is a 7% gap between neighbours — visible at a glance, and still
+    /// small enough that a keycap's drawn area is the key the layout declared.
+    static let proportion: Double = 0.035
+
+    /// The smallest pull-in, in points: the gap below which a canvas stops reading as
+    /// keys.
+    static let minimumPoints: Double = 0.75
+
+    /// The pull-in for one keycap, in points.
+    ///
+    /// Clamped to half the shorter side so a key too small to inset is drawn as a
+    /// zero-size frame rather than an inverted one — a negative width would drop the
+    /// key from the canvas instead of shrinking it.
+    static func inset(forKeycapOfSize size: CGSize) -> Double {
+        let shorter = min(abs(size.width), abs(size.height))
+        guard shorter > 0 else { return 0 }
+        let wanted = max(shorter * proportion, minimumPoints)
+        let ceiling = max(0, shorter / 2 - 0.01)
+        return min(wanted, ceiling)
+    }
+}
+
+/// One keycap as the canvas draws it: the declared rect pulled in by
+/// `KeycapSpacing`, with the declared rotation pivot re-expressed as a fraction of
+/// that drawn rect.
+///
+/// The pivot is the reason this is a value rather than two calls at the call site. A
+/// rotation anchor is a *fraction of the frame being rotated*, and the frame is now
+/// smaller than the declared one, so the fraction that keeps a thumb key turning
+/// about its declared `(rx, ry)` is no longer `KeycapGeometry.rotationAnchor`. It is
+/// recomputed here, in points, from the declared pivot's position — which is exact at
+/// every zoom, because viewport and inset both scale linearly.
+struct KeycapDrawing: Equatable, Sendable {
+    /// The key's position index in the Physical Layout.
+    let position: Int
+
+    /// The rect to draw and to hit-test, in canvas points.
+    let rect: CGRect
+
+    /// The declared rotation, in degrees. Unchanged by the inset.
+    let rotationDegrees: Double
+
+    /// The declared pivot, as a fraction of `rect`.
+    let rotationAnchor: RotationAnchor
+
+    /// How far each edge was pulled in, in points — kept so a test (and a
+    /// screenshot's reviewer) can say the gap is the one `KeycapSpacing` decided.
+    let inset: Double
+}
+
 /// Maps key-unit coordinates onto canvas points with **one uniform scale and one
 /// translation**.
 ///
@@ -285,6 +351,35 @@ struct KeymapViewport: Equatable, Sendable {
             y: rect.minY * scale + translation.y,
             width: rect.width * scale,
             height: rect.height * scale
+        )
+    }
+
+    /// One keycap as the canvas paints it: the declared rect in points, pulled in by
+    /// the rendering inset, and the declared pivot turned into an anchor for the
+    /// smaller frame.
+    ///
+    /// Nothing about the keycap's *declared* geometry changes here — `keycap.rect`,
+    /// its corners and the layout's content box are the firmware's, untouched. Only
+    /// what is drawn moves inwards, which is what keeps the bundled layout honest.
+    func drawing(of keycap: KeycapGeometry) -> KeycapDrawing {
+        let declared = rect(keycap.rect)
+        let inset = KeycapSpacing.inset(forKeycapOfSize: declared.size)
+        let drawn = declared.insetBy(dx: inset, dy: inset)
+        let pivot = point(keycap.rotationOrigin)
+        let anchor =
+            drawn.width > 0 && drawn.height > 0
+            ? RotationAnchor(
+                x: (pivot.x - drawn.minX) / drawn.width,
+                y: (pivot.y - drawn.minY) / drawn.height
+            )
+            : keycap.rotationAnchor
+
+        return KeycapDrawing(
+            position: keycap.position,
+            rect: drawn,
+            rotationDegrees: keycap.rotationDegrees,
+            rotationAnchor: anchor,
+            inset: inset
         )
     }
 

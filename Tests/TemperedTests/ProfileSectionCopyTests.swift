@@ -64,9 +64,63 @@ final class ProfileSectionCopyTests: XCTestCase {
         XCTAssertTrue(help.contains("never makes the profile the keyboard's state"))
     }
 
+    // MARK: - Criterion 1 and 3: the manage verbs, in words
+
+    /// Every verb the popover offers is named where a person reads it, and the delete
+    /// confirmation names the one profile it drops — by its title, which is what the ticket
+    /// asks for ("names what it drops").
+    func testTheManagePopoverOffersTheTicketsVerbsAndDeleteNamesItsProfile() {
+        let profile = ProfileFixtures.profile(title: "Travel board")
+
+        XCTAssertEqual(ProfileSectionCopy.manageLabel(profile), "Manage Travel board")
+        XCTAssertEqual(
+            Set([
+                ProfileSectionCopy.duplicateAction,
+                ProfileSectionCopy.deleteAction,
+                ProfileSectionCopy.titleLabel,
+                ProfileSectionCopy.iconLabel,
+                ProfileSectionCopy.colorLabel,
+            ]),
+            ["Duplicate", "Delete Profile…", "Title", "Icon", "Colour"],
+            "rename (Title), re-icon (Icon), re-colour (Colour), duplicate, delete"
+        )
+
+        XCTAssertTrue(
+            ProfileSectionCopy.deleteTitle(profile).contains("Travel board"),
+            "the confirmation names the Profile it drops: \(ProfileSectionCopy.deleteTitle(profile))"
+        )
+        XCTAssertTrue(
+            ProfileSectionCopy.deleteAction.hasSuffix("…"),
+            "a destructive verb is spelled with the ellipsis that promises a confirmation"
+        )
+    }
+
+    /// The confirmation's body is the promise the model keeps structurally: the stored
+    /// Profile goes, the keyboard does not change, and the drop is not undoable.
+    func testTheDeleteConfirmationSaysWhatItDropsAndWhatItDoesNot() {
+        let detail = ProfileSectionCopy.deleteDetail
+
+        XCTAssertTrue(detail.contains("stored Profile is removed"), detail)
+        XCTAssertTrue(detail.contains("cannot be undone"), detail)
+        XCTAssertTrue(detail.contains("Nothing on the keyboard changes"), detail)
+        XCTAssertTrue(
+            ProfileSectionCopy.deleteHelp(ProfileFixtures.profile(title: "Travel board"))
+                .contains("Travel board"),
+            "the delete tooltip names the profile too"
+        )
+    }
+
+    /// A duplicate is described as independent, because that is the guarantee (its own id,
+    /// its own edits) and not a detail a person should have to discover.
+    func testTheDuplicateActionSaysTheCopyIsIndependent() {
+        XCTAssertTrue(ProfileSectionCopy.duplicateHelp.contains("independent"))
+        XCTAssertTrue(ProfileSectionCopy.duplicateHelp.contains("never changes the other"))
+    }
+
     /// The glossary's `_Avoid_` list, kept where a person reads it: a Profile is never a
     /// "preset", and nothing is ever "active" (ADR 0003).
     func testTheSectionsVocabularyStaysTheGlossarys() {
+        let profile = ProfileFixtures.profile()
         let copies = [
             ProfileSectionCopy.saveAction,
             ProfileSectionCopy.emptyHeadline,
@@ -74,7 +128,23 @@ final class ProfileSectionCopyTests: XCTestCase {
             ProfileSectionCopy.reading,
             ProfileSectionCopy.failedHeadline,
             ProfileSectionCopy.failedDetail,
-            ProfileSectionCopy.rowHelp(ProfileFixtures.profile()),
+            ProfileSectionCopy.rowHelp(profile),
+            ProfileSectionCopy.manageLabel(profile),
+            ProfileSectionCopy.manageHelp,
+            ProfileSectionCopy.manageTitle,
+            ProfileSectionCopy.titleLabel,
+            ProfileSectionCopy.titleHelp,
+            ProfileSectionCopy.iconLabel,
+            ProfileSectionCopy.colorLabel,
+            ProfileSectionCopy.duplicateAction,
+            ProfileSectionCopy.duplicateHelp,
+            ProfileSectionCopy.deleteAction,
+            ProfileSectionCopy.deleteHelp(profile),
+            ProfileSectionCopy.deleteTitle(profile),
+            ProfileSectionCopy.deleteDetail,
+            ProfileSectionCopy.deleteConfirmLabel,
+            ProfileSectionCopy.doneLabel,
+            ProfileSectionCopy.writing,
         ]
 
         for copy in copies {

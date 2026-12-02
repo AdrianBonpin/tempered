@@ -124,6 +124,7 @@ struct KeymapDocument: Equatable, Sendable {
             return KeycapLabel(
                 primary: "—",
                 secondary: nil,
+                spokenBinding: "no binding on this layer",
                 accessibility: "Key \(position), no binding on this layer"
             )
         }

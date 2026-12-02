@@ -37,6 +37,16 @@ final class QuickAssignUITests: XCTestCase {
         return app
     }
 
+    /// A keycap's accessibility **value**: the binding it currently carries.
+    ///
+    /// Ticket 22 moved the binding out of the label and into the value, so a
+    /// keycap's name stays its identity (`Key 0, row 1 of 4`) while a write changes
+    /// its state. A test that read the label for the binding would read the key's
+    /// name and assert nothing.
+    private func binding(_ element: XCUIElement) -> String {
+        (element.value as? String) ?? ""
+    }
+
     // MARK: - Criteria 1, 3, 4 and 5 in one pass
 
     @MainActor
@@ -44,7 +54,7 @@ final class QuickAssignUITests: XCTestCase {
         let app = startDemoWithCanvas()
 
         // Key 0 starts as `&kp Q` on the base layer.
-        XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, Q, KP, Key Press")
+        XCTAssertEqual(binding(app.buttons["keymap.key.0"]), "Q, KP, Key Press", "key 0 starts as `&kp Q`")
         XCTAssertFalse(app.buttons["picker.behaviour.3"].exists, "the picker is closed until a key is selected")
 
         // Criterion 1: selecting a key opens the picker, grouped and searchable.
@@ -68,7 +78,7 @@ final class QuickAssignUITests: XCTestCase {
         // advances to the next key in row order.
         app.buttons["picker.behaviour.3"].click()
 
-        XCTAssertTrue(waitUntilLabel(app.buttons["keymap.key.0"], is: "Key 0, KEY, ML, Momentary Layer"))
+        XCTAssertTrue(waitUntilValue(app.buttons["keymap.key.0"], is: "KEY, ML, Momentary Layer"))
         XCTAssertTrue(waitUntilValue(app.staticTexts["keymap.selection"], is: "Key 1, W, KP, Key Press"))
         XCTAssertFalse(app.staticTexts["keymap.write.inflight"].exists, "the write has landed")
 
@@ -86,11 +96,11 @@ final class QuickAssignUITests: XCTestCase {
         XCTAssertTrue(waitUntilValue(app.staticTexts["picker.current"], is: "KEY"))
         app.typeKey("z", modifierFlags: .command)
 
-        XCTAssertTrue(waitUntilLabel(app.buttons["keymap.key.0"], is: "Key 0, Q, KP, Key Press"))
+        XCTAssertTrue(waitUntilValue(app.buttons["keymap.key.0"], is: "Q, KP, Key Press"))
 
         // And ⇧⌘Z writes the edit again.
         app.typeKey("z", modifierFlags: [.command, .shift])
-        XCTAssertTrue(waitUntilLabel(app.buttons["keymap.key.0"], is: "Key 0, KEY, ML, Momentary Layer"))
+        XCTAssertTrue(waitUntilValue(app.buttons["keymap.key.0"], is: "KEY, ML, Momentary Layer"))
 
         // The picker says so, in the panel, when nothing matches — rather than an
         // empty panel that looks like a bug. Same selection, same picker, a search

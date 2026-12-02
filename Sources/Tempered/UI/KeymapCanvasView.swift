@@ -24,6 +24,14 @@ struct KeymapRouteView: View {
 
     @Environment(\.temperTheme) private var theme
 
+    /// The namespace the canvas's two rotors and their targets are matched in —
+    /// declared here, above both the canvas and the layer strip, because the layer
+    /// rotor's entries name chips that belong to the strip while the rotor itself is
+    /// declared on the canvas. One namespace for the window is what makes a row entry
+    /// and a layer entry unambiguous, which is why the target ids are the two-case
+    /// `KeymapRotorTarget` rather than bare numbers.
+    @Namespace private var rotorNamespace
+
     var body: some View {
         Group {
             switch model.state {
@@ -155,6 +163,7 @@ struct KeymapRouteView: View {
                 activeLayerID: layer.id,
                 offer: model.creationOffer,
                 isBusy: model.isWriting,
+                rotorNamespace: rotorNamespace,
                 onSelect: { model.select(layerID: $0) },
                 onCreate: {
                     guard let client = session.studioClient else { return }
@@ -180,7 +189,11 @@ struct KeymapRouteView: View {
                 document: document,
                 layer: layer,
                 selectedKey: model.selectedKey,
-                onSelect: { model.select(key: $0) }
+                rowOrder: model.rowOrder,
+                advance: model.lastAdvance,
+                rotorNamespace: rotorNamespace,
+                onSelect: { model.select(key: $0) },
+                onAssign: { model.beginAssign(at: $0) }
             )
 
             // The Behaviour Picker is the **bottom panel** of the IA — never a
@@ -276,11 +289,17 @@ struct KeymapRouteView: View {
 
             undoControls
 
-            Text(model.selectedKeySummary ?? "Click a key to select it.")
+            // "Select", not "click": the canvas is reachable by Tab, by VoiceOver's
+            // Rows rotor and by each keycap's own actions, and a footer that told a
+            // keyboard user to click was telling them the route was not for them.
+            Text(model.selectedKeySummary ?? "Select a key to see its binding.")
                 .temperMicro()
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .accessibilityIdentifier("keymap.selection")
+                // The footer is one line wide by design; the tooltip carries the whole
+                // sentence, and so does the element's own value.
+                .help(model.selectedKeySummary ?? "Activate a key on the canvas to select it and open the Behaviour Picker.")
 
             // The same selection in plain English, beside the label rather than
             // inside it: a keycap has room for `LT CTL` and this sentence has
@@ -296,6 +315,7 @@ struct KeymapRouteView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .accessibilityIdentifier("keymap.selection.phrase")
+                    .help(phrase)
             }
         }
         .padding(.horizontal, 18)
@@ -355,6 +375,12 @@ private struct KeymapLayerStrip: View {
     let activeLayerID: UInt32?
     let offer: LayerCreationOffer
     let isBusy: Bool
+
+    /// The namespace the canvas's layer rotor matches its entries in: each chip is the
+    /// rotor target for its layer's `layer_id`, so "Layers" in VoiceOver's rotor chooser
+    /// moves the cursor onto the chip a person would otherwise have to Tab to.
+    let rotorNamespace: Namespace.ID
+
     let onSelect: (UInt32) -> Void
     let onCreate: () -> Void
     let onRemove: () -> Void
@@ -505,12 +531,22 @@ private struct KeymapLayerStrip: View {
                         lineWidth: TemperBorder.width
                     )
                 }
+                // A layer name can be as long as the keyboard allows and the capsule
+                // has one line's room: it shrinks before it clips, and the full name is
+                // the chip's label and its tooltip.
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .buttonStyle(.plain)
         .animation(TemperMotion.curve(), value: isActive)
         .accessibilityIdentifier("keymap.layer.\(layer.id)")
         .accessibilityLabel(Text(layer.displayName))
+        .accessibilityValue(Text(isActive ? "Current layer" : "Not the current layer"))
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+        .accessibilityRotorEntry(id: KeymapRotorTarget.layer(layer.id), in: rotorNamespace)
+        // The chip draws an abbreviation-sized name inside a capsule. A long display
+        // name has nowhere to go but the tooltip (and the accessibility label above,
+        // which always carries the whole thing).
         .help("Show the \(layer.displayName) layer")
     }
 }
@@ -532,12 +568,52 @@ private struct KeymapCanvasView: View {
     let document: KeymapDocument
     let layer: KeymapLayer
     let selectedKey: Int?
+
+    /// The order the keys are walked in — the same value quick-assign advances by, so
+    /// the rotors, the "Next key" action and an assign cannot disagree about the
+    /// keyboard's shape.
+    let rowOrder: KeymapRowOrder
+
+    /// The last quick-assign step, if any: the canvas announces it and, at the end of a
+    /// walk, takes VoiceOver's focus back onto the key that was written.
+    let advance: KeymapAdvance?
+
+    /// Where the two rotors' entries and targets are matched.
+    let rotorNamespace: Namespace.ID
+
     let onSelect: (Int?) -> Void
+    let onAssign: (Int) -> Void
 
     @State private var zoom: Double = KeymapZoom.fit
 
+    /// Which keycap VoiceOver's cursor is on.
+    ///
+    /// Written in exactly two places, both of them a **deliberate move of the user's
+    /// attention**: the "Previous key"/"Next key" actions, and the end of a
+    /// quick-assign walk (where the picker closes underneath the user). It is never
+    /// written on a plain selection, and never while a walk continues — see
+    /// `KeymapAdvance.focusKeyPosition` for why focus stays in the picker there.
+    @AccessibilityFocusState private var focusedKey: Int?
+
     /// Points between the layout's edge and the canvas's, at the fit scale.
     private static let margin: Double = 18
+
+    /// The rotors for the layer on screen: one entry per row of `rowOrder`, one per
+    /// layer the keyboard reported.
+    private var rotors: KeymapRotors {
+        KeymapRotors(rowOrder: rowOrder, layers: document.layers, activeLayerID: layer.id)
+    }
+
+    /// What the canvas says about itself: what is on it, and how to move around it
+    /// without a pointer.
+    private var canvasHint: String {
+        let keys = document.geometry.keycaps.count
+        let rows = rowOrder.rows.count
+        return "\(keys) keys in \(rows) rows. "
+            + "The \(KeymapRotors.rowsRotorName) rotor walks the keyboard a row at a time, "
+            + "and \(KeymapRotors.layersRotorName) moves to a layer. "
+            + "Each key is a button that selects it and opens the Behaviour Picker."
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -561,15 +637,28 @@ private struct KeymapCanvasView: View {
                             keycap: keycap,
                             viewport: framing.viewport,
                             label: document.label(forKey: keycap.position, in: layer),
+                            accessibility: KeycapAccessibility(
+                                position: keycap.position,
+                                binding: document.label(forKey: keycap.position, in: layer).spokenBinding,
+                                isSelected: keycap.position == selectedKey,
+                                rowOrder: rowOrder
+                            ),
                             isSelected: keycap.position == selectedKey,
-                            onSelect: { onSelect(keycap.position) }
+                            rowTarget: rotors.rowTarget(containing: keycap.position)?.id,
+                            rotorNamespace: rotorNamespace,
+                            focusedKey: $focusedKey,
+                            onSelect: { onSelect(keycap.position) },
+                            onAction: { perform($0, at: keycap.position) }
                         )
                     }
                 }
                 .frame(width: framing.drawSize.width, height: framing.drawSize.height, alignment: .topLeading)
                 .contentShape(Rectangle())
                 // Clicking the canvas away from a key clears the selection, as a
-                // desktop canvas should.
+                // desktop canvas should. It is a pointer **convenience, not the only
+                // path**: the Behaviour Picker's Done button and each keycap's "Clear
+                // selection" action do the same thing from the keyboard and from
+                // VoiceOver's rotor, so no flow needs this gesture.
                 .onTapGesture { onSelect(nil) }
                 // A pinch is the same operation as the buttons, not a second one.
                 .simultaneousGesture(
@@ -594,14 +683,72 @@ private struct KeymapCanvasView: View {
         // changed what is drawn without looking at pixels.
         .accessibilityIdentifier("keymap.canvas.layer.\(layer.id)")
         .accessibilityLabel(Text("Keymap canvas, \(document.layoutName), \(layer.displayName) layer"))
+        // Where a VoiceOver user finds out that the canvas has rotors at all — a
+        // rotor nobody knows about is a rotor nobody uses.
+        .accessibilityHint(Text(canvasHint))
+        // The two rotors. Rows come from `KeymapRowOrder`, whose rows are also the
+        // order quick-assign walks, so what a rotor calls row 2 and what an assign
+        // advances into are the same keys by construction.
+        .accessibilityRotor(KeymapRotors.rowsRotorName) {
+            ForEach(rotors.rows) { (entry: KeymapRotors.RowEntry) in
+                AccessibilityRotorEntry(Text(entry.label), id: entry.id, in: rotorNamespace)
+            }
+        }
+        .accessibilityRotor(KeymapRotors.layersRotorName) {
+            ForEach(rotors.layers) { (entry: KeymapRotors.LayerEntry) in
+                AccessibilityRotorEntry(Text(entry.label), id: entry.id, in: rotorNamespace)
+            }
+        }
+        // A quick-assign step, said out loud. Focus follows the step where the target
+        // element survives it, and is put deliberately back on the canvas where it
+        // does not: the end of the walk closes the picker, and leaving VoiceOver's
+        // cursor on a view that has just gone is the "jump to nowhere" this ticket is
+        // about.
+        .onChange(of: advance) { _, step in
+            guard let step else { return }
+            if let position = step.focusKeyPosition {
+                focusedKey = position
+            }
+            AccessibilityNotification.Announcement(step.announcement(rowOrder: rowOrder)).post()
+        }
+    }
+
+    /// One of a keycap's custom actions, performed on its behalf.
+    ///
+    /// The two walks move the selection *and* the focus, because the user asked to
+    /// move; selecting is the only thing a mouse-free "choose this key" gesture needs
+    /// to do.
+    private func perform(_ action: KeycapAction, at position: Int) {
+        switch action {
+        case .select:
+            onSelect(position)
+        case .assignBehaviour:
+            onAssign(position)
+        case .previousKey:
+            guard let previous = rowOrder.position(before: position) else { return }
+            onSelect(previous)
+            focusedKey = previous
+        case .nextKey:
+            guard let next = rowOrder.position(after: position) else { return }
+            onSelect(next)
+            focusedKey = next
+        case .clearSelection:
+            onSelect(nil)
+        }
     }
 }
 
-/// One keycap: the shape, its two lines of label, and the selection.
+/// One keycap: the shape, its two lines of label, the selection, and its voice.
 ///
-/// The keycap is a button so it can be selected, and one accessibility element so
-/// a screen reader hears "Key 31, Q, Key Press" rather than two fragments. The
-/// rotation is applied with the pivot `KeycapGeometry` derived from the declared
+/// The keycap is a button so it can be selected, and one accessibility element so a
+/// screen reader hears one key rather than two fragments. What it says is
+/// `KeycapAccessibility`'s: identity in the **label**, the binding in the
+/// **value**, what activating it does in the **hint**, and select / assign / walk /
+/// clear in the **Actions rotor** — four attributes holding four different facts,
+/// which is the difference between a canvas a VoiceOver user can edit and a canvas
+/// whose every key is named after the binding it happened to hold.
+///
+/// The rotation is applied with the pivot `KeycapGeometry` derived from the declared
 /// `(rx, ry)` — expressed as an anchor, which is the only way SwiftUI's
 /// `rotationEffect` turns a view about a point that is not its centre.
 private struct KeycapView: View {
@@ -610,13 +757,30 @@ private struct KeycapView: View {
     let keycap: KeycapGeometry
     let viewport: KeymapViewport
     let label: KeycapLabel
+    let accessibility: KeycapAccessibility
     let isSelected: Bool
+
+    /// The row rotor entry this key is the target of, when it is the first key of its
+    /// row; `nil` for every other key.
+    let rowTarget: KeymapRotorTarget?
+
+    let rotorNamespace: Namespace.ID
+    let focusedKey: AccessibilityFocusState<Int?>.Binding
     let onSelect: () -> Void
+    let onAction: (KeycapAction) -> Void
 
     var body: some View {
+        if let rowTarget {
+            keycapBody.accessibilityRotorEntry(id: rowTarget, in: rotorNamespace)
+        } else {
+            keycapBody
+        }
+    }
+
+    private var keycapBody: some View {
         let rect = viewport.rect(keycap.rect)
 
-        Button(action: onSelect) {
+        return Button(action: onSelect) {
             VStack(spacing: max(1, rect.height * 0.02)) {
                 if let secondary = label.secondary {
                     Text(secondary)
@@ -658,9 +822,33 @@ private struct KeycapView: View {
         .position(x: rect.midX, y: rect.midY)
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("keymap.key.\(keycap.position)")
-        .accessibilityLabel(Text(label.accessibility))
+        .accessibilityLabel(Text(accessibility.label))
+        .accessibilityValue(Text(accessibility.value))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .help(label.accessibility)
+        .accessibilityFocused(focusedKey, equals: keycap.position)
+        // The Actions rotor: the same verbs a pointer user gets from the picker, in
+        // the order `KeycapAction.offered` says they are available. Each entry is a
+        // real `Button`, which is how SwiftUI publishes a custom accessibility action.
+        .accessibilityActions {
+            Button(KeycapAction.select.rawValue) { onAction(.select) }
+            Button(KeycapAction.assignBehaviour.rawValue) { onAction(.assignBehaviour) }
+            if accessibility.actions.contains(.previousKey) {
+                Button(KeycapAction.previousKey.rawValue) { onAction(.previousKey) }
+            }
+            if accessibility.actions.contains(.nextKey) {
+                Button(KeycapAction.nextKey.rawValue) { onAction(.nextKey) }
+            }
+            if accessibility.actions.contains(.clearSelection) {
+                Button(KeycapAction.clearSelection.rawValue) { onAction(.clearSelection) }
+            }
+        }
+        // One attribute, one sentence: macOS publishes a tooltip and an accessibility
+        // hint into the **same** `AXHelp`, so the hint is also what a pointer user
+        // reads on hover, and there is no `.help` here to disagree with it. What the
+        // keycap draws is the binding itself, and its overflow strategies are the
+        // shrink-to-fit it is drawn at, the zoom controls, and the value above.
+        .accessibilityHint(Text(accessibility.hint))
+        .accessibilityAction { onSelect() }
     }
 
     /// The corner radius follows the keycap, so a zoomed-out canvas does not draw

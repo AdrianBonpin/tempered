@@ -263,6 +263,9 @@ struct CombosView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .accessibilityIdentifier("combos.row.\(row.index).binding")
+                    // A row is one line tall beside its two buttons; the whole
+                    // binding is the tooltip, and the element's value.
+                    .help(row.binding)
 
                 Spacer(minLength: 8)
 
@@ -397,7 +400,7 @@ private struct ComboDraftPanel: View {
                 }
             }
 
-            Text("Click the keys the chord holds. The keyboard's own Physical Layout is drawn here, at the key positions the combo stores.")
+            Text("Choose the keys the chord holds. The keyboard's own Physical Layout is drawn here, at the key positions the combo stores.")
                 .temperCaption()
                 .foregroundStyle(theme.color(.textMuted))
                 .fixedSize(horizontal: false, vertical: true)

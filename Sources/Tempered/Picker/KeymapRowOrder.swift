@@ -129,6 +129,18 @@ struct KeymapRowOrder: Equatable, Sendable {
         return order[index + 1]
     }
 
+    /// The key before `position` in row order, or `nil` at the start.
+    ///
+    /// The walk's other direction, and the same rule: read off the derived order so
+    /// a canvas that walks backwards (VoiceOver's "Previous key" action) agrees with
+    /// quick-assign walking forwards, rather than stepping through the layout's
+    /// declaration order.
+    func position(before position: Int) -> Int? {
+        let order = positions
+        guard let index = order.firstIndex(of: position), index > 0 else { return nil }
+        return order[index - 1]
+    }
+
     /// Which row a key is in, for the picker's own copy ("row 3 of 4").
     func row(containing position: Int) -> Int? {
         rows.firstIndex { $0.contains(position) }

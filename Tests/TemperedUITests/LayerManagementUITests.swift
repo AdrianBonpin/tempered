@@ -75,7 +75,11 @@ final class LayerManagementUITests: XCTestCase {
         // any other layer. Its keys start as `&none`.
         app.buttons["keymap.key.0"].click()
         XCTAssertTrue(waitUntilExists(app.staticTexts["picker.title"], timeout: 10), "the picker opens on the new layer")
-        XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, NONE, None")
+        XCTAssertEqual(
+            app.buttons["keymap.key.0"].value as? String,
+            "NONE, None",
+            "the new layer's keys start as `&none`, which is the keycap's value"
+        )
 
         // Searched rather than scrolled: the row for `&mo` is below the panel's fold,
         // and the search is how the existing Quick-assign test reaches it.
@@ -85,7 +89,7 @@ final class LayerManagementUITests: XCTestCase {
         XCTAssertTrue(waitUntilExists(app.buttons["picker.behaviour.3"], timeout: 10))
         app.buttons["picker.behaviour.3"].click()
         XCTAssertTrue(
-            waitUntilLabel(app.buttons["keymap.key.0"], is: "Key 0, KEY, ML, Momentary Layer"),
+            waitUntilValue(app.buttons["keymap.key.0"], is: "KEY, ML, Momentary Layer"),
             "the binding was written to the layer the client created"
         )
 

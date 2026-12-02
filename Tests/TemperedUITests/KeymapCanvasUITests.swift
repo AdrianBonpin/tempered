@@ -35,6 +35,16 @@ final class KeymapCanvasUITests: XCTestCase {
         (element.value as? String) ?? element.label
     }
 
+    /// A keycap's accessibility **value** — the binding it currently carries.
+    ///
+    /// Ticket 22 moved the binding here from the label: a keycap's label is its
+    /// identity (`Key 10, row 2 of 4`) and its value is what activating it with a
+    /// behaviour writes. A test that read the label for the binding would now read
+    /// the key's name and pass on nothing.
+    private func binding(_ element: XCUIElement) -> String {
+        (element.value as? String) ?? ""
+    }
+
     /// Launches straight into Demo Mode against the Temper and waits for the
     /// canvas.
     ///
@@ -85,22 +95,24 @@ final class KeymapCanvasUITests: XCTestCase {
         // key count, and the layer on screen.
         XCTAssertEqual(string(app.staticTexts["keymap.layout-name"]), "Default Layout")
         XCTAssertEqual(string(app.staticTexts["keymap.active-layer"]), "KEY")
-        XCTAssertEqual(string(app.staticTexts["keymap.selection"]), "Click a key to select it.")
+        XCTAssertEqual(string(app.staticTexts["keymap.selection"]), "Select a key to see its binding.")
 
-        // Criterion 2: every keycap carries an identifier and a spoken label — the
-        // basics ticket 22's rotors will build on. The labels are the device's
-        // binding, not a guess: `&kp Q` on the base layer, `&mt LEFT_GUI A` on the
-        // home row. Including the four rotated thumb keys at 30–35: a canvas that
-        // dropped the keys it found hard would fail here.
+        // Criterion 1 and 5 (ticket 22): the canvas's accessibility **structure** —
+        // every keycap publishes an identity as its label, the binding it carries as
+        // its value, and the canvas publishes the layer it is drawing. VoiceOver's
+        // custom actions and rotors have no XCUITest surface, so their membership is
+        // pinned in `KeymapAccessibilityTests` and this asserts what the tree shows.
         //
         // Read from one query rather than 36 lookups: `allElementsBoundByIndex`
         // returns the keycaps in the accessibility tree's order, which is not
-        // position order, so they are collected by identifier before being
-        // checked. Each keycap costs two reads (its identifier and its label),
-        // which is the floor: the assertions are about all thirty-six.
+        // position order, so they are collected by identifier before being checked.
         let all = keycaps(app).allElementsBoundByIndex
         var labelsByIdentifier: [String: String] = [:]
-        for keycap in all { labelsByIdentifier[keycap.identifier] = keycap.label }
+        var valuesByIdentifier: [String: String] = [:]
+        for keycap in all {
+            labelsByIdentifier[keycap.identifier] = keycap.label
+            valuesByIdentifier[keycap.identifier] = string(keycap)
+        }
 
         // The identifiers, exactly: a renamed or missing keycap fails here, and
         // names itself.
@@ -113,13 +125,63 @@ final class KeymapCanvasUITests: XCTestCase {
             guard let label = labelsByIdentifier["keymap.key.\(position)"] else { continue }
             XCTAssertFalse(label.isEmpty, "key \(position) must have an accessibility label")
             XCTAssertTrue(
-                label.hasPrefix("Key \(position), "),
-                "key \(position)'s label should name its position: got \(label)"
+                label.hasPrefix("Key \(position), row "),
+                "key \(position)'s label should be its identity and the row it is in: got \(label)"
+            )
+            XCTAssertFalse(
+                valuesByIdentifier["keymap.key.\(position)"]?.isEmpty ?? true,
+                "key \(position) must publish its binding as its value"
             )
         }
-        XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, Q, KP, Key Press")
-        XCTAssertEqual(app.buttons["keymap.key.10"].label, "Key 10, A, MT LGUI, Mod Tap")
-        XCTAssertEqual(app.buttons["keymap.key.30"].label, "Key 30, ESC, LT CTL, Layer Tap")
+
+        // The labels are identities, so they do not move when a binding does; the
+        // values are the device's own spelling of the binding: `&kp Q` on the base
+        // layer, `&mt LEFT_GUI A` on the home row, `&lt 1 ESCAPE` on the thumb fan.
+        XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, row 1 of 4")
+        XCTAssertEqual(binding(app.buttons["keymap.key.0"]), "Q, KP, Key Press")
+        XCTAssertEqual(app.buttons["keymap.key.10"].label, "Key 10, row 2 of 4")
+        XCTAssertEqual(binding(app.buttons["keymap.key.10"]), "A, MT LGUI, Mod Tap")
+        XCTAssertEqual(app.buttons["keymap.key.30"].label, "Key 30, row 4 of 4")
+        XCTAssertEqual(binding(app.buttons["keymap.key.30"]), "ESC, LT CTL, Layer Tap")
+
+        // The canvas is one element whose identifier carries the layer it draws and
+        // whose label names the layout and the layer.
+        XCTAssertEqual(
+            canvas(app, layer: 0).label,
+            "Keymap canvas, Default Layout, KEY layer",
+            "the canvas names what it is drawing, not only where it came from"
+        )
+
+        // Selection is a trait, not only a border colour: nothing is selected yet.
+        XCTAssertFalse(app.buttons["keymap.key.0"].isSelected)
+        app.buttons["keymap.key.0"].click()
+        XCTAssertTrue(
+            waitUntilExists(app.buttons["picker.close"], timeout: 10),
+            "selecting a key opens the Behaviour Picker"
+        )
+        XCTAssertTrue(
+            app.buttons["keymap.key.0"].isSelected,
+            "a selected keycap tells VoiceOver it is selected"
+        )
+        XCTAssertTrue(
+            waitUntilValue(app.staticTexts["keymap.selection"], is: "Key 0, Q, KP, Key Press"),
+            "and its value is still the binding, not the fact that it is selected"
+        )
+        XCTAssertEqual(
+            binding(app.buttons["keymap.key.0"]),
+            "Q, KP, Key Press",
+            "the binding lives in the value, where a write can change it without renaming the key"
+        )
+
+        // The keyboard's way out of a selection is the picker's Done, not the click
+        // that made it: clearing the selection is a control, and it is one a Tab can
+        // reach.
+        app.buttons["picker.close"].click()
+        XCTAssertTrue(waitUntilGone(app.buttons["picker.close"], timeout: 10))
+        XCTAssertFalse(app.buttons["keymap.key.0"].isSelected, "clearing the selection clears the trait")
+        XCTAssertTrue(
+            waitUntilValue(app.staticTexts["keymap.selection"], is: "Select a key to see its binding.")
+        )
 
         // Criterion 4: the layer strip, by display name, and the keyboard's
         // remaining headroom in the keyboard's own number.
@@ -142,8 +204,8 @@ final class KeymapCanvasUITests: XCTestCase {
 
         // The base layer first: key 0 is `&kp Q`, key 10 is `&mt LEFT_GUI A`.
         XCTAssertTrue(waitUntilExists(canvas(app, layer: 0), timeout: 10), "the canvas names the layer it is drawing")
-        XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, Q, KP, Key Press")
-        XCTAssertEqual(app.buttons["keymap.key.10"].label, "Key 10, A, MT LGUI, Mod Tap")
+        XCTAssertEqual(binding(app.buttons["keymap.key.0"]), "Q, KP, Key Press")
+        XCTAssertEqual(binding(app.buttons["keymap.key.10"]), "A, MT LGUI, Mod Tap")
 
         // NAV: key 0 is `&studio_unlock`, key 5 is `&none`, key 10 is `&kp LEFT_GUI`.
         app.buttons["keymap.layer.2"].click()
@@ -154,9 +216,14 @@ final class KeymapCanvasUITests: XCTestCase {
         )
         XCTAssertFalse(canvas(app, layer: 0).exists, "only one layer is on screen at a time")
         XCTAssertTrue(waitUntilValue(app.staticTexts["keymap.active-layer"], is: "NAV"))
-        XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, STUDIO UNLOCK, Studio Unlock")
-        XCTAssertEqual(app.buttons["keymap.key.5"].label, "Key 5, NONE, None")
-        XCTAssertEqual(app.buttons["keymap.key.10"].label, "Key 10, LGUI, KP, Key Press")
+        XCTAssertEqual(binding(app.buttons["keymap.key.0"]), "STUDIO UNLOCK, Studio Unlock")
+        XCTAssertEqual(binding(app.buttons["keymap.key.5"]), "NONE, None")
+        XCTAssertEqual(binding(app.buttons["keymap.key.10"]), "LGUI, KP, Key Press")
+        XCTAssertEqual(
+            app.buttons["keymap.key.0"].label,
+            "Key 0, row 1 of 4",
+            "a layer change redraws the binding, not the key's identity"
+        )
         XCTAssertEqual(
             keycaps(app).count, 36,
             "a redraw keeps every key position, whatever the layer binds"
@@ -166,7 +233,7 @@ final class KeymapCanvasUITests: XCTestCase {
         app.buttons["keymap.layer.0"].click()
         XCTAssertTrue(waitUntilExists(canvas(app, layer: 0), timeout: 10))
         XCTAssertTrue(waitUntilValue(app.staticTexts["keymap.active-layer"], is: "KEY"))
-        XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, Q, KP, Key Press")
+        XCTAssertEqual(binding(app.buttons["keymap.key.0"]), "Q, KP, Key Press")
 
         // Criterion 3: zoom scales the canvas and loses nothing.
         let readout = app.staticTexts["keymap.zoom.readout"]

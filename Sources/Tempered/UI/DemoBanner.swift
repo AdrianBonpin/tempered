@@ -34,6 +34,10 @@ struct DemoBanner: View {
             .lineLimit(2)
             .truncationMode(.tail)
             .accessibilityIdentifier("demo.banner.detail")
+            // Two lines is all the banner's width buys at the window's minimum size;
+            // the tooltip carries the sentence whole (VoiceOver reads the element's
+            // value, which is the whole string, regardless).
+            .help("This is not your keyboard: a synthetic session against a device in this app. Nothing here touches real hardware.")
 
             Spacer(minLength: 8)
 

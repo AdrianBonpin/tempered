@@ -193,6 +193,59 @@ final class QuickAssignTests: XCTestCase {
         XCTAssertFalse(fixture.model.canUndo, "nothing changed, so there is nothing to undo")
     }
 
+    /// The step the canvas announces: published by the model, because the write, the
+    /// selection and the advance are one operation. Focus stays off the canvas while
+    /// the walk continues (`focusKeyPosition` is nil) and comes back to the key that
+    /// was written when the picker closes at the end of the layout — the difference
+    /// between "the walk moved on" and "the cursor fell off the window".
+    func testEachWalkStepIsPublishedForTheCanvasToAnnounce() async throws {
+        let fixture = try await makeFixture()
+
+        XCTAssertNil(fixture.model.lastAdvance, "nothing has been written yet")
+
+        fixture.model.select(key: 9)
+        await fixture.model.assign(behaviourID: 0, using: fixture.client)
+
+        let step = try XCTUnwrap(fixture.model.lastAdvance)
+        XCTAssertEqual(step.from, 9)
+        XCTAssertEqual(step.to, 10)
+        XCTAssertNil(step.focusKeyPosition, "focus stays in the picker while the walk continues")
+        XCTAssertEqual(
+            step.announcement(rowOrder: fixture.model.rowOrder),
+            "Key 10 selected, row 2 of 4, and the Behaviour Picker is open for it."
+        )
+
+        fixture.model.select(key: 35)
+        await fixture.model.assign(behaviourID: 0, using: fixture.client)
+
+        let last = try XCTUnwrap(fixture.model.lastAdvance)
+        XCTAssertEqual(last.to, nil, "the end of the walk clears the selection")
+        XCTAssertEqual(
+            last.focusKeyPosition,
+            35,
+            "and the key that was written takes VoiceOver's focus, rather than nobody taking it"
+        )
+        XCTAssertNotEqual(step.token, last.token, "each step is a new step, even between two identical writes")
+    }
+
+    /// The canvas's "Assign a behaviour" action: select the key **and** ask the picker
+    /// for focus, because a gesture that opens a panel somewhere else is not a
+    /// gesture a screen-reader user can finish.
+    func testBeginningAnAssignSelectsTheKeyAndAsksThePickerForFocus() async throws {
+        let fixture = try await makeFixture()
+        let before = fixture.model.pickerFocusRequest
+
+        fixture.model.beginAssign(at: 12)
+
+        XCTAssertEqual(fixture.model.selectedKey, 12)
+        XCTAssertEqual(fixture.model.pickerFocusRequest, before + 1)
+
+        // A position this layer does not have does neither.
+        fixture.model.beginAssign(at: 999)
+        XCTAssertEqual(fixture.model.selectedKey, 12, "an impossible key is not selected into a blank picker")
+        XCTAssertEqual(fixture.model.pickerFocusRequest, before + 1, "and it asks for nothing")
+    }
+
     // MARK: - Criterion 5: ⌘Z writes the prior binding back
 
     func testUndoWritesThePriorBindingBackAndRedoWritesItAgain() async throws {

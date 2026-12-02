@@ -47,6 +47,13 @@ struct ProfilesSection: View {
             importRow
             importNoteRow
 
+            // A refusal can happen on a list that is still empty — that is the first-run case
+            // this ticket exists for — so the report is drawn here too, not only under a list
+            // that has something in it.
+            if let report = profiles.fileReport {
+                reportSection(report)
+            }
+
         case .ready(let stored):
             ForEach(stored) { profile in
                 row(profile)

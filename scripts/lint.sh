@@ -62,14 +62,14 @@ done < <(grep -rnE "$TEST_READ_PATTERNS" "$REPO_ROOT/Tests" \
     | grep -vE ':[0-9]+:[[:space:]]*//' || true)
 
 # ---------------------------------------------------------------------------
-# 3. Ticket 23's five critical flows are still there, under the names they are
-#    documented by.
+# 3. The critical flows are still there, under the names they are documented by.
 # ---------------------------------------------------------------------------
-# `Tests/TemperedUITests/CriticalFlows.swift` is the ticket's definition of done in
-# code: five flows, each naming the one XCUITest that proves it. A map that can rot is
+# `Tests/TemperedUITests/CriticalFlows.swift` is the definition of done in code: each
+# flow names the one XCUITest that proves it — ticket 23's five, and the v2 flows as
+# tickets add them (ticket 06's exit-editor flow is the first). A map that can rot is
 # worse than no map, so every entry is resolved here against the test file it names —
 # a renamed or deleted test fails the gate instead of leaving a green suite that no
-# longer covers the ticket. It is a grep for the same reason as the rules above: no
+# longer covers the flow. It is a grep for the same reason as the rules above: no
 # test bundle reads the checkout at run time.
 FLOWS="$REPO_ROOT/Tests/TemperedUITests/CriticalFlows.swift"
 if [[ ! -f "$FLOWS" ]]; then
@@ -93,4 +93,4 @@ if (( failures > 0 )); then
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the five critical flows resolve"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, every critical flow resolves"

@@ -1,5 +1,11 @@
-/// Ticket 23's definition of done, in one place: the five critical flows, each mapped
-/// onto the one XCUITest that proves it against Demo Mode.
+/// The definition of done, in one place: the critical flows, each mapped onto the one
+/// XCUITest that proves it against Demo Mode.
+///
+/// Ticket 23's five are first, in the ticket's order; ticket 06 adds v2's **exit
+/// editor** flow, the first of the four the v2 spec's testing decision 7 lists. One map,
+/// not a second map beside the first: the point of the file is that a reader can see
+/// every flow the project promises in one place, and the lint stage resolves each entry
+/// the same way whatever ticket added it.
 ///
 /// ## Why this is a file and not five new tests
 ///
@@ -34,6 +40,11 @@
 /// - Flow 5 needs its own launch argument (`--ui-test-document-directory`), because a
 ///   native save panel cannot be clicked from XCUITest; that is the one place in this
 ///   suite where a seam replaces a panel rather than driving one.
+/// - Flow 6 must be driven by the **toolbar control** (and its app-menu item asserted
+///   beside it), not by a session method: what only a running app can prove is that the
+///   click reaches the pending-ending machinery. It runs in Demo Mode, where the verb is
+///   *Leave* — the keyboard's spelling, *Disconnect*, and the three answers' semantics
+///   are pinned against a real session in `DisconnectTests`.
 enum CriticalFlows {
     /// One flow, and the test method that proves it.
     struct Flow {
@@ -49,7 +60,7 @@ enum CriticalFlows {
         let test: String
     }
 
-    /// The five, in the order the ticket lists them.
+    /// Ticket 23's five in the order the ticket lists them, then v2's exit-editor flow.
     static let all: [Flow] = [
         Flow(
             number: 1,
@@ -75,6 +86,11 @@ enum CriticalFlows {
             number: 5,
             name: "the export/import round trip",
             test: "DocumentRoundTripUITests/testExportThenImportRoundTripsThroughTheRailsOwnButtons"
+        ),
+        Flow(
+            number: 6,
+            name: "exit the editor (disconnect with unsaved changes)",
+            test: "DisconnectUITests/testDisconnectingWithUnsavedChangesAsksThenLeavesTheEditor"
         ),
     ]
 }

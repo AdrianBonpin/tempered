@@ -3,12 +3,13 @@ import Foundation
 /// The editor's sidebar, as data: the sections in the one order they appear, and
 /// which routes each one lists.
 ///
-/// It is a type rather than a view's row order because the sidebar is where four
-/// other surfaces land — Disconnect (ticket 06), battery in Session (15), Profiles
-/// (11) and Keyboard Test (16) — and each one needs to say *which section* it
-/// belongs to instead of guessing at a view's layout. The v2 spec fixes the order:
-/// **Session** (the keyboard in front of you), **Editor** (what you change on it),
-/// **Profiles** (what you kept from it). v1 had Session last, under the routes.
+/// It is a type rather than a view's row order because the sidebar is where three
+/// other surfaces land — battery in Session (15), Profiles (11) and Keyboard Test
+/// (16) — and each one needs to say *which section* it belongs to instead of
+/// guessing at a view's layout. (Disconnect, ticket 06, is the session's exit and
+/// lives in the toolbar and the app menu, so it names no section.) The v2 spec fixes
+/// the order: **Session** (the keyboard in front of you), **Editor** (what you change
+/// on it), **Profiles** (what you kept from it). v1 had Session last, under the routes.
 enum EditorSidebarSection: String, CaseIterable, Identifiable, Sendable {
     /// What this session is connected to: the device, its kind, and its lock.
     /// Ticket 15 adds the battery here.

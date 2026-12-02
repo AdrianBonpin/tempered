@@ -76,6 +76,11 @@ extension EditorSession {
     /// Ends it immediately when nothing would be lost. When the keyboard is
     /// holding RAM-only edits it raises the warning instead and returns: the caller
     /// is a button, and the answer comes back through `resolveEnding`.
+    ///
+    /// The one caller is the Disconnect control — a toolbar button and an app-menu
+    /// item, which is why this is a session verb rather than a view's action: the two
+    /// controls and the confirm they raise must not be able to disagree about what
+    /// ending means (ticket 06).
     func requestDisconnect() {
         guard !unsavedChanges.isClean else {
             leave()
@@ -83,6 +88,19 @@ extension EditorSession {
         }
         pendingEnding = .disconnect
     }
+
+    /// How ending this session is spelled: Demo Mode is **left**, the user's own
+    /// keyboard is **disconnected**.
+    ///
+    /// The verb is not one word for both, and not a view's choice: a synthetic device
+    /// is not connected hardware, and v1 taught Demo Mode users that its banner's way
+    /// out is *Leave Demo Mode*. The confirm's title and its Save / Discard buttons
+    /// are built from this, so the question and its answers cannot disagree.
+    var endingVerb: String { isDemo ? "Leave" : "Disconnect" }
+
+    /// What the control that ends this session is called — the toolbar button's label
+    /// and the app menu's item, both read from here so the two ways out are one word.
+    var disconnectTitle: String { isDemo ? "Leave Demo Mode" : "Disconnect" }
 
     /// macOS asked whether Tempered may quit.
     ///

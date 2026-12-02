@@ -7,7 +7,9 @@ import SwiftUI
 /// route's canvas is the detail pane, and the document's rail is the last column —
 /// collapsible behind one toolbar toggle so the canvas can take the whole width.
 /// Lock state is stated in the Session section, the route header and the lock modal;
-/// the v1 toolbar read-out is deliberately gone.
+/// the v1 toolbar read-out is deliberately gone. The toolbar's other control is the
+/// session's exit — **Disconnect**, or **Leave Demo Mode** on a synthetic device —
+/// which raises the Save / Discard / Cancel confirm when RAM-only edits are at stake.
 struct EditorShellView: View {
     let session: EditorSession
     @Binding var route: AppRoute
@@ -61,10 +63,25 @@ struct EditorShellView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
-            // The toolbar's one control. The v1 lock read-out is gone — lock state
-            // stays in the Session section, the route header and the lock modal —
-            // and the rail's toggle is here rather than in the rail, because it has
-            // to be visible while the thing it shows is not.
+            // Two controls, and both are about the session rather than a route. The
+            // exit is first because it is the one control that ends everything (ticket
+            // 06); the rail's toggle follows, because it has to be visible while the
+            // thing it shows is not. The v1 lock read-out is gone — lock state stays in
+            // the Session section, the route header and the lock modal.
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    session.requestDisconnect()
+                } label: {
+                    // The session's own word: *Disconnect* for the user's keyboard,
+                    // *Leave Demo Mode* for a Synthetic Device (`endingVerb`). One
+                    // property, so this control, the app menu's item and the confirm
+                    // they raise cannot disagree.
+                    Label(session.disconnectTitle, systemImage: "rectangle.portrait.and.arrow.right")
+                }
+                .accessibilityIdentifier("shell.disconnect")
+                .help("\(session.disconnectTitle) and return to the connect screen. Unsaved changes are confirmed first.")
+            }
+
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     session.toggleDocumentRail()
@@ -86,14 +103,14 @@ struct EditorShellView: View {
         // (`EditorSession.requestQuit`), so Cancel is an answer rather than a
         // shrug.
         .alert(
-            session.pendingEnding?.isQuit == true ? "Quit with unsaved changes?" : "\(endingVerb) with unsaved changes?",
+            session.pendingEnding?.isQuit == true ? "Quit with unsaved changes?" : "\(session.endingVerb) with unsaved changes?",
             isPresented: Binding(get: { session.pendingEnding != nil }, set: { _ in })
         ) {
             if let ending = session.pendingEnding {
-                Button("Save and \(ending.isQuit ? "Quit" : endingVerb)") {
+                Button("Save and \(ending.isQuit ? "Quit" : session.endingVerb)") {
                     Task { await session.resolveEnding(.save) }
                 }
-                Button("Discard and \(ending.isQuit ? "Quit" : endingVerb)", role: .destructive) {
+                Button("Discard and \(ending.isQuit ? "Quit" : session.endingVerb)", role: .destructive) {
                     Task { await session.resolveEnding(.discard) }
                 }
                 Button("Cancel", role: .cancel) {
@@ -110,10 +127,9 @@ struct EditorShellView: View {
     }
 
     /// How ending the session is spelled in this session's warning: Demo Mode is
-    /// left, a real keyboard is disconnected. The verb is the difference between a
-    /// synthetic device and the user's own hardware, which is why it is not one
-    /// word for both.
-    private var endingVerb: String { session.isDemo ? "Leave" : "Disconnect" }
+    /// left, a real keyboard is disconnected. The verb is the session's, not this
+    /// view's (`EditorSession.endingVerb`) — the confirm, the toolbar button and the
+    /// app menu's item all read it, so the three cannot say different words.
 
     /// What the rail's toggle offers next. The label is the **action**, so VoiceOver
     /// hears what a click will do rather than a state it cannot change from here.

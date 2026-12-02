@@ -160,11 +160,32 @@ artifacts_file="$output/artifacts.txt"
 
 notarize() {
     local artifact="$1"
-    xcrun notarytool submit "$artifact" \
-        --key "$APPLE_API_KEY_PATH" \
-        --key-id "$APPLE_API_KEY" \
-        --issuer "$APPLE_API_ISSUER" \
-        --wait
+    local timeout="${NOTARY_WAIT_TIMEOUT:-20m}"
+    local attempt output
+    # `--wait` with no `--timeout` waits forever. Apple's notary service does
+    # occasionally accept the upload and then never answer, and an unbounded
+    # wait turns that into a dead job: the v0.1.0 release run sat on a DMG
+    # submission for 83 minutes with no submission id and was killed by the job
+    # timeout. So bound the wait — and do not trust the exit status alone,
+    # because `--timeout` ends the command while the service keeps processing,
+    # so a timed-out submit can still exit 0. Read the verdict out of the answer
+    # instead, and treat anything that is not "Accepted" as retryable: the
+    # upload is idempotent, so a retry costs a round trip, not a rebuild.
+    for attempt in 1 2; do
+        output=$(xcrun notarytool submit "$artifact" \
+            --key "$APPLE_API_KEY_PATH" \
+            --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" \
+            --wait --timeout "$timeout" 2>&1) || true
+        printf '%s\n' "$output"
+        if grep -q '^ *status: *Accepted' <<<"$output"; then
+            return 0
+        fi
+        if (( attempt == 1 )); then
+            say "!! notarization of ${artifact##*/} did not come back Accepted within ${timeout}; submitting once more"
+        fi
+    done
+    die "notarization of ${artifact##*/} did not come back Accepted within ${timeout} on either attempt; the upload is idempotent, so re-running the release is safe"
 }
 
 # ---- one arch --------------------------------------------------------------

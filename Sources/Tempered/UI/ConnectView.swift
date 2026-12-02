@@ -106,10 +106,17 @@ struct ConnectView: View {
         .onDisappear { session.serialPorts.stop() }
     }
 
-    private var isStarting: Bool {
-        if case .connecting = session.phase { return true }
-        return false
-    }
+    /// The start in flight, named by what it is starting (`SessionStart.of`).
+    ///
+    /// The one reading of the session's phase this view binds to, so "a start is in
+    /// flight" and "the DEMO is starting" cannot be confused again: the Demo card
+    /// asks the second question, the transports ask the first.
+    private var sessionStart: SessionStart? { SessionStart.of(session.phase) }
+
+    /// A start of any kind is in flight — the transports' one-start-at-a-time rule,
+    /// which the scan button, the keyboard rows, the Refresh button and Reconnect all
+    /// obey. Not what the Demo card asks: a keyboard's start is not a demo start.
+    private var isConnecting: Bool { sessionStart != nil }
 
     /// One row of the screen, as `ConnectScreenLayout` ordered it.
     @ViewBuilder
@@ -204,7 +211,7 @@ struct ConnectView: View {
                     reconnect(to: failure.target)
                 }
                 .buttonStyle(TemperPrimaryButtonStyle())
-                .disabled(isStarting)
+                .disabled(isConnecting)
                 .accessibilityIdentifier("connect.reconnect")
             }
             .padding(14)
@@ -302,7 +309,7 @@ struct ConnectView: View {
     private var demoCardState: DemoCard {
         DemoCard.forSession(
             selectionID: demoPersonaID,
-            isStarting: isStarting,
+            start: sessionStart,
             failureMessage: session.failureMessage,
             hasReconnectTarget: session.reconnectTarget != nil
         )
@@ -364,7 +371,7 @@ struct ConnectView: View {
                     discovery.toggleScan()
                 }
                 .buttonStyle(TemperSecondaryButtonStyle())
-                .disabled(!discovery.canScan || isStarting)
+                .disabled(!discovery.canScan || isConnecting)
                 .accessibilityIdentifier("connect.transport.ble.scan")
 
                 TransportHelpButton(help: help, open: $openHelp)
@@ -430,7 +437,7 @@ struct ConnectView: View {
                 Task { await session.connectBLE(keyboard) }
             }
             .buttonStyle(TemperSecondaryButtonStyle())
-            .disabled(isStarting)
+            .disabled(isConnecting)
             .accessibilityIdentifier("connect.transport.ble.connect.\(keyboard.id.uuidString)")
         }
         .padding(8)
@@ -513,7 +520,7 @@ struct ConnectView: View {
                     ports.start()
                 }
                 .buttonStyle(TemperSecondaryButtonStyle())
-                .disabled(isStarting)
+                .disabled(isConnecting)
                 .accessibilityIdentifier("connect.transport.usb.refresh")
 
                 TransportHelpButton(help: help, open: $openHelp)
@@ -581,7 +588,7 @@ struct ConnectView: View {
                 Task { await session.connectSerial(port) }
             }
             .buttonStyle(TemperSecondaryButtonStyle())
-            .disabled(isStarting)
+            .disabled(isConnecting)
             .accessibilityIdentifier("connect.transport.usb.connect.\(identifier)")
         }
         .padding(8)

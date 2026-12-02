@@ -580,6 +580,23 @@ final class EditorSession {
         documentGeneration += 1
     }
 
+    /// The keyboard's editable state changed **outside** the routes' own models — a keymap
+    /// document was imported through the same writes the editor uses
+    /// (`KeymapArchiveTransfer`).
+    ///
+    /// Every route's loaded document is stale after that, and none of them knows it: the
+    /// canvas paints the layers it read when it opened, the Combos route the pool it read,
+    /// the Behaviours route the pool it read. So this republishes the same fact a connect and
+    /// an unlock publish, and every `.task(id: session.documentGeneration)` re-reads without a
+    /// reconnect and without a second observer per model.
+    ///
+    /// Call it **after** an import's writes have finished, never before: a route that re-read
+    /// mid-import would paint a half-applied document, which is exactly what
+    /// `KeymapArchiveOutcome` exists to report instead.
+    func documentStateDidChange() {
+        bumpDocumentGeneration()
+    }
+
     // MARK: - Noticing an unlock the keyboard never announced
 
     /// Re-reads the keyboard's lock state and applies it exactly as an

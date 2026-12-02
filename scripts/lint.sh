@@ -62,7 +62,7 @@ done < <(grep -rnE "$TEST_READ_PATTERNS" "$REPO_ROOT/Tests" \
     | grep -vE ':[0-9]+:[[:space:]]*//' || true)
 
 # ---------------------------------------------------------------------------
-# 3. The critical flows are still there, under the names they are documented by.
+# 3. The critical flows are still there, under the names and numbers they are documented by.
 #    (Five when the gate was written; v2's join them as their tickets land — the
 #    exit editor under ticket 06, settings under ticket 08, Profiles under ticket 13 —
 #    and the map is the count.)
@@ -71,8 +71,10 @@ done < <(grep -rnE "$TEST_READ_PATTERNS" "$REPO_ROOT/Tests" \
 # every flow, each naming the one XCUITest that proves it. A map that can rot is
 # worse than no map, so every entry is resolved here against the test file it names —
 # a renamed or deleted test fails the gate instead of leaving a green suite that no
-# longer covers the flow. It is a grep for the same reason as the rules above: no
-# test bundle reads the checkout at run time.
+# longer covers the flow — and the numbers are checked for uniqueness, because two
+# flows sharing one slot still resolve while the list stops matching the ticket. It is
+# a grep for the same reason as the rules above: no test bundle reads the checkout at
+# run time.
 FLOWS="$REPO_ROOT/Tests/TemperedUITests/CriticalFlows.swift"
 if [[ ! -f "$FLOWS" ]]; then
     fail "expected ticket 23's critical-flow map at ${FLOWS#"$REPO_ROOT"/}"
@@ -88,6 +90,20 @@ else
             fail "critical flow $entry: $class.swift has no test method named $method (Tests/TemperedUITests/CriticalFlows.swift must name a test that exists)"
         fi
     done < <(grep -oE '"[A-Za-z][A-Za-z0-9]*UITests/[A-Za-z0-9_]+"' "$FLOWS" | tr -d '"')
+
+    # …and no two entries may claim the same number. The number is the ticket's own slot in
+    # the spec's seam list, reserved before its ticket lands so an arriving flow takes its own
+    # slot and renumbers nothing (settings is 8 and Profiles 9 for that reason). A duplicated
+    # number still resolves — both entries name real tests — so the stage above would stay
+    # green while "which flow is 6?" acquired two answers and a reader could no longer match
+    # this list to the ticket checklist. Numbers are read as text for the same reason as the
+    # test names: the gate must not build a test bundle to answer a question about source.
+    numbers=$(grep -oE 'number:[[:space:]]*[0-9]+' "$FLOWS" | grep -oE '[0-9]+' || true)
+    duplicates=$(printf '%s\n' "$numbers" | sort | uniq -d)
+    while IFS= read -r number; do
+        [[ -z "$number" ]] && continue
+        fail "critical flow $number is claimed by more than one entry in Tests/TemperedUITests/CriticalFlows.swift — each flow takes its own slot in the ticket's list, so a duplicate leaves two answers to \"which flow is $number?\""
+    done <<< "$duplicates"
 fi
 
 # ---------------------------------------------------------------------------
@@ -238,4 +254,4 @@ if (( failures > 0 )); then
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve, the drawn keyboard is authored data, no test name is declared twice in a class, the Keyboard Test never seizes and its decisions import no IOKit"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve and hold distinct numbers, the drawn keyboard is authored data, no test name is declared twice in a class, the Keyboard Test never seizes and its decisions import no IOKit"

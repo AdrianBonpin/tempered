@@ -85,12 +85,16 @@ struct RouteDetailView: View {
 
             Spacer(minLength: 8)
 
-            if session.isLocked {
-                Label("Locked", systemImage: "lock.fill")
-                    .temperCaption()
-                    .foregroundStyle(theme.color(.textMuted))
-                    .accessibilityIdentifier("detail.lock")
-            } else if let unavailability {
+            // The lock, stated on every route: with the toolbar's read-out gone
+            // (ticket 02), the Session section, this header and the lock modal are
+            // what keep lock state in sight — and an unlocked keyboard says so
+            // rather than saying nothing.
+            Label(session.lockWord, systemImage: session.isLocked ? "lock.fill" : "lock.open")
+                .temperCaption()
+                .foregroundStyle(theme.color(session.isLocked ? .text : .textMuted))
+                .accessibilityIdentifier("detail.lock")
+
+            if let unavailability {
                 Text(unavailability.badge)
                     .temperMicro()
                     .foregroundStyle(theme.color(.textMuted))

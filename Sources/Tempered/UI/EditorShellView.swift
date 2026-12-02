@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// The editor shell: sidebar routes around a detail pane, under the demo banner
+/// The editor shell: sidebar sections around a detail pane, under the demo banner
 /// when the session is a demo.
 ///
-/// Ticket 08 owns the shell only. The Keymap canvas (09), Combos (15) and
-/// Behaviour editing (16) fill the detail pane later; what is here is the frame,
-/// the capability-driven enablement, the always-visible lock and the demo banner.
+/// The sidebar is **Session → Editor → Profiles** (`EditorSidebarSection`), the
+/// route's canvas is the detail pane, and the document's rail is the last column —
+/// collapsible behind one toolbar toggle so the canvas can take the whole width.
+/// Lock state is stated in the Session section, the route header and the lock modal;
+/// the v1 toolbar read-out is deliberately gone.
 struct EditorShellView: View {
     let session: EditorSession
     @Binding var route: AppRoute
@@ -42,10 +44,16 @@ struct EditorShellView: View {
                 HStack(spacing: 0) {
                     RouteDetailView(route: route, session: session)
 
-                    TemperRule(axis: .vertical)
+                    // The rail is a column of the detail pane, and it collapses
+                    // into nothing: the route's canvas then takes the width the rail
+                    // and its rule had, because the `HStack` has nothing else to give
+                    // the space to.
+                    if !session.isDocumentRailCollapsed {
+                        TemperRule(axis: .vertical)
 
-                    DocumentRailView(session: session)
-                        .frame(width: 272)
+                        DocumentRailView(session: session)
+                            .frame(width: 272)
+                    }
                 }
             }
             .navigationSplitViewStyle(.balanced)
@@ -53,8 +61,18 @@ struct EditorShellView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
+            // The toolbar's one control. The v1 lock read-out is gone — lock state
+            // stays in the Session section, the route header and the lock modal —
+            // and the rail's toggle is here rather than in the rail, because it has
+            // to be visible while the thing it shows is not.
             ToolbarItem(placement: .primaryAction) {
-                LockIndicator(session: session)
+                Button {
+                    session.toggleDocumentRail()
+                } label: {
+                    Label(railToggleLabel, systemImage: "sidebar.trailing")
+                }
+                .accessibilityIdentifier("shell.rail.toggle")
+                .help(railToggleLabel)
             }
         }
         // A sheet whose binding cannot be set false: the lock modal is not
@@ -97,78 +115,87 @@ struct EditorShellView: View {
     /// word for both.
     private var endingVerb: String { session.isDemo ? "Leave" : "Disconnect" }
 
+    /// What the rail's toggle offers next. The label is the **action**, so VoiceOver
+    /// hears what a click will do rather than a state it cannot change from here.
+    private var railToggleLabel: String {
+        session.isDocumentRailCollapsed ? "Show Document Rail" : "Hide Document Rail"
+    }
+
     private var sidebar: some View {
         List(selection: listSelection) {
-            Section {
-                ForEach(AppRoute.allCases) { candidate in
-                    SidebarRow(route: candidate, availability: session.availability)
-                        .tag(candidate)
-                        .disabled(!session.availability.isEnabled(candidate))
-                }
-
-                // Graceful copy for a closed route, in the open: a disabled row
-                // cannot be selected, so the explanation it would otherwise show
-                // in the detail pane lives here, under the routes (and in each
-                // row's tooltip). A row rather than a bottom inset — an inset
-                // added a minimum height the split view passed on to a small
-                // window.
-                if let closedRoutesSummary {
-                    Text(closedRoutesSummary)
+            // The order is the model's: Session first, then Editor, then Profiles.
+            // A section with nothing to draw yet is left out (`isPopulated`).
+            ForEach(EditorSidebarSection.allCases.filter(\.isPopulated)) { section in
+                Section {
+                    rows(in: section)
+                } header: {
+                    Text(section.title)
                         .temperMicro()
-                        .lineLimit(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, 2)
-                        .listRowSeparator(.hidden)
-                        .accessibilityIdentifier("sidebar.routes.reason")
+                        .tracking(0.8)
+                        .accessibilityIdentifier("sidebar.section.\(section.rawValue)")
                 }
-            } header: {
-                Text("Routes")
-                    .temperMicro()
-                    .tracking(0.8)
-            }
-
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(session.deviceName.isEmpty ? "No device name" : session.deviceName)
-                        .temperBody()
-                        .accessibilityIdentifier("sidebar.device-name")
-
-                    Text(session.isDemo ? "Synthetic Device" : "Connected keyboard")
-                        .temperMicro()
-                        .accessibilityIdentifier("sidebar.device-kind")
-                }
-                .padding(.vertical, 2)
-
-                Label(session.lockSummary, systemImage: session.isLocked ? "lock.fill" : "lock.open")
-                    .temperCaption()
-                    .foregroundStyle(theme.color(.textMuted))
-                    .accessibilityIdentifier("sidebar.lock")
-            } header: {
-                Text("Session")
-                    .temperMicro()
-                    .tracking(0.8)
             }
         }
         .listStyle(.sidebar)
     }
 
-    /// What to say about the routes this session may not open, or `nil` when all
-    /// three are open.
-    private var closedRoutesSummary: String? {
-        let closed = AppRoute.allCases.compactMap { route -> (AppRoute, RouteUnavailability)? in
-            guard let unavailability = session.availability.unavailability(of: route) else { return nil }
-            return (route, unavailability)
-        }
-        guard !closed.isEmpty else { return nil }
+    /// One section's rows. Session is the session's own facts, Editor is the routes
+    /// (and, when one is closed, the one sentence that says why), and Profiles has
+    /// no rows until ticket 11 stores one.
+    @ViewBuilder
+    private func rows(in section: EditorSidebarSection) -> some View {
+        switch section {
+        case .session:
+            sessionFacts
 
-        let names = closed.map(\.0.title).joined(separator: " and ")
-        if closed.contains(where: { $0.1 == .notConfirmed }) {
-            return "\(names) open once the keyboard confirms it has them."
+        case .editor:
+            ForEach(section.routes) { candidate in
+                SidebarRow(route: candidate, availability: session.availability)
+                    .tag(candidate)
+                    .disabled(!session.availability.isEnabled(candidate))
+            }
+
+            // Graceful copy for a closed route, in the open: a disabled row
+            // cannot be selected, so the explanation it would otherwise show
+            // in the detail pane lives here, under the routes (and in each
+            // row's tooltip). A row rather than a bottom inset — an inset
+            // added a minimum height the split view passed on to a small
+            // window.
+            if let summary = session.availability.unavailableSummary {
+                Text(summary)
+                    .temperMicro()
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 2)
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("sidebar.editor.reason")
+            }
+
+        case .profiles:
+            // Not drawn yet (`isPopulated`); ticket 11 puts the stored rows here.
+            EmptyView()
         }
-        // Short enough to wrap in a 210pt sidebar, and specific about what
-        // happened: the probe answered not found. The full explanation is the
-        // row's tooltip.
-        return "\(names) are not available: this keyboard answered not found."
+    }
+
+    /// What this session is connected to, first in the sidebar because it is the
+    /// thing everything else acts on.
+    @ViewBuilder
+    private var sessionFacts: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(session.deviceName.isEmpty ? "No device name" : session.deviceName)
+                .temperBody()
+                .accessibilityIdentifier("sidebar.device-name")
+
+            Text(session.isDemo ? "Synthetic Device" : "Connected keyboard")
+                .temperMicro()
+                .accessibilityIdentifier("sidebar.device-kind")
+        }
+        .padding(.vertical, 2)
+
+        Label(session.lockSummary, systemImage: session.isLocked ? "lock.fill" : "lock.open")
+            .temperCaption()
+            .foregroundStyle(theme.color(.textMuted))
+            .accessibilityIdentifier("sidebar.lock")
     }
 
     /// The list's selection as SwiftUI's optional, routed through
@@ -216,25 +243,7 @@ private struct SidebarRow: View {
             }
         }
         .padding(.vertical, 1)
-        .help(unavailability?.explanation(for: route) ?? "\(route.title) is available on this keyboard.")
-    }
-}
-
-/// The lock, always on screen: a toolbar item, so it is visible even with the
-/// sidebar collapsed. It is a state read-out, not a control — Tempered cannot
-/// unlock a real keyboard.
-private struct LockIndicator: View {
-    @Environment(\.temperTheme) private var theme
-    let session: EditorSession
-
-    var body: some View {
-        Label(
-            session.isLocked ? "Locked" : "Unlocked",
-            systemImage: session.isLocked ? "lock.fill" : "lock.open"
-        )
-        .temperCaption()
-        .foregroundStyle(theme.color(session.isLocked ? .text : .textMuted))
-        .accessibilityIdentifier("shell.lock.state")
+        .help(availability.rowHelp(for: route))
     }
 }
 

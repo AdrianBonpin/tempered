@@ -1,0 +1,200 @@
+import XCTest
+@testable import Tempered
+
+/// The editor shell's own logic (v2 spec seam 6): the sidebar's sections, the
+/// document rail's collapse, and the words the chrome uses for the lock.
+///
+/// These are not view tests. `EditorSidebarSection` is the sidebar's shape as data
+/// — the spec fixes Session → Editor → Profiles, and tickets 06, 11, 15 and 16
+/// extend the sections rather than re-deriving an order in a view — and the rail's
+/// collapse is session state, so it is asserted through the session that owns it.
+/// What a view test would add (that a section is drawn above another, that the
+/// canvas widens) is asserted where it can be: `AppShellUITests` and
+/// `RightRailUITests`, on Demo Mode.
+@MainActor
+final class EditorShellTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
+    // MARK: - The sidebar's sections
+
+    /// The spec's one fixed order: the keyboard in front of you, then what you
+    /// change on it, then what you kept from it.
+    func testTheSidebarIsSessionThenEditorThenProfiles() {
+        XCTAssertEqual(
+            EditorSidebarSection.allCases,
+            [.session, .editor, .profiles],
+            "the order is data, not the order a view happens to write its rows in"
+        )
+        XCTAssertEqual(EditorSidebarSection.allCases.map(\.title), ["Session", "Editor", "Profiles"])
+    }
+
+    /// Session is first because the sidebar opens with what it is connected to —
+    /// the v1 shell had it last, under the routes.
+    func testSessionIsTheFirstSectionAndEditorTheSecond() {
+        let drawn = EditorSidebarSection.allCases.filter(\.isPopulated)
+        XCTAssertEqual(drawn, [.session, .editor])
+        XCTAssertEqual(drawn.first, .session)
+        XCTAssertEqual(drawn.dropFirst().first, .editor)
+    }
+
+    /// Profiles exists in the order from the start and is not drawn until ticket 11
+    /// stores something: a heading over an empty list would promise a feature the
+    /// app does not have yet.
+    func testProfilesIsDeclaredButNotDrawnUntilItHasRows() {
+        XCTAssertFalse(EditorSidebarSection.profiles.isPopulated)
+        XCTAssertTrue(EditorSidebarSection.session.isPopulated)
+        XCTAssertTrue(EditorSidebarSection.editor.isPopulated)
+    }
+
+    /// A route belongs to the Editor section by `AppRoute.allCases`, so ticket 16's
+    /// Keyboard Test is a route case rather than a fourth section.
+    func testTheEditorSectionListsEveryRouteInSidebarOrder() {
+        XCTAssertEqual(EditorSidebarSection.editor.routes, AppRoute.allCases)
+        XCTAssertEqual(EditorSidebarSection.editor.routes.map(\.title), ["Keymap", "Combos", "Behaviours"])
+    }
+
+    /// Session is the session's own facts (device, kind, lock) and Profiles is a
+    /// stored list; neither is a route list.
+    func testSessionAndProfilesListNoRoutes() {
+        XCTAssertTrue(EditorSidebarSection.session.routes.isEmpty)
+        XCTAssertTrue(EditorSidebarSection.profiles.routes.isEmpty)
+    }
+
+    // MARK: - "Routes" is retired from user-facing copy
+
+    /// The glossary's flagged ambiguity, resolved by the v2 spec: the section is
+    /// **Editor**. Every string the chrome puts on screen is collected here so a
+    /// reintroduction fails one test rather than surviving a screenshot review.
+    func testNoUserFacingShellCopySaysRoutes() {
+        var copies: [String] = EditorSidebarSection.allCases.map(\.title)
+        copies += AppRoute.allCases.map(\.title)
+
+        for route in AppRoute.allCases {
+            for unavailability in [RouteUnavailability.notOnThisKeyboard, .notConfirmed] {
+                copies.append(unavailability.badge)
+                copies.append(unavailability.explanation(for: route))
+            }
+        }
+
+        // Every shape of availability a session can have, so a row's tooltip is
+        // read in both of its forms: closed, and open.
+        for availability in [RouteAvailability(), stockAvailability(), temperAvailability()] {
+            for route in AppRoute.allCases {
+                copies.append(availability.rowHelp(for: route))
+            }
+        }
+
+        for copy in copies {
+            XCTAssertFalse(
+                copy.lowercased().contains("route"),
+                "\"Routes\" is retired from user-facing copy (GLOSSARY.md): got \(copy)"
+            )
+        }
+    }
+
+    /// The one sentence the sidebar shows when a route is closed, in the section
+    /// that lists the routes — short enough for a 210pt column, and naming the
+    /// probe's own answer.
+    func testTheClosedSummaryNamesTheProbesAnswerWithoutSayingRoutes() {
+        XCTAssertEqual(
+            stockAvailability().unavailableSummary,
+            "Combos and Behaviours are not available: this keyboard answered not found."
+        )
+        XCTAssertEqual(
+            RouteAvailability().unavailableSummary,
+            "Combos and Behaviours open once the keyboard confirms it has them."
+        )
+        XCTAssertNil(
+            temperAvailability().unavailableSummary,
+            "nothing is closed on the fork, so the sidebar says nothing"
+        )
+    }
+
+    // MARK: - Availability fixtures
+
+    private func stockAvailability() -> RouteAvailability {
+        var probed = ProbedCapabilities()
+        probed.combos = .unsupported
+        probed.customBehaviors = .unsupported
+        return RouteAvailability(capabilities: probed)
+    }
+
+    private func temperAvailability() -> RouteAvailability {
+        var probed = ProbedCapabilities()
+        probed.combos = .supported
+        probed.customBehaviors = .supported
+        return RouteAvailability(capabilities: probed)
+    }
+
+    // MARK: - The lock, in the header
+
+    /// With the toolbar's read-out gone, the route header states the lock on every
+    /// route. It is a word, not the sidebar's sentence: the header shares its line
+    /// with the route's title.
+    func testTheRouteHeaderStatesTheLockInOneWord() async {
+        let session = EditorSession()
+        XCTAssertEqual(session.lockWord, "Lock unknown", "an unanswered lock state fails closed and says so")
+
+        await session.startDemo(.temper)
+        XCTAssertEqual(session.lockWord, "Unlocked")
+
+        let locked = EditorSession()
+        await locked.startDemo(.lockedTemper)
+        XCTAssertEqual(locked.lockWord, "Locked")
+    }
+
+    // MARK: - The document rail
+
+    /// The rail starts open, and the one toggle is the only way it moves.
+    func testTheDocumentRailStartsOpenAndCollapsesOnTheOneToggle() async {
+        let session = EditorSession()
+        await session.startDemo(.temper)
+
+        XCTAssertFalse(session.isDocumentRailCollapsed, "a session opens with the rail showing")
+
+        session.toggleDocumentRail()
+        XCTAssertTrue(session.isDocumentRailCollapsed)
+
+        session.toggleDocumentRail()
+        XCTAssertFalse(session.isDocumentRailCollapsed)
+    }
+
+    /// "The collapse state is per session" (spec, Implementation Decisions): a
+    /// route change, a re-read or an unlock must not restore the rail, because the
+    /// person put it away and the shell should not undo that while they work.
+    func testTheCollapseHoldsThroughReadsAndAnUnlock() async {
+        let session = EditorSession()
+        await session.startDemo(.lockedTemper)
+        session.toggleDocumentRail()
+        XCTAssertTrue(session.isDocumentRailCollapsed)
+
+        // The two facts that re-run every route's load in a live session.
+        session.documentStateDidChange()
+        await session.runSyntheticUnlock()
+
+        XCTAssertEqual(session.lockState, .unlocked)
+        XCTAssertTrue(
+            session.isDocumentRailCollapsed,
+            "a read or an unlock is not a reason to undo the person's layout choice"
+        )
+    }
+
+    /// …and it does not outlive the session it belonged to: a different keyboard is
+    /// a different editor, and a rail left collapsed from the last one would be a
+    /// preference nobody chose for this one.
+    func testANewSessionStartsWithTheRailOpen() async {
+        let session = EditorSession()
+        await session.startDemo(.temper)
+        session.toggleDocumentRail()
+        XCTAssertTrue(session.isDocumentRailCollapsed)
+
+        session.leave()
+        XCTAssertFalse(session.isDocumentRailCollapsed, "leaving the editor puts the rail back")
+
+        await session.startDemo(.temper)
+        XCTAssertFalse(session.isDocumentRailCollapsed)
+    }
+}

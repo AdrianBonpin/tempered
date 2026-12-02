@@ -40,11 +40,26 @@ enum EditorSidebarSection: String, CaseIterable, Identifiable, Sendable {
     /// neither lists routes. The Editor section lists `AppRoute.allCases`, which
     /// is what makes ticket 16's Keyboard Test a route case rather than a fourth
     /// section.
+    ///
+    /// This is **every** route the section owns; which of them a given session draws is
+    /// `drawn(under:)` (through `SidebarRoutes`), because the Keyboard Test is absent — not
+    /// disabled — where it is meaningless.
     var routes: [AppRoute] {
         switch self {
         case .session, .profiles: []
         case .editor: AppRoute.allCases
         }
+    }
+
+    /// The rows this section draws for a session that offers `keyboardTest`.
+    ///
+    /// The difference between a row that is *disabled* and a row that is not drawn is the
+    /// difference between "your keyboard cannot do this" (Combos on stock ZMK — you can
+    /// flash the fork) and "there is nothing here to do" (a Keyboard Test in Demo Mode:
+    /// there is no HID device to test, and the banner rule forbids pretending there is).
+    /// So the Keyboard Test is filtered out rather than greyed out, and nothing else is.
+    func drawn(under keyboardTest: KeyboardTestOffer) -> [AppRoute] {
+        routes.filter { $0 != .keyboardTest || keyboardTest.isOffered }
     }
 
     /// Whether the sidebar draws this section yet.
@@ -57,5 +72,51 @@ enum EditorSidebarSection: String, CaseIterable, Identifiable, Sendable {
         case .session, .editor: true
         case .profiles: false
         }
+    }
+}
+
+/// What the sidebar draws for one session, and where a selection may land — one value,
+/// because the two questions must be answered the same way.
+///
+/// Two gates decide a row, and they are different gates:
+///
+/// | gate | question | answer |
+/// | --- | --- | --- |
+/// | `RouteAvailability` | can this keyboard do it? | a row, disabled, with the reason |
+/// | `KeyboardTestOffer` | does it exist in this session? | no row at all |
+///
+/// Keeping both here rather than in the view is what stops the three ways they can drift:
+/// a route drawn but not selectable, a selection that survives into a session that no
+/// longer offers it, and a disabled row whose explanation goes unread. `selected(_:)` is
+/// the same answer applied to a click, so a stale selection (a route `@State` that outlived
+/// a reconnect) lands somewhere legal instead of on a pane that cannot work.
+struct SidebarRoutes: Equatable, Sendable {
+    /// Both gates, in one value: the probed capabilities and the session's Keyboard Test
+    /// offer travel together, because the sidebar has to ask both about every row.
+    let availability: RouteAvailability
+
+    /// Whether the Keyboard Test exists in this session — read from `availability`, so the
+    /// row and the enablement cannot hold two different answers.
+    var keyboardTest: KeyboardTestOffer { availability.keyboardTest }
+
+    /// Whether the route has a row in this session.
+    func draws(_ route: AppRoute) -> Bool {
+        route != .keyboardTest || keyboardTest.isOffered
+    }
+
+    /// The rows one section draws, in order.
+    func rows(in section: EditorSidebarSection) -> [AppRoute] {
+        section.drawn(under: keyboardTest)
+    }
+
+    /// Whether the row draws **and** may be opened.
+    func isSelectable(_ route: AppRoute) -> Bool {
+        draws(route) && availability.isEnabled(route)
+    }
+
+    /// Where a requested selection lands: the route itself when it is selectable, and the
+    /// Keymap — the one route every keyboard has and every session draws — otherwise.
+    func selected(_ requested: AppRoute) -> AppRoute {
+        isSelectable(requested) ? requested : .keymap
     }
 }

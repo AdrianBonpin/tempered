@@ -31,6 +31,23 @@ struct RouteDetailView: View {
                     KeymapRouteView(session: session)
                 }
 
+            // The Keyboard Test is not a protocol surface at all (ADR 0004): it reads this
+            // Mac's HID devices, so it has no capability gate and no closed card of its
+            // own. It is either offered by the session, or it is not drawn at all
+            // (`KeyboardTestOffer`).
+            case .keyboardTest:
+                if session.keyboardTestOffer.isOffered {
+                    KeyboardTestView(session: session)
+                } else {
+                    // Unreachable through the sidebar, which does not draw the row; said
+                    // rather than left blank in case a selection outlives its session.
+                    scrollable {
+                        Text("The Keyboard Test is not offered in this session.")
+                            .temperCaption()
+                            .accessibilityIdentifier("detail.unavailable")
+                    }
+                }
+
             case .combos, .behaviours:
                 scrollable {
                     if let unavailability {
@@ -116,6 +133,9 @@ struct RouteDetailView: View {
         case .keymap: "keymap.get_keymap"
         case .combos: "combos.get_combos"
         case .behaviours: "behaviors.get_custom_behaviors"
+        // No request: this route is deliberately outside the wire. The line says what it
+        // reads instead, so the header never implies an RPC that does not exist.
+        case .keyboardTest: "IOHIDManager · observer only"
         }
     }
 

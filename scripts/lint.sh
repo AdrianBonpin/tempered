@@ -88,9 +88,58 @@ else
     done < <(grep -oE '"[A-Za-z][A-Za-z0-9]*UITests/[A-Za-z0-9_]+"' "$FLOWS" | tr -d '"')
 fi
 
+# ---------------------------------------------------------------------------
+# 4. The Keyboard Test never seizes a device, and its decisions never see IOKit.
+# ---------------------------------------------------------------------------
+# Ticket 16's two hard rules, as greps rather than as memories.
+#
+# `kIOHIDOptionsTypeSeizeDevice` is the one flag that would let Tempered take a
+# keyboard from the person using it; ADR 0004 settles that it must not exist. A
+# surfaced grep is what makes "observer only" true after the next refactor, not just
+# today: the flag cannot be added without deleting this rule first.
+while IFS= read -r violation; do
+    [[ -z "$violation" ]] && continue
+    fail "the Keyboard Test must never seize a device (ADR 0004: observer only): $violation"
+# Comment lines are ignored so the rule can be explained where it matters — the rule
+# bans the flag in code, and every mention of it in the tree today is prose saying why
+# it is absent.
+done < <(grep -rn "kIOHIDOptionsTypeSeizeDevice" "$REPO_ROOT/Sources" \
+    | grep -vE ':[0-9]+:[[:space:]]*//' || true)
+
+# The decision layer is pure: every verdict the key test renders (consent, scoping,
+# capture, glow, inferred layer, unobservable bindings) is a value a unit test drives
+# with the IOKit driver absent. A decision file that imported IOKit or IOKit.hid could
+# not be tested that way, so the imports are refused here rather than discovered in a
+# review. The driver itself — `IOKitHIDObserver` — is the one file allowed to import
+# them, and it decides nothing.
+PURE_KEYTEST_FILES=(
+    "Sources/Tempered/KeyTest/KeyTestUsage.swift"
+    "Sources/Tempered/KeyTest/KeyTestBindingIndex.swift"
+    "Sources/Tempered/KeyTest/KeyTestGlow.swift"
+    "Sources/Tempered/KeyTest/KeyTestUnobservable.swift"
+    "Sources/Tempered/KeyTest/KeyTestLayerInference.swift"
+    "Sources/Tempered/KeyTest/KeyTestCapture.swift"
+    "Sources/Tempered/KeyTest/KeyTestScope.swift"
+    "Sources/Tempered/KeyTest/KeyTestState.swift"
+    "Sources/Tempered/KeyTest/KeyTestPresentation.swift"
+    "Sources/Tempered/KeyTest/InputMonitoringConsent.swift"
+    "Sources/Tempered/KeyTest/HIDObservation.swift"
+)
+for file in "${PURE_KEYTEST_FILES[@]}"; do
+    path="$REPO_ROOT/$file"
+    if [[ ! -f "$path" ]]; then
+        fail "expected the key-test decision file at $file"
+        continue
+    fi
+    while IFS= read -r violation; do
+        [[ -z "$violation" ]] && continue
+        fail "$file must import no IOKit — the decisions are tested with the HID driver absent (found: ${violation#*:})"
+    done < <(grep -nE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]+(IOKit|IOKit\.hid|AppKit|CoreBluetooth)' "$path" || true)
+done
+
 if (( failures > 0 )); then
     echo "lint: $failures violation(s)" >&2
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the five critical flows resolve"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the five critical flows resolve, the Keyboard Test never seizes and its decisions import no IOKit"

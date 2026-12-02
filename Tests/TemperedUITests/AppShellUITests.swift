@@ -236,6 +236,89 @@ final class AppShellUITests: XCTestCase {
         XCTAssertTrue(startDemo.isEnabled, "an empty failure block must not disable the screen's primary action")
     }
 
+    // MARK: - Criteria 1 and 2: Your Keyboard leads, Demo is one compact card
+
+    /// The screen's shape: the real transports first, Demo underneath as a single
+    /// compact card whose three personas are behind a picker beside one button.
+    ///
+    /// The order is asserted by the two sections' frames, because that is the only
+    /// way a rendering test can see it; the card's *content* is asserted on the
+    /// identifiers `DemoCard` gives it, and the persona rows it replaced are
+    /// asserted **gone** — a test that only checked the picker exists would pass on
+    /// a screen that grew the picker without losing the list.
+    @MainActor
+    func testYourKeyboardLeadsAndTheDemoCardIsOneCompactLine() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let keyboardHeader = app.staticTexts["connect.transports.header"]
+        XCTAssertTrue(waitUntilExists(keyboardHeader, timeout: 30), "the real transports must be on the first screen")
+        if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
+        XCTAssertEqual(string(keyboardHeader), "YOUR KEYBOARD")
+
+        let demoCopy = app.staticTexts["connect.demo.copy"]
+        XCTAssertTrue(demoCopy.exists, "the demo card must still say what it is")
+        XCTAssertEqual(string(app.staticTexts["connect.demo.eyebrow"]), "DEMO MODE")
+
+        // Criterion 1: Your Keyboard above Demo. The BLE panel's own status pill is
+        // the transports section's first element and the copy is the card's, so
+        // their frames answer the question without depending on a scroll position.
+        let bleStatus = app.staticTexts["connect.transport.ble.status"]
+        XCTAssertTrue(bleStatus.exists)
+        XCTAssertLessThan(
+            bleStatus.frame.minY, demoCopy.frame.minY,
+            "the keyboard section must render above the demo card"
+        )
+        XCTAssertLessThan(
+            keyboardHeader.frame.minY, demoCopy.frame.minY,
+            "the YOUR KEYBOARD heading must render above the demo card"
+        )
+
+        // Criterion 2: one line of copy. A single sentence, no wrap in the string,
+        // and short enough to be the line the card spends rather than a paragraph.
+        let copy = string(demoCopy)
+        XCTAssertFalse(copy.isEmpty)
+        XCTAssertFalse(copy.contains("\n"), "the card's copy is one line: got \(copy)")
+        XCTAssertLessThan(copy.count, 90, "the card's copy is a line, not the paragraph the persona rows were: got \(copy)")
+
+        // …and no three-row persona list: the rows are gone, and their copy with
+        // them.
+        for id in ["temper", "locked-temper", "stock-zmk"] {
+            XCTAssertFalse(
+                app.buttons["connect.persona.\(id)"].exists,
+                "the persona rows were replaced by the picker; connect.persona.\(id) must be gone"
+            )
+        }
+        for option in ["Temper, freshly booted", "Stock ZMK Studio"] {
+            XCTAssertFalse(app.staticTexts[option].exists, "\(option) belongs behind the picker, not on the card")
+        }
+
+        // The personas are still all reachable — one picker, then one button.
+        let picker = app.popUpButtons[UITestSupport.demoPersonaPicker]
+        XCTAssertTrue(waitUntilExists(picker, timeout: 10), "the personas must be one picker on the card")
+        XCTAssertTrue(picker.isEnabled)
+        XCTAssertEqual(picker.value as? String, "Temper", "the picker starts on the Temper persona")
+
+        let startDemo = app.buttons[UITestSupport.demoStart]
+        XCTAssertTrue(startDemo.exists, "the card offers its one button")
+        XCTAssertTrue(startDemo.isEnabled)
+        XCTAssertEqual(startDemo.label, "Enter Demo Mode")
+        XCTAssertGreaterThan(
+            startDemo.frame.minX, picker.frame.minX,
+            "the picker sits beside the button"
+        )
+
+        // Every persona is in the picker, by the title the picker shows it under.
+        picker.click()
+        for title in ["Temper", "Temper, freshly booted", "Stock ZMK Studio"] {
+            XCTAssertTrue(
+                waitUntilExists(app.menuItems[title], timeout: 10),
+                "the picker must offer \(title)"
+            )
+        }
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+    }
+
     // MARK: - Criteria 2 and 4: Demo Mode runs the shell under a banner
     // (and leaving it is the second half of the same click)
 
@@ -330,10 +413,12 @@ final class AppShellUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let lockedPersona = app.buttons["connect.persona.locked-temper"]
-        XCTAssertTrue(waitUntilExists(lockedPersona, timeout: 30))
-        lockedPersona.click()
-        app.buttons["connect.demo.start"].click()
+        XCTAssertTrue(waitUntilExists(app.buttons[UITestSupport.demoStart], timeout: 30))
+        XCTAssertTrue(
+            chooseDemoPersona("Temper, freshly booted", in: app),
+            "the picker must be able to choose the locked Temper"
+        )
+        app.buttons[UITestSupport.demoStart].click()
 
         let title = app.staticTexts["lock.modal.title"]
         XCTAssertTrue(waitUntilExists(title, timeout: 30), "a locked session must open the unlock modal")
@@ -373,10 +458,12 @@ final class AppShellUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let stockPersona = app.buttons["connect.persona.stock-zmk"]
-        XCTAssertTrue(waitUntilExists(stockPersona, timeout: 30))
-        stockPersona.click()
-        app.buttons["connect.demo.start"].click()
+        XCTAssertTrue(waitUntilExists(app.buttons[UITestSupport.demoStart], timeout: 30))
+        XCTAssertTrue(
+            chooseDemoPersona("Stock ZMK Studio", in: app),
+            "the picker must be able to choose the stock ZMK Studio persona"
+        )
+        app.buttons[UITestSupport.demoStart].click()
 
         XCTAssertTrue(waitUntilExists(app.staticTexts["demo.banner"], timeout: 30))
 

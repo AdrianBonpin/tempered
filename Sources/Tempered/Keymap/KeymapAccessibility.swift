@@ -35,6 +35,12 @@ struct KeycapAccessibility: Equatable, Sendable {
     let label: String
 
     /// The binding, in the device's own spelling: `A, MT LGUI, Mod Tap`.
+    ///
+    /// A layer key's value also carries the mark the canvas draws —
+    /// `ESC, LT CTL, Layer Tap, holds CTL open while held` — because the mark is a
+    /// fact about the binding (a rebind takes the behaviour, and the mark with it), and
+    /// this attribute is where the binding lives. A VoiceOver user hears the same
+    /// warning a sighted one sees.
     let value: String
 
     /// What activating the key does, in one sentence.
@@ -44,13 +50,26 @@ struct KeycapAccessibility: Equatable, Sendable {
     ///
     /// Membership is a fact, not a menu of dead entries: a key with no predecessor
     /// in row order does not offer "Previous key", and only a selected key offers
-    /// "Clear selection".
+    /// "Clear selection". It never depends on `marker`: a marked key offers exactly
+    /// the actions an unmarked one does, which is what "the marker warns, it never
+    /// blocks" means in code.
     let actions: [KeycapAction]
+
+    /// The layer-switch mark this key carries, or `nil` when its binding does not
+    /// switch layers. Readable, not only spoken: a view draws the badge from it, and
+    /// the value above is derived from it.
+    let marker: LayerSwitchMarker?
 
     /// The hint every keycap carries.
     static let hintText = "Selects this key and opens the Behaviour Picker for it."
 
-    init(position: Int, binding: String, isSelected: Bool, rowOrder: KeymapRowOrder) {
+    init(
+        position: Int,
+        binding: String,
+        isSelected: Bool,
+        rowOrder: KeymapRowOrder,
+        marker: LayerSwitchMarker? = nil
+    ) {
         let row = rowOrder.row(containing: position)
         let rowCount = rowOrder.rows.count
         if let row, rowCount > 0 {
@@ -58,8 +77,13 @@ struct KeycapAccessibility: Equatable, Sendable {
         } else {
             label = "Key \(position)"
         }
-        value = binding
+        if let marker {
+            value = binding.isEmpty ? marker.spokenNote : "\(binding), \(marker.spokenNote)"
+        } else {
+            value = binding
+        }
         hint = Self.hintText
+        self.marker = marker
         actions = KeycapAction.offered(
             position: position,
             isSelected: isSelected,

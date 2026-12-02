@@ -63,6 +63,18 @@ enum BindingLabel {
         let second = render(binding.param2, kind: secondKind, layerNames: layerNames)
         let abbreviation = abbreviate(descriptor.displayName)
 
+        // A usage the catalogue cannot name is "Unknown usage" on the big line and
+        // its raw value on the small one — hex is never the primary label, and the
+        // value the device sent is never lost.
+        let technicalDetail = [
+            (binding.param1, firstKind),
+            (binding.param2, secondKind),
+        ]
+        .compactMap { value, kind in
+            kind == .usage && value != 0 ? HIDUsageName.technical(value) : nil
+        }
+        .joined(separator: " ")
+
         let primary: String
         let secondary: String?
         // A parameter only earns the big line when it is a key or a layer. An
@@ -95,7 +107,7 @@ enum BindingLabel {
             }
         }
 
-        var spoken = primary
+        var spoken = technicalDetail.isEmpty ? primary : "\(primary) \(technicalDetail)"
         if let secondary {
             spoken += ", \(secondary)"
         }
@@ -104,6 +116,7 @@ enum BindingLabel {
         return KeycapLabel(
             primary: primary,
             secondary: secondary,
+            technicalDetail: technicalDetail.isEmpty ? nil : technicalDetail,
             spokenBinding: spoken,
             accessibility: "Key \(position), \(spoken)"
         )
@@ -123,7 +136,7 @@ enum BindingLabel {
         case .none:
             return nil
         case .usage:
-            return value == 0 ? nil : HIDUsageName.short(value)
+            return value == 0 ? nil : HIDUsageName.label(value)
         case .layer:
             return layerNames[value] ?? "L\(value)"
         case .number:
@@ -172,6 +185,22 @@ struct KeycapLabel: Equatable, Sendable {
     /// The small line above it: how it does it, when there is more to say.
     let secondary: String?
 
+    /// The raw value of a usage the catalogue cannot name — `0xA5`, `0x700A5` —
+    /// for the technical micro copy beside "Unknown usage". `nil` whenever every
+    /// usage in the binding has a name, which is the ordinary case.
+    ///
+    /// A `var` with a default so a label that carries no such value needs no
+    /// argument for it.
+    var technicalDetail: String? = nil
+
+    /// The small line, in full: the behaviour beside the technical detail when
+    /// there is one (`KP 0x700A5`), and `nil` when the key has nothing to say there.
+    /// This is the one line a keycap draws under the big one.
+    var microCopy: String? {
+        let parts = [secondary, technicalDetail].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
     /// The binding in words, without the key's identity: `Q, KP, Key Press`.
     let spokenBinding: String
 
@@ -218,19 +247,42 @@ struct BehaviourDescriptor: Equatable, Sendable {
 
 /// HID usage values, named the way the keymap world names them.
 ///
-/// Two spellings arrive on the wire (see `HIDUsage`): a **page-prefixed** usage,
-/// `page << 16 | id`, which is what ZMK firmware sends — `0x70014` for `&kp Q` —
-/// and a **bare** id, which is what the Synthetic Temper sends — `0x14` for the
-/// same key. Both are read here, and both name the key the same way: the page is
-/// decoded from the value and the id inside it is what gets looked up.
+/// A keycode arrives on the wire in three spellings (see `HIDUsage`), and all
+/// three are read here:
 ///
-/// Bare ids are split by page exactly as the protocol's own parameter metadata
-/// splits them: at or below `keyboardMax` (0xE7) a usage is on the keyboard page,
-/// above it on the consumer page. That split is what keeps `0xE9` (Volume Up,
-/// consumer) from being read as a modifier, and it is only needed for the bare
-/// spelling — a page-prefixed value says which page it is on.
+/// | spelling | example | what writes it |
+/// | --- | --- | --- |
+/// | page-prefixed | `0x70014` for `&kp Q` | ZMK firmware |
+/// | bare | `0x14` for the same key | the Synthetic Temper |
+/// | modifier-wrapped | `0x0207001E` for `&kp EXCL` | any keymap using `LS(…)` |
 ///
-/// Each usage has **two** spellings, and both come from the same table row:
+/// The tables themselves are `KeycodeCatalogue`: one row per keycode ZMK
+/// publishes, with a short and a plain spelling. This type is the lookup in front
+/// of them — it decides what a value *means* — and it does three things the
+/// tables cannot do on their own.
+///
+/// **It decodes the page.** A page-prefixed value says where it lives; a bare one
+/// does not, and ZMK's pages overlap (`0xE2` is Left Alt and Mute, `0x70` is F21
+/// and Brightness Down, `0xE9` is ZMK's Stop extension and Volume Up). A bare id
+/// is therefore resolved against the flat numbering's own consumer ids
+/// (`KeycodeCatalogue.bareConsumerIDs`) and the keyboard page otherwise — never
+/// by "whichever table happens to have it", which would read a bare `0xE9` as
+/// Stop once the keyboard page carries ZMK's full set.
+///
+/// **It decodes the modifiers.** ZMK wraps a keycode in modifier bits above the
+/// page (`APPLY_MODS`), and publishes 24 shifted aliases — `EXCLAMATION` *is*
+/// `LS(NUMBER_1)`. Shift plus a key the tables have an alias for reads as the
+/// character it types (`!`, `Exclamation Mark`); any other wrapping reads as the
+/// keymap's own form (`LS(1)`) and as words (`Left Shift + 1`).
+///
+/// **It says so when it cannot name a usage.** An unnamed usage is "Unknown
+/// usage" — never a bare hex value as the primary label — with the value the
+/// device sent kept as the *technical* spelling (`technical(_:)`), which is what
+/// a tooltip or a micro-copy line shows beside it. `short`/`plain` still return
+/// that hex, because they are the technical spelling rather than the label;
+/// `label`/`sentence` are the two readers' forms and never hex.
+///
+/// Each usage has **two** spellings, and both come from the same catalogue row:
 ///
 /// | spelling | reader | `0x2C` |
 /// | --- | --- | --- |
@@ -241,9 +293,9 @@ struct BehaviourDescriptor: Equatable, Sendable {
 /// because inside a key a monospaced face carries meaning rather than style and a
 /// long name does not fit. The plain forms are the words a sentence uses —
 /// "Space", "Left GUI", "Volume Up" — and they are a *second column of the same
-/// table*, not a second decoder: page, id and the hex fallback all stay here, so
-/// a page-prefixed `0x7002C`, a bare `0x2C` and an unknown `0x9F` read identically
-/// in both spellings.
+/// table*, not a second decoder: page, id and the fallback all stay here, so a
+/// page-prefixed `0x7002C`, a bare `0x2C` and a wrapped `0x0207002C` read
+/// identically in both spellings.
 enum HIDUsageName {
     /// One usage's two names.
     ///
@@ -258,54 +310,94 @@ enum HIDUsageName {
         let plain: String
     }
 
-    /// The short name for a usage, or its hex value when the table does not know
-    /// it. Never invents a name: an unrecognised usage the device sent is shown
-    /// as the number it is — the whole value, page prefix included, because that
-    /// is what the device sent.
+    /// What a usage the catalogue cannot name is called, in every place a label
+    /// is drawn or spoken. The raw value rides beside it as technical micro copy
+    /// (`technical(_:)`); hex is never the primary label.
+    static let unknownUsage = "Unknown usage"
+
+    /// The short name for a usage, or its hex value when the catalogue does not
+    /// know it. Never invents a name: an unrecognised usage the device sent is
+    /// shown as the number it is — the whole value, page prefix included, because
+    /// that is what the device sent.
+    ///
+    /// This is the **technical** spelling. A label draws `primary(_:)` instead.
     static func short(_ usage: UInt32) -> String {
         if let spelling = spelling(of: usage) {
             return spelling.short
         }
-        return String(format: "0x%02X", usage)
+        return hex(usage)
     }
 
     /// The plain-English name for a usage, with the same page decoding and the
     /// same honest fallback as `short`: an unknown usage is its hex value, never
     /// an empty string and never a guess.
     static func plain(_ usage: UInt32) -> String {
-        spelling(of: usage)?.plain ?? short(usage)
+        spelling(of: usage)?.plain ?? hex(usage)
     }
 
-    /// Whether the table names this usage at all — for tests, and for anything
-    /// that wants to distinguish "named" from "shown as hex".
+    /// What a **keycap** calls this usage: its short name, or `unknownUsage` when
+    /// the catalogue cannot name it. Never hex — a keycap reading `0x700E8` is
+    /// the defect this catalogue exists to end.
+    static func label(_ usage: UInt32) -> String {
+        spelling(of: usage)?.short ?? unknownUsage
+    }
+
+    /// What a **sentence** calls this usage: its plain name, or `unknownUsage`
+    /// when the catalogue cannot name it. Never hex, for the same reason.
+    static func sentence(_ usage: UInt32) -> String {
+        spelling(of: usage)?.plain ?? unknownUsage
+    }
+
+    /// The value the device sent, when the catalogue cannot name it, and `nil`
+    /// when it can — the technical micro copy that rides beside `label(_:)` and
+    /// never replaces it.
+    static func technical(_ usage: UInt32) -> String? {
+        spelling(of: usage) == nil ? hex(usage) : nil
+    }
+
+    /// Whether the catalogue names this usage at all — for tests, and for
+    /// anything that wants to distinguish "named" from "shown as hex".
     static func isNamed(_ usage: UInt32) -> Bool {
         spelling(of: usage) != nil
     }
 
-    /// The table row for `usage`, in whichever spelling the device sent it.
+    /// The catalogue row for `usage`, in whichever spelling the device sent it:
+    /// page-prefixed, bare, or modifier-wrapped.
     ///
     /// A page this client has no names for yields nothing rather than a masked
     /// guess: naming `0x10009` from the keyboard page's tables would name a key
     /// the device never sent.
     private static func spelling(of usage: UInt32) -> Spelling? {
-        let id = HIDUsage.id(of: usage)
-        switch HIDUsage.page(of: usage) {
-        case 0:
-            // Bare: the id alone, split by the metadata's own page maxima.
-            return keyboardSpellings[id] ?? consumerSpellings[id]
-        case HIDUsage.keyboardPage:
-            return keyboardSpellings[id]
-        case HIDUsage.consumerPage:
-            return consumerSpellings[id]
-        default:
+        let modifiers = HIDUsage.modifiers(of: usage)
+        let base = HIDUsage.strippingModifiers(usage)
+
+        guard modifiers != 0 else {
+            return KeycodeCatalogue.entry(for: base)?.spelling
+        }
+
+        // Shift plus a key ZMK publishes a shifted alias for *is* that alias:
+        // `LS(NUMBER_1)` and `EXCLAMATION` are one keycode in ZMK's own headers,
+        // so it reads as `!` rather than as `LS(1)`.
+        if modifiers == HIDModifier.leftShift.rawValue,
+           let alias = KeycodeCatalogue.shifted[HIDUsage.id(of: base)] {
+            return alias
+        }
+
+        // Any other wrapping reads as the wrapping plus the key it wraps.
+        guard let wrapped = KeycodeCatalogue.entry(for: base)?.spelling else {
             return nil
         }
+        let names = HIDModifier.spellings(of: modifiers)
+        return Spelling(
+            short: "\(names.short)(\(wrapped.short))",
+            plain: "\(names.plain) + \(wrapped.plain)"
+        )
     }
 
-    /// One spelling for both readers — a letter or a digit is written the same in
-    /// a keycap and in a sentence.
-    private static func same(_ name: String) -> Spelling {
-        Spelling(short: name, plain: name)
+    /// The whole value as the device sent it, upper-case and page prefix
+    /// included: `0x9F`, `0x7009F`, `0x10009`.
+    private static func hex(_ usage: UInt32) -> String {
+        String(format: "0x%02X", usage)
     }
 
     /// HID Usage Tables, keyboard/keypad page (0x07), as the keycap writes them.
@@ -318,95 +410,16 @@ enum HIDUsageName {
         consumerSpellings.mapValues(\.short)
     }
 
-    /// HID Usage Tables, keyboard/keypad page (0x07). Only the entries a ZMK
-    /// keymap can bind, which is the whole of what `dt-bindings/zmk/keys.h`
-    /// names.
+    /// HID Usage Tables, keyboard/keypad page (0x07), by id — the whole of what
+    /// ZMK's `dt-bindings/zmk/keys.h` names on it, including the keypad, F13–F24,
+    /// the locks, and ZMK's own 0xE8–0xFB extensions.
     ///
     /// Not `private` because `BehaviourParameterEditor` offers these usages by
     /// name; the keycap-facing dictionaries above are derived from this table so
     /// nothing can list one set of keys and name them from another.
-    static let keyboardSpellings: [UInt32: Spelling] = [
-        // Letters.
-        0x04: same("A"), 0x05: same("B"), 0x06: same("C"), 0x07: same("D"),
-        0x08: same("E"), 0x09: same("F"), 0x0A: same("G"), 0x0B: same("H"),
-        0x0C: same("I"), 0x0D: same("J"), 0x0E: same("K"), 0x0F: same("L"),
-        0x10: same("M"), 0x11: same("N"), 0x12: same("O"), 0x13: same("P"),
-        0x14: same("Q"), 0x15: same("R"), 0x16: same("S"), 0x17: same("T"),
-        0x18: same("U"), 0x19: same("V"), 0x1A: same("W"), 0x1B: same("X"),
-        0x1C: same("Y"), 0x1D: same("Z"),
+    static let keyboardSpellings: [UInt32: Spelling] = KeycodeCatalogue.keyboardSpellings
 
-        // Digits, in keyboard order.
-        0x1E: same("1"), 0x1F: same("2"), 0x20: same("3"), 0x21: same("4"),
-        0x22: same("5"), 0x23: same("6"), 0x24: same("7"), 0x25: same("8"),
-        0x26: same("9"), 0x27: same("0"),
-
-        // Whitespace and editing.
-        0x28: .init(short: "ENT", plain: "Enter"),
-        0x29: .init(short: "ESC", plain: "Escape"),
-        0x2A: .init(short: "BSPC", plain: "Backspace"),
-        0x2B: .init(short: "TAB", plain: "Tab"),
-        0x2C: .init(short: "SPC", plain: "Space"),
-        0x49: .init(short: "INS", plain: "Insert"),
-        0x4A: .init(short: "HOME", plain: "Home"),
-        0x4B: .init(short: "PGUP", plain: "Page Up"),
-        0x4C: .init(short: "DEL", plain: "Delete"),
-        0x4D: .init(short: "END", plain: "End"),
-        0x4E: .init(short: "PGDN", plain: "Page Down"),
-
-        // Punctuation, named as HID Usage Tables names it rather than as a glyph:
-        // a sentence that contained a bare `[` would read as a typo.
-        0x2D: .init(short: "-", plain: "Minus"),
-        0x2E: .init(short: "=", plain: "Equals"),
-        0x2F: .init(short: "[", plain: "Left Bracket"),
-        0x30: .init(short: "]", plain: "Right Bracket"),
-        0x31: .init(short: "\\", plain: "Backslash"),
-        0x32: .init(short: "#", plain: "Number Sign"),
-        0x33: .init(short: ";", plain: "Semicolon"),
-        0x34: .init(short: "'", plain: "Apostrophe"),
-        0x35: .init(short: "`", plain: "Grave Accent"),
-        0x36: .init(short: ",", plain: "Comma"),
-        0x37: .init(short: ".", plain: "Period"),
-        0x38: .init(short: "/", plain: "Slash"),
-
-        // The one lock key a keymap binds.
-        0x39: .init(short: "CAPS", plain: "Caps Lock"),
-
-        // Function row and its neighbours.
-        0x3A: same("F1"), 0x3B: same("F2"), 0x3C: same("F3"), 0x3D: same("F4"),
-        0x3E: same("F5"), 0x3F: same("F6"), 0x40: same("F7"), 0x41: same("F8"),
-        0x42: same("F9"), 0x43: same("F10"), 0x44: same("F11"), 0x45: same("F12"),
-        0x46: .init(short: "PRTSC", plain: "Print Screen"),
-        0x47: .init(short: "SLCK", plain: "Scroll Lock"),
-        0x48: .init(short: "PAUSE", plain: "Pause"),
-
-        // Navigation.
-        0x4F: .init(short: "RIGHT", plain: "Right Arrow"),
-        0x50: .init(short: "LEFT", plain: "Left Arrow"),
-        0x51: .init(short: "DOWN", plain: "Down Arrow"),
-        0x52: .init(short: "UP", plain: "Up Arrow"),
-
-        // Modifiers — the keyboard page's last entries, and its end (0xE7).
-        0xE0: .init(short: "LCTRL", plain: "Left Control"),
-        0xE1: .init(short: "LSHFT", plain: "Left Shift"),
-        0xE2: .init(short: "LALT", plain: "Left Alt"),
-        0xE3: .init(short: "LGUI", plain: "Left GUI"),
-        0xE4: .init(short: "RCTRL", plain: "Right Control"),
-        0xE5: .init(short: "RSHFT", plain: "Right Shift"),
-        0xE6: .init(short: "RALT", plain: "Right Alt"),
-        0xE7: .init(short: "RGUI", plain: "Right GUI"),
-    ]
-
-    /// HID Usage Tables, consumer page (0x0C), which ZMK binds for media and
-    /// brightness.
-    static let consumerSpellings: [UInt32: Spelling] = [
-        0x6F: .init(short: "BRI+", plain: "Brightness Up"),
-        0x70: .init(short: "BRI-", plain: "Brightness Down"),
-        0xB5: .init(short: "NEXT", plain: "Next Track"),
-        0xB6: .init(short: "PREV", plain: "Previous Track"),
-        0xB7: .init(short: "STOP", plain: "Stop"),
-        0xCD: .init(short: "PLAY", plain: "Play/Pause"),
-        0xE2: .init(short: "MUTE", plain: "Mute"),
-        0xE9: .init(short: "VOL+", plain: "Volume Up"),
-        0xEA: .init(short: "VOL-", plain: "Volume Down"),
-    ]
+    /// HID Usage Tables, consumer page (0x0C), which ZMK binds for media,
+    /// brightness, and the consumer-page controls it names.
+    static let consumerSpellings: [UInt32: Spelling] = KeycodeCatalogue.consumerSpellings
 }

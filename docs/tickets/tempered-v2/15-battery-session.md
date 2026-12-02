@@ -9,8 +9,8 @@
 **Seams:** Battery decisions — pure logic above CoreBluetooth (the scan-filter pattern): multi-instance enumeration, honest-absence copy, the 0%-ambiguity handling, and the never-connect-to-poll gate are all unit-tested with the radio absent; misses real radio behavior, confirmed manually on hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/42
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] During a BLE session the Session section shows the keyboard's battery level, read on demand, with the read sequenced so the Studio channel is provably undisturbed.
 - [ ] Multiple Battery Service instances are enumerated and rendered distinctly (the keyboard's own level and each proxy half), never "first characteristic wins".

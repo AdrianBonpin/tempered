@@ -40,8 +40,9 @@ final class UITestLaunchTests: XCTestCase {
     }
 
     func testEachConnectScreenPersonaCanBeAskedFor() {
-        // The ids are the connect screen's own: `connect.persona.<id>`. Pinned
-        // here so a renamed persona breaks a unit test rather than a slow UI run.
+        // The ids are the connect screen's own: the demo card's picker tags its
+        // rows with them (`DemoCard.pickerIdentifier`). Pinned here so a renamed
+        // persona breaks a unit test rather than a slow UI run.
         for option in DemoDeviceOption.all {
             XCTAssertEqual(
                 UITestLaunch.demoOption(arguments: [demoFlag, option.id]),

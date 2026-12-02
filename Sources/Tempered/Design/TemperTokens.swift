@@ -48,8 +48,20 @@ enum TemperColorRole: String, CaseIterable, Sendable {
     /// The accent under the pointer.
     case accentHover
 
-    /// The accent as text or iconography, bright enough on a dark canvas.
+    /// The accent as text or iconography, bright enough to be read at the
+    /// 10–12 pt scale on the surface it sits on.
     case accentMuted
+
+    /// Text and iconography drawn *on* an `accent` fill — the primary button's
+    /// label, and nothing else.
+    ///
+    /// Not one of gridline's tokens: its set has no accent-foreground value, so
+    /// this one is Tempered's own and is marked as such rather than smuggled in.
+    /// No new colour is invented — the value is `#FAFAFA`, the palette's own
+    /// lightest step, which is what dark already drew its primary label in. See
+    /// [docs/design-tokens.md](../../../docs/design-tokens.md#contrast) for the
+    /// pair that forced it.
+    case onAccent
 }
 
 /// One colour token's raw value.
@@ -98,6 +110,7 @@ struct TemperPalette: Sendable, Equatable {
     let accent: TemperRGB
     let accentHover: TemperRGB
     let accentMuted: TemperRGB
+    let onAccent: TemperRGB
 
     /// Look-up by role, so a view can take a role rather than a member name.
     func rgb(_ role: TemperColorRole) -> TemperRGB {
@@ -112,6 +125,7 @@ struct TemperPalette: Sendable, Equatable {
         case .accent: accent
         case .accentHover: accentHover
         case .accentMuted: accentMuted
+        case .onAccent: onAccent
         }
     }
 
@@ -128,13 +142,22 @@ struct TemperPalette: Sendable, Equatable {
         textMuted: TemperRGB(hex: 0xA1A1AA),
         accent: TemperRGB(hex: 0x2563EB),
         accentHover: TemperRGB(hex: 0x1D4ED8),
-        accentMuted: TemperRGB(hex: 0x60A5FA)
+        accentMuted: TemperRGB(hex: 0x60A5FA),
+        onAccent: TemperRGB(hex: 0xFAFAFA)
     )
 
-    /// gridline's `:root.light` overrides. The accent is unchanged: one blue,
-    /// both appearances.
+    /// gridline's `:root.light` overrides, plus two measured divergences.
     ///
-    /// Source: the same file, `:root.light`.
+    /// Source: the same file, `:root.light` — except `textMuted` and
+    /// `accentMuted`, which are **not** gridline's light values. gridline's light
+    /// `text-muted` `#71717A` and `accent-muted` `#60A5FA` are drawn on light
+    /// surfaces at 10–12 pt, where they measure 4.40:1 and 2.31:1 against the
+    /// 4.5:1 WCAG AA asks of normal text. Both are replaced with the next value
+    /// of the ramp they already sit on (`#52525B`, zinc-600; and `#2563EB`, the
+    /// palette's own accent), and the reason is written out in
+    /// [docs/design-tokens.md](../../../docs/design-tokens.md#contrast). This is a
+    /// deliberate divergence, not a transcription of gridline: do not "restore"
+    /// the light values without re-measuring.
     static let light = TemperPalette(
         canvas: TemperRGB(hex: 0xFAFAFA),
         surface: TemperRGB(hex: 0xFFFFFF),
@@ -142,10 +165,14 @@ struct TemperPalette: Sendable, Equatable {
         border: TemperRGB(hex: 0xE4E4E7),
         borderHover: TemperRGB(hex: 0xD4D4D8),
         text: TemperRGB(hex: 0x18181B),
-        textMuted: TemperRGB(hex: 0x71717A),
+        // gridline's light override is #71717A; zinc-600 is the AA step.
+        textMuted: TemperRGB(hex: 0x52525B),
         accent: TemperRGB(hex: 0x2563EB),
         accentHover: TemperRGB(hex: 0x1D4ED8),
-        accentMuted: TemperRGB(hex: 0x60A5FA)
+        // gridline keeps accent-muted at #60A5FA in light; on light surfaces that
+        // is 2.31:1. One blue, both appearances: the accent itself reads at 4.70:1.
+        accentMuted: TemperRGB(hex: 0x2563EB),
+        onAccent: TemperRGB(hex: 0xFAFAFA)
     )
 
     /// The token set for an appearance. Dark is the default the app is built

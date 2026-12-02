@@ -242,6 +242,12 @@ struct TemperRule: View {
 // MARK: - Buttons
 
 /// The primary action: a pill, the one blue accent, 12pt medium label.
+///
+/// The label is `onAccent`, not `text`: the pair that matters is the label against
+/// the *fill*, and a label in `text` is 4.95:1 in dark but 3.43:1 in light (2.64:1
+/// pressed), under the 4.5:1 AA asks of 12 pt type. `#FAFAFA` on the accent is
+/// 4.95:1 idle and 6.42:1 pressed, in both appearances — see
+/// [docs/design-tokens.md](../../../docs/design-tokens.md#contrast).
 struct TemperPrimaryButtonStyle: ButtonStyle {
     @Environment(\.temperTheme) private var theme
     @Environment(\.isEnabled) private var isEnabled
@@ -249,7 +255,7 @@ struct TemperPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(theme.font(.interface, size: TemperTypeScale.small, weight: .medium))
-            .foregroundStyle(theme.color(.text))
+            .foregroundStyle(theme.color(.onAccent))
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .background {
@@ -259,7 +265,9 @@ struct TemperPrimaryButtonStyle: ButtonStyle {
                         : (configuration.isPressed ? theme.color(.accentHover) : theme.color(.accent))
                 )
             }
-            .foregroundStyle(isEnabled ? theme.color(.text) : theme.color(.textMuted))
+            // Disabled is exempt from the contrast minimum (WCAG 1.4.3), and a
+            // muted label on `surfaceRaised` is what says "not available".
+            .foregroundStyle(isEnabled ? theme.color(.onAccent) : theme.color(.textMuted))
             .animation(TemperMotion.curve(), value: configuration.isPressed)
             .animation(TemperMotion.curve(), value: isEnabled)
     }

@@ -17,6 +17,12 @@ import SwiftUI
 /// default About item would not populate the same way.
 @main
 struct TemperedApp: App {
+    /// The AppKit delegate, for the one thing SwiftUI cannot do: hold a quit until
+    /// the user has decided what happens to their unsaved changes
+    /// (`TemperAppDelegate`). It is inert for every launch that is not asked to
+    /// quit.
+    @NSApplicationDelegateAdaptor(TemperAppDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup(AppInfo.displayName) {
             RootView()

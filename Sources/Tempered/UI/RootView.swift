@@ -32,6 +32,11 @@ struct RootView: View {
             // `startDemo` the connect screen's button does, handshake and
             // Capability Probe included.
             .task {
+                // The quit question is about the session on screen, and this is the
+                // view that owns it (`TemperAppDelegate`). Registered before the
+                // early return below, so a launch that opens Demo Mode registers it
+                // too.
+                TemperAppDelegate.session = session
                 guard let option = UITestLaunch.demoOption(), !session.isConnected else { return }
                 await session.startDemo(option)
             }

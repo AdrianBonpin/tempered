@@ -10,10 +10,10 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/20
 **Tracker state:** in_progress
-**Status:** in_progress
+**Status:** done
 
-- [ ] An edit flips the indicator via the notification, not local guesswork
-- [ ] Save persists via save_changes and the indicator clears on the notification
-- [ ] Discard reloads from NVS and names what it drops in a confirm
-- [ ] Quitting or disconnecting with unsaved changes raises a warning offering Save/Discard first
-- [ ] A notification arriving mid-conversation never corrupts in-flight requests (scripted test)
+- [x] An edit flips the indicator via the notification, not local guesswork
+- [x] Save persists via save_changes and the indicator clears on the notification
+- [x] Discard reloads from NVS and names what it drops in a confirm
+- [x] Quitting or disconnecting with unsaved changes raises a warning offering Save/Discard first
+- [x] A notification arriving mid-conversation never corrupts in-flight requests (scripted test)

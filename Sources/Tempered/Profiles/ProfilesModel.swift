@@ -1,16 +1,24 @@
 import Foundation
 import Observation
 
-/// The sidebar's **Profiles** list: the app's first persistent data, read once and
-/// changed by one action in v2's first profile ticket.
+/// The sidebar's **Profiles** list: the app's first persistent data, read once and changed
+/// by one action when a profile is taken and by four when one is managed.
 ///
 /// ## What it owns, and what it does not
 ///
-/// It owns the *list*: reading the store, the empty state, the failed-store state, and
-/// "Save current state as Profile…". It does not own the store's format (`Profile`,
-/// `ProfileStore`) or the keyboard's state (`KeymapArchiveTransfer`), and it never applies
-/// a profile — a Profile is restorable input, and applying one is Import's validated path
-/// (ticket 13, [ADR 0003](../../../docs/adr/0003-profiles-stored-app-side.md)).
+/// It owns the *list*: reading the store, the empty state, the failed-store state, "Save
+/// current state as Profile…", and — ticket 12 — the inline management verbs a person
+/// reaches from a row: rename, re-icon, re-colour, duplicate, delete. It does not own the
+/// store's format (`Profile`, `ProfileStore`) or the keyboard's state
+/// (`KeymapArchiveTransfer`), and it never applies a profile — a Profile is restorable
+/// input, and applying one is Import's validated path (ticket 13,
+/// [ADR 0003](../../../docs/adr/0003-profiles-stored-app-side.md)).
+///
+/// Every management verb writes the **whole list** through the store, atomically, exactly
+/// as a save does: one file, one replacement, and a failure that leaves the previous store
+/// whole. None of them takes a `StudioClient`, which is the structural version of the
+/// promise the delete confirmation makes — a Profile is the app's, and removing one cannot
+/// touch the keyboard.
 ///
 /// ## Why the payload is read, not assembled
 ///
@@ -62,8 +70,10 @@ final class ProfilesModel {
 
     private(set) var state: State = .loading
 
-    /// Whether a save is on the wire or on disk. The section disables its action while it
-    /// is true and shows the work in flight.
+    /// Whether a write is on the wire or on disk — a save taken from a keyboard, or one of
+    /// the management verbs. The section disables its actions while it is true and shows
+    /// the work in flight; one write at a time keeps the list on screen and the list in the
+    /// file the same list.
     private(set) var isSaving = false
 
     /// The last save's failure, in the user's terms, or `nil` when the last save landed (or
@@ -74,7 +84,7 @@ final class ProfilesModel {
     /// The list as last read from the store. `nil` until a load succeeds, and it stays
     /// `nil` after a failed one — which is what stops a save from overwriting a store this
     /// build could not read.
-    private var loaded: [Profile]?
+    private var loaded: [Profile]? = nil
 
     init(store: ProfileStore = .app(), now: @escaping @Sendable () -> Date = { Date() }) {
         self.store = store
@@ -170,6 +180,115 @@ final class ProfilesModel {
         loaded = updated
         state = .ready(updated)
         return profile
+    }
+
+    // MARK: - Inline management (ticket 12)
+
+    /// Renames, re-icons and re-colours one profile: a metadata edit, in place.
+    ///
+    /// `metadata` is the popover's draft, and it can only name a title, an icon from
+    /// `ProfileIcon` and a colour from `ProfileColor` — so a rename cannot move the
+    /// profile's id, its origin, its `created` instant or its payload, because those are
+    /// not in the type (`Profile.Metadata`).
+    ///
+    /// - Returns: the stored profile after the edit — unchanged when the draft says what
+    ///   was already stored, since a write that would change nothing is not a write — or
+    ///   `nil` when nothing was written, with `saveFailure` saying why.
+    @discardableResult
+    func update(_ profile: Profile, metadata: Profile.Metadata) async -> Profile? {
+        guard !isSaving, let existing = editableList() else { return nil }
+        guard let index = existing.firstIndex(where: { $0.id == profile.id }) else { return nil }
+
+        // The stored profile is the base, not the row's copy of it: a draft made from a
+        // stale row still edits the profile the store holds.
+        let edited = existing[index].wearing(metadata)
+        guard edited != existing[index] else { return existing[index] }
+
+        var updated = existing
+        updated[index] = edited
+        guard await commit(updated) else { return nil }
+        return edited
+    }
+
+    /// Creates an independent copy of `profile`, titled "… Copy", at the end of the list.
+    ///
+    /// The copy has its own id and its own `created` instant and the same payload, so it
+    /// restores the same state and editing it never touches the original
+    /// (`Profile.duplicated(existingTitles:id:created:)`). It lands where a save lands — the
+    /// end of the list — so the store's order stays the order profiles were made in, and two
+    /// copies of one profile read "Copy", "Copy 2" down the sidebar rather than upside
+    /// down.
+    ///
+    /// - Returns: the copy, or `nil` when nothing was written.
+    @discardableResult
+    func duplicate(_ profile: Profile) async -> Profile? {
+        guard !isSaving, let existing = editableList() else { return nil }
+        guard let index = existing.firstIndex(where: { $0.id == profile.id }) else { return nil }
+
+        let copy = existing[index].duplicated(existingTitles: existing.map(\.title), created: now())
+        var updated = existing
+        updated.append(copy)
+
+        guard await commit(updated) else { return nil }
+        return copy
+    }
+
+    /// Removes one profile from the store — that profile, and nothing else.
+    ///
+    /// Deleting the last one is the empty state, not an error: the store file holds an empty
+    /// list, which is what a first run looks like
+    /// (`ProfileSectionCopy.emptyHeadline`).
+    ///
+    /// - Returns: whether the store was written. `false` leaves the list and the file as
+    ///   they were, with `saveFailure` saying why.
+    @discardableResult
+    func delete(_ profile: Profile) async -> Bool {
+        guard !isSaving, let existing = editableList() else { return false }
+        guard let index = existing.firstIndex(where: { $0.id == profile.id }) else { return false }
+
+        var updated = existing
+        updated.remove(at: index)
+        return await commit(updated)
+    }
+
+    // MARK: - Writing the list
+
+    /// The list a verb may edit, or `nil` — with the refusal named — when there is none.
+    ///
+    /// A store that could not be read is never overwritten: those bytes are the only copy of
+    /// whatever they hold. The save path makes the same refusal, in its own words, because a
+    /// save from a keyboard is a different promise from an edit of what is stored.
+    private func editableList() -> [Profile]? {
+        guard let loaded else {
+            saveFailure = """
+            Nothing was changed. The Profiles store could not be read, so nothing was written \
+            over it.
+            """
+            return nil
+        }
+        return loaded
+    }
+
+    /// Writes `updated` through the store, atomically, and makes it what is on screen.
+    ///
+    /// All-or-nothing: the write is off the main thread, `isSaving` marks it in flight, and
+    /// a failure leaves `loaded` — so the list and the file — exactly as they were.
+    private func commit(_ updated: [Profile]) async -> Bool {
+        isSaving = true
+        saveFailure = nil
+        defer { isSaving = false }
+
+        let store = self.store
+        let result = await Task.detached(priority: .userInitiated) { Result { try store.save(updated) } }.value
+
+        if case .failure(let error) = result {
+            saveFailure = Self.message(for: error)
+            return false
+        }
+
+        loaded = updated
+        state = updated.isEmpty ? .empty : .ready(updated)
+        return true
     }
 
     // MARK: - Failure copy

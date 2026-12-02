@@ -57,4 +57,64 @@ enum ProfileSectionCopy {
         never makes the profile the keyboard's state.
         """
     }
+
+    // MARK: - The manage popover (ticket 12)
+
+    /// The row's manage button, as VoiceOver says it: the verb and the profile it acts on, so
+    /// a list of identical buttons is a list a person can tell apart.
+    static func manageLabel(_ profile: Profile) -> String {
+        "Manage \(profile.title)"
+    }
+
+    /// The manage button's tooltip.
+    static let manageHelp = "Rename, re-icon, re-colour, duplicate or delete this Profile."
+
+    /// The popover's heading.
+    static let manageTitle = "Manage Profile"
+
+    /// The name field's label.
+    static let titleLabel = "Title"
+
+    /// What the name field is for.
+    static let titleHelp = "What this Profile is called in the sidebar."
+
+    /// The curated sets' two labels. They are headings rather than placeholders because both
+    /// are choices from fixed sets, not free-form input (spec open question 4).
+    static let iconLabel = "Icon"
+    static let colorLabel = "Colour"
+
+    /// Duplicating one profile: what it makes, and that the two are independent.
+    static let duplicateAction = "Duplicate"
+
+    static let duplicateHelp = "Make an independent copy of this Profile, with the same contents. Editing one never changes the other."
+
+    /// Deleting one profile — a destructive verb, so it is spelled with the ellipsis that
+    /// promises a confirmation, and the confirmation names what it drops.
+    static let deleteAction = "Delete Profile…"
+
+    static func deleteHelp(_ profile: Profile) -> String {
+        "Remove \(profile.title) from Tempered. Nothing on the keyboard changes."
+    }
+
+    /// The confirmation's title: the one profile it removes, by name.
+    static func deleteTitle(_ profile: Profile) -> String {
+        "Delete the Profile “\(profile.title)”?"
+    }
+
+    /// The confirmation's body: what is dropped, what is not, and that it cannot be undone.
+    /// The keyboard sentence is the point of the confirm — a Profile is the app's data
+    /// (ADR 0003), and deleting one is not a change to the keyboard.
+    static let deleteDetail = """
+    The stored Profile is removed from Tempered, and this cannot be undone. Nothing on the \
+    keyboard changes: its Keymap, combos and behaviours are left exactly as they are.
+    """
+
+    /// The confirmation's button.
+    static let deleteConfirmLabel = "Delete Profile"
+
+    /// The popover's dismissal.
+    static let doneLabel = "Done"
+
+    /// A management write in flight, so a click that changes something says it is landing.
+    static let writing = "Saving the change…"
 }

@@ -9,8 +9,8 @@
 **Seams:** Key-test decisions (BLE variant) — the scoping and confirm-by-press fallback states are pure and unit-tested behind the same injectable seam; misses the real peripheral-to-node mapping, confirmed manually on hardware and recorded.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/48
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] During a BLE session the Keyboard Test runs scoped to the session's keyboard via the system's virtual HID node; glow, inferred layers, and unobservable copy behave exactly as over USB.
 - [ ] Where the node mapping cannot vouch for the device, the surface shows its confirm-by-press prompt and only treats the keyboard as confirmed after a keypress.

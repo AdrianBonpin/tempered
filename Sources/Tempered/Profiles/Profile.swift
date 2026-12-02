@@ -215,6 +215,95 @@ struct Profile: Identifiable, Equatable, Sendable {
     }
 }
 
+// MARK: - The metadata a person edits
+
+extension Profile {
+    /// The three things a person can change about a stored profile without touching what it
+    /// holds: its title, its icon and its colour.
+    ///
+    /// It exists as a value for two reasons. It is what the manage popover edits — a draft,
+    /// living in the view for as long as the popover is open — and it is what `ProfilesModel`
+    /// accepts: a metadata edit can therefore never move a profile's id, its origin, its
+    /// `created` instant or its payload, because those are not in the type. A profile's
+    /// *content* changes when a new one is taken or imported, never by renaming it.
+    ///
+    /// Both curated sets are `ProfileStyle`'s: an icon is one of the SF Symbols the app draws
+    /// and a colour is one of the design tokens' swatches, so no value here can be a free-form
+    /// image or a colour wheel (spec open question 4).
+    struct Metadata: Equatable, Sendable {
+        /// What the person calls it. Normalised when worn: see `Profile.wearing(_:)`.
+        var title: String
+
+        /// The curated glyph the row draws.
+        var icon: ProfileIcon
+
+        /// The curated colour the row draws.
+        var color: ProfileColor
+    }
+
+    /// This profile's metadata — what the manage popover edits.
+    var metadata: Metadata {
+        Metadata(title: title, icon: icon, color: color)
+    }
+
+    /// This profile wearing `metadata`, and nothing else about it changed.
+    ///
+    /// The title is normalised here rather than in the view, so a typed title and a
+    /// captured one obey one rule: surrounding whitespace is not part of a name, and a
+    /// blank name is not an edit — a row nobody can name is not a row
+    /// (`Profile.defaultTitle`).
+    func wearing(_ metadata: Metadata) -> Profile {
+        let trimmed = metadata.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Profile(
+            id: id,
+            title: trimmed.isEmpty ? title : trimmed,
+            icon: metadata.icon,
+            color: metadata.color,
+            originDeviceName: originDeviceName,
+            created: created,
+            document: document
+        )
+    }
+
+    /// An independent copy of this profile, titled so a list of them can be told apart.
+    ///
+    /// "Independent" is a fact about the value, not a promise: a copy has its own `id`, so
+    /// every later edit of one is an edit of that one, and its payload is the same value
+    /// (a `KeymapArchive` is a value too — the copy cannot share mutable state with its
+    /// original, because neither has any).
+    ///
+    /// The title is derived from the titles already stored — "Copy", then "Copy 2", and so
+    /// on — rather than from a counter kept somewhere, so naming a copy is a function of the
+    /// store it lands in: the same store twice is the same store.
+    ///
+    /// - Parameters:
+    ///   - existingTitles: the titles already in the store, in stored order.
+    ///   - id: the copy's identity, a fresh one unless a test needs it fixed.
+    ///   - created: the instant the copy was made.
+    func duplicated(existingTitles: [String], id: UUID = UUID(), created: Date) -> Profile {
+        Profile(
+            id: id,
+            title: Self.copyTitle(of: title, existingTitles: existingTitles),
+            icon: icon,
+            color: color,
+            originDeviceName: originDeviceName,
+            created: created,
+            document: document
+        )
+    }
+
+    /// `title` with "Copy" on it, numbered when that name is taken: the first free one.
+    static func copyTitle(of title: String, existingTitles: [String]) -> String {
+        let taken = Set(existingTitles)
+        let copied = "\(title) Copy"
+        guard taken.contains(copied) else { return copied }
+
+        var number = 2
+        while taken.contains("\(copied) \(number)") { number += 1 }
+        return "\(copied) \(number)"
+    }
+}
+
 // MARK: - The envelope, as JSON
 
 extension Profile {

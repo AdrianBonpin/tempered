@@ -97,7 +97,7 @@ final class BLESessionConnectTests: XCTestCase {
         XCTAssertEqual(fixture.session.deviceName, TemperProfile.deviceName)
         XCTAssertEqual(fixture.session.lockState, .unlocked)
         XCTAssertEqual(fixture.session.capabilities.combos, .supported)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.forkWithoutUSB)
         XCTAssertEqual(fixture.driver.connectRequests, [fixture.keyboard])
     }
 
@@ -115,7 +115,7 @@ final class BLESessionConnectTests: XCTestCase {
         // The Capability Probe, and only the probe, decides the fork-only routes.
         XCTAssertEqual(fixture.session.capabilities.combos, .supported)
         XCTAssertEqual(fixture.session.capabilities.customBehaviors, .supported)
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.forkWithoutUSB)
     }
 
     func testAKeyboardWithoutTheForkClosesTheForkOnlyRoutes() async {
@@ -172,7 +172,7 @@ final class BLESessionConnectTests: XCTestCase {
         XCTAssertFalse(fixture.session.isLocked)
         XCTAssertEqual(
             fixture.session.availability.enabledRoutes,
-            AppRoute.allCases,
+            ExpectedRoutes.forkWithoutUSB,
             "the routes settle without a reconnect — this is the wiring the lock fix left open"
         )
         XCTAssertEqual(fixture.session.phase, .connected, "settling the probes does not disturb the session")
@@ -188,7 +188,7 @@ final class BLESessionConnectTests: XCTestCase {
 
         XCTAssertEqual(session.lockState, .locked)
         XCTAssertFalse(session.capabilities.awaitsUnlock)
-        XCTAssertEqual(session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(session.availability.enabledRoutes, ExpectedRoutes.forkWithoutUSB)
     }
 
     func testSettlingDeferredProbesIsIdempotent() async {

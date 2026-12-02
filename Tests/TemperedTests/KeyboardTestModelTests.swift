@@ -1,0 +1,426 @@
+import XCTest
+@testable import Tempered
+
+/// The Keyboard Test's state machine, driven through the injectable HID observer.
+///
+/// Every criterion the ticket states about *behaviour* is reached by reporting one event
+/// into `FakeHIDObserver` and reading the presentation back — consent asked only on open,
+/// scoping, a seized device, a capture that cannot start, the glow, the inferred layer and
+/// the unobservable keys. No IOKit, no HID device, no window: that is the ticket's seam.
+@MainActor
+final class KeyboardTestModelTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
+    // MARK: - Fixtures
+
+    private static let behaviours: [UInt32: BehaviourDescriptor] = [
+        0: BehaviourDescriptor(id: 0, displayName: "Key Press", parameterKinds: [.usage]),
+        1: BehaviourDescriptor(id: 1, displayName: "None", parameterKinds: []),
+        2: BehaviourDescriptor(id: 2, displayName: "Transparent", parameterKinds: []),
+        3: BehaviourDescriptor(id: 3, displayName: "Momentary Layer", parameterKinds: [.layer]),
+        6: BehaviourDescriptor(id: 6, displayName: "Layer Tap", parameterKinds: [.layer, .usage]),
+    ]
+
+    private func usage(_ page: UInt32, _ id: UInt32) -> UInt32 {
+        HIDUsage.usage(page: page, id: id)
+    }
+
+    private func keyPress(_ usage: UInt32) -> BindingValue {
+        BindingValue(behaviorID: 0, param1: usage, param2: 0)
+    }
+
+    /// `KEY`: A at 0, `&lt 1 TAB` at 1, `&trans` at 2. `NAV`: B at 0, `&none` at 1.
+    private func document() -> KeymapDocument {
+        KeymapDocument(
+            layers: [
+                KeymapLayer(
+                    id: 0,
+                    name: "KEY",
+                    bindings: [
+                        keyPress(usage(HIDUsage.keyboardPage, 0x04)),
+                        BindingValue(behaviorID: 6, param1: 1, param2: usage(HIDUsage.keyboardPage, 0x2B)),
+                        BindingValue(behaviorID: 2, param1: 0, param2: 0),
+                    ]
+                ),
+                KeymapLayer(
+                    id: 1,
+                    name: "NAV",
+                    bindings: [
+                        keyPress(usage(HIDUsage.keyboardPage, 0x05)),
+                        BindingValue(behaviorID: 1, param1: 0, param2: 0),
+                    ]
+                ),
+            ],
+            availableLayers: 0,
+            maxLayerNameLength: 32,
+            layoutName: "Test Layout",
+            geometry: KeymapGeometry(keys: []),
+            behaviours: Self.behaviours
+        )
+    }
+
+    private func a() -> KeyTestUsage { KeyTestUsage(page: HIDUsage.keyboardPage, id: 0x04) }
+    private func b() -> KeyTestUsage { KeyTestUsage(page: HIDUsage.keyboardPage, id: 0x05) }
+
+    private func makeModel(
+        access: InputMonitoringAccess = .granted,
+        interfaces: [HIDDeviceDescription] = [.usbKeyboard(), .usbConsumer()],
+        outcomes: [[HIDOpenOutcome]] = [[.opened, .opened]],
+        identity: USBDeviceIdentity? = .keyboard()
+    ) -> (KeyboardTestModel, FakeHIDObserver) {
+        let observer = FakeHIDObserver()
+        observer.access = access
+        observer.interfaces = interfaces
+        observer.captureOutcomes = outcomes
+        let model = KeyboardTestModel(makeObserver: { observer })
+        model.apply(document: document())
+        return (model, observer)
+    }
+
+    private func offer(identity: USBDeviceIdentity? = .keyboard()) -> KeyboardTestOffer {
+        .offered(USBKeyboardDevice(name: "RanTemper", identity: identity))
+    }
+
+    /// Opens the surface and waits until it is observing.
+    private func opened(
+        _ model: KeyboardTestModel,
+        _ observer: FakeHIDObserver,
+        identity: USBDeviceIdentity? = .keyboard()
+    ) async {
+        model.open(offer: offer(identity: identity))
+        await expectEventually("the test to be watching") { model.presentation.stage == .observing }
+    }
+
+    // MARK: - Criterion 2: consent is asked for when the test opens, and never before
+
+    /// Nothing asks for input permission until the surface is opened. A fresh model has made
+    /// no call at all — not a pre-flight, not a listing.
+    func testNothingIsAskedBeforeTheSurfaceIsOpened() {
+        let (model, observer) = makeModel()
+
+        XCTAssertTrue(observer.calls.isEmpty, "opening the route is the only thing that may ask macOS for anything")
+        XCTAssertEqual(model.presentation.stage, .checkingConsent)
+    }
+
+    /// Opening the surface pre-flights the permission — a check that never prompts — and when
+    /// the answer is "nobody has asked", the card offers the request in context.
+    func testTheSurfacePreflightsAndOffersTheRequestInContext() async {
+        let (model, observer) = makeModel(access: .notDetermined)
+        model.open(offer: offer())
+
+        await expectEventually("the pre-flight to be answered") { model.presentation.stage == .needsConsent }
+        XCTAssertEqual(observer.calls, [.checkAccess])
+        XCTAssertFalse(observer.calls.contains(.requestAccess), "a pre-flight must never raise the prompt")
+
+        let presentation = model.presentation
+        XCTAssertEqual(presentation.action, .requestConsent)
+        XCTAssertTrue(presentation.consent?.needsRequest == true)
+        XCTAssertTrue(presentation.headline.contains("Input Monitoring"), presentation.headline)
+        // Nothing is listed, and nothing is watched, until the consent is there.
+        XCTAssertFalse(observer.calls.contains(.listInterfaces))
+    }
+
+    /// The request is the prompt, and it is made by the button — after which the test runs.
+    func testRequestingConsentStartsTheTestWhenMacOSAgrees() async {
+        let (model, observer) = makeModel(access: .notDetermined)
+        model.open(offer: offer())
+        await expectEventually("the consent card") { model.presentation.stage == .needsConsent }
+
+        model.requestConsent()
+        await expectEventually("the test to be watching") { model.presentation.stage == .observing }
+        XCTAssertEqual(observer.calls, [.checkAccess, .requestAccess, .listInterfaces, .observe])
+    }
+
+    /// A refusal that a request cannot undo names the Settings pane and offers it: a request
+    /// on modern macOS does not re-prompt, so the only honest route is the path.
+    func testARefusedConsentOffersTheSettingsPathRatherThanAnotherPrompt() async {
+        let (model, _) = makeModel(access: .denied)
+        model.open(offer: offer())
+
+        await expectEventually("the refusal") { model.presentation.stage == .needsConsent }
+        let presentation = model.presentation
+        XCTAssertEqual(presentation.action, .openSettings)
+        XCTAssertEqual(presentation.consent?.actionURLString, InputMonitoringConsent.settingsURLString)
+        XCTAssertTrue(presentation.detail.contains("Input Monitoring"), presentation.detail)
+        XCTAssertEqual(model.settingsURL()?.absoluteString, InputMonitoringConsent.settingsURLString)
+    }
+
+    /// Asking twice is not asking twice: a redraw or a re-open of the same surface must not
+    /// raise a second prompt.
+    func testTheRequestIsMadeOncePerOpen() async {
+        let (model, observer) = makeModel(access: .notDetermined)
+        model.open(offer: offer())
+        await expectEventually("the consent card") { model.presentation.stage == .needsConsent }
+
+        model.requestConsent()
+        await expectEventually("the test to be watching") { model.presentation.stage == .observing }
+        model.requestConsent()
+
+        XCTAssertEqual(observer.calls.count { $0 == .requestAccess }, 1)
+    }
+
+    // MARK: - Criterion 1 (first half): the run is scoped to this session's keyboard
+
+    /// The join is the port's USB device: the two interfaces on that location are the
+    /// keyboard, and another keyboard's (which shares the vendor and product ids) is not.
+    func testTheObservationIsScopedToTheSessionsOwnUSBDevice() async {
+        let (model, observer) = makeModel(interfaces: [.usbKeyboard(), .usbConsumer(), .otherKeyboard()])
+        await opened(model, observer)
+
+        XCTAssertEqual(observer.observeRequests.count, 1)
+        XCTAssertEqual(observer.observeRequests[0].interfaces.map(\.registryID), [1001, 1002])
+        XCTAssertFalse(observer.observeRequests[0].confirming)
+    }
+
+    /// A device another app holds exclusively is reported as seized — never fought with, and
+    /// never a blank canvas.
+    func testASeizedDeviceIsReportedAsSeized() async {
+        let (model, _) = makeModel(outcomes: [[.seized]])
+        model.open(offer: offer())
+
+        await expectEventually("the seized state") { model.presentation.stage == .seized }
+        let presentation = model.presentation
+        XCTAssertTrue(presentation.headline.contains("Another app"), presentation.headline)
+        XCTAssertTrue(presentation.detail.contains("Karabiner"), presentation.detail)
+        XCTAssertEqual(presentation.code, "0xE00002EE")
+        XCTAssertNil(presentation.observation, "a seized device observes nothing, so nothing may pretend to glow")
+    }
+
+    /// The channel another way the capture cannot start: macOS refuses the open for want of
+    /// the permission, whatever the pre-flight said.
+    func testACaptureRefusedForPermissionSaysSoAndOffersThePath() async {
+        let (model, _) = makeModel(outcomes: [[.notPermitted]])
+        model.open(offer: offer())
+
+        await expectEventually("the refusal") { model.presentation.stage == .notPermitted }
+        XCTAssertEqual(model.presentation.code, "0xE00002EB")
+        XCTAssertEqual(model.presentation.action, .openSettings)
+    }
+
+    /// Any other refusal keeps the OS's own code, so the failure is diagnosable instead of a
+    /// shrug.
+    func testAFailedCaptureKeepsTheCodesItWasGiven() async {
+        let (model, _) = makeModel(outcomes: [[.failed(code: Int32(bitPattern: 0xE000_02C7))]])
+        model.open(offer: offer())
+
+        await expectEventually("the failure") { model.presentation.stage == .captureFailed }
+        XCTAssertEqual(model.presentation.code, "0xE00002C7")
+        XCTAssertTrue(model.presentation.headline.contains("could not start"), model.presentation.headline)
+    }
+
+    /// One interface opening is enough: a keyboard whose consumer collection refuses still
+    /// types, and the test still watches.
+    func testOneInterfaceOpeningIsEnoughToObserve() async {
+        let (model, _) = makeModel(outcomes: [[.opened, .seized]])
+        model.open(offer: offer())
+
+        await expectEventually("the observation") { model.presentation.stage == .observing }
+        XCTAssertEqual(model.state.capture, .observing(interfaceCount: 1))
+    }
+
+    /// No HID interface on the device is a stated absence, not a blank test.
+    func testADeviceWithNoHIDInterfaceSaysSo() async {
+        let (model, _) = makeModel(interfaces: [.otherKeyboard()])
+        model.open(offer: offer())
+
+        await expectEventually("the absence") { model.presentation.stage == .noHIDInterface }
+        XCTAssertTrue(model.presentation.detail.contains("no HID interface"), model.presentation.detail)
+    }
+
+    /// A port that reported no USB identity cannot be joined at all, and the surface says
+    /// that rather than watching something else.
+    func testAPortWithNoUSBIdentityCannotBeScoped() async {
+        let (model, observer) = makeModel()
+        model.open(offer: offer(identity: nil))
+
+        await expectEventually("the refusal to scope") { model.presentation.stage == .cannotIdentifyPort }
+        XCTAssertTrue(observer.observeRequests.isEmpty, "nothing may be opened when nothing can be joined")
+    }
+
+    /// The designed fallback for a device with no location id: several candidate interfaces,
+    /// and the press is what confirms which one is the keyboard.
+    func testSeveralCandidatesAreConfirmedByAPress() async {
+        let identity = USBDeviceIdentity(locationID: nil, vendorID: 0x1915, productID: 0x52F0)
+        let (model, observer) = makeModel(
+            interfaces: [.withoutLocation(registryID: 3001), .withoutLocation(registryID: 3002)],
+            identity: identity
+        )
+        model.open(offer: offer(identity: identity))
+
+        await expectEventually("the confirmation") { model.presentation.stage == .needsConfirmation }
+        XCTAssertTrue(model.presentation.detail.contains("Press a key"), model.presentation.detail)
+        XCTAssertEqual(observer.observeRequests.first?.confirming, true)
+
+        // The interface that reports the keystroke confirms itself, and only it is watched.
+        observer.confirm(interface: 3002)
+        await expectEventually("the confirmed observation") { model.presentation.stage == .observing }
+        XCTAssertEqual(observer.observeRequests.count, 2)
+        XCTAssertEqual(observer.observeRequests.last?.interfaces.map(\.registryID), [3002])
+        XCTAssertEqual(observer.observeRequests.last?.confirming, false)
+    }
+
+    /// A candidate set that cannot open reports why instead of a "press a key" card that would
+    /// wait forever for a press the OS will not deliver.
+    func testACandidateSetThatCannotOpenSaysWhy() async {
+        let identity = USBDeviceIdentity(locationID: nil, vendorID: 0x1915, productID: 0x52F0)
+        let (model, _) = makeModel(
+            interfaces: [.withoutLocation(registryID: 3001), .withoutLocation(registryID: 3002)],
+            outcomes: [[.seized]],
+            identity: identity
+        )
+        model.open(offer: offer(identity: identity))
+
+        await expectEventually("the seized state") { model.presentation.stage == .seized }
+        XCTAssertEqual(model.presentation.code, "0xE00002EE")
+    }
+
+    /// Closing the surface stops the observation, and the state forgets what was pressed — a
+    /// keycap must not glow after the test has stopped.
+    func testClosingTheSurfaceStopsObservingAndForgetsPresses() async {
+        let (model, observer) = makeModel()
+        await opened(model, observer)
+        observer.press([a()])
+        await expectEventually("the glow") { model.presentation.observation?.glows.isEmpty == false }
+
+        model.close()
+
+        XCTAssertEqual(observer.calls.last, .stop)
+        XCTAssertTrue(model.presentation.observation == nil)
+    }
+
+    // MARK: - Criterion 3: the glow
+
+    /// Pressing A lights the key that sends A, and the presentation names it.
+    func testAPressGlowsTheKeyThatProducesIt() async {
+        let (model, observer) = makeModel()
+        await opened(model, observer)
+
+        observer.press([a()])
+        await expectEventually("the glow") { model.presentation.observation?.glowingPositions == [0] }
+
+        let observation = try? XCTUnwrap(model.presentation.observation)
+        XCTAssertEqual(observation?.glows.first?.usageName, "A")
+        XCTAssertTrue(observation?.accessibilityValue.contains("Key 0") == true, observation?.accessibilityValue ?? "")
+        XCTAssertEqual(observation?.announcement(for: a()), "A is Key 0 (KEY).")
+    }
+
+    /// Releasing a key drops the glow: a HID report is the current state, so the surface
+    /// follows the report rather than remembering presses.
+    func testReleasingEveryKeyClearsTheGlow() async {
+        let (model, observer) = makeModel()
+        await opened(model, observer)
+        observer.press([a()])
+        await expectEventually("the glow") { model.presentation.observation?.glowingPositions == [0] }
+
+        observer.press([])
+        await expectEventually("the glow to clear") { model.presentation.observation?.glowingPositions == [] }
+    }
+
+    /// A usage no key produces is stated rather than silently ignored: it is another
+    /// keyboard's key, a mouse button, or a key whose binding emits nothing.
+    func testAPressNoKeyProducesIsStatedInWords() async {
+        let (model, observer) = makeModel()
+        await opened(model, observer)
+
+        observer.press([KeyTestUsage(page: HIDUsage.consumerPage, id: 0x30)])
+        await expectEventually("the unresolved press") { model.presentation.observation?.unresolved.count == 1 }
+
+        let observation = model.presentation.observation
+        XCTAssertEqual(observation?.glows, [])
+        XCTAssertTrue(observation?.accessibilityValue.contains("not bound on this keymap") == true)
+    }
+
+    // MARK: - Criterion 4: the inferred layer
+
+    /// A press the shown layer cannot produce switches the display to the layer that can, and
+    /// the presentation says it is an inference — naming the key that holds that layer open.
+    func testAPressOnlyOneLayerProducesSwitchesToThatLayerAsInferred() async {
+        let (model, observer) = makeModel()
+        await opened(model, observer)
+
+        observer.press([b()])
+        await expectEventually("the inferred layer") { model.presentation.observation?.layer.layerID == 1 }
+
+        let layer = model.presentation.observation?.layer
+        XCTAssertEqual(layer?.isInferred, true)
+        XCTAssertEqual(layer?.label, "NAV — inferred")
+        XCTAssertEqual(model.presentation.observation?.glowingPositions, [0], "B is NAV's key 0")
+        XCTAssertEqual(model.presentation.observation?.layers.first(where: { $0.layerID == 1 })?.isInferred, true)
+        XCTAssertTrue(model.presentation.observation?.accessibilityValue.contains("inferred") == true)
+    }
+
+    /// The wire protocol is never consulted for the layer: the only protocol work the surface
+    /// does is the keymap read, and nothing asks the keyboard which layer is on.
+    func testTheLayerIsNeverAskedOfTheKeyboard() async {
+        let (model, observer) = makeModel()
+        await opened(model, observer)
+        observer.press([b()])
+        await expectEventually("the inferred layer") { model.presentation.observation?.layer.layerID == 1 }
+
+        // The document the surface reads is the keymap and nothing else; there is no client
+        // in hand and no layer request in the model's state. The inference is a property of
+        // the presses, which the presentation's reason states outright.
+        XCTAssertTrue(model.presentation.observation?.layer.reason?.contains("Studio protocol cannot report") == true)
+    }
+
+    // MARK: - Criterion 5: unobservable bindings
+
+    /// `&trans`, `&none` and layer keys are named in the surface's own copy, always — and the
+    /// keys on the drawn layer that hold one are named too.
+    func testTheSurfaceNamesUnobservableBindings() async {
+        let (model, observer) = makeModel()
+        await opened(model, observer)
+
+        let observation = model.presentation.observation
+        XCTAssertEqual(observation?.unobservable.transparent, [2])
+        XCTAssertEqual(observation?.unobservable.layerSwitchPositions, [1])
+        let summary = observation?.unobservable.summary ?? ""
+        XCTAssertTrue(summary.contains("&trans"), summary)
+        XCTAssertTrue(summary.contains("switch layers"), summary)
+
+        // The standing rule names all three, whether or not this layer holds one.
+        XCTAssertTrue(KeyTestUnobservable.standing.contains("&trans"))
+        XCTAssertTrue(KeyTestUnobservable.standing.contains("&none"))
+        XCTAssertTrue(KeyTestUnobservable.standing.contains("&lt"))
+        XCTAssertTrue(KeyTestUnobservable.standing.contains("&mo"))
+        XCTAssertTrue(KeyTestUnobservable.standing.contains("&to"))
+    }
+
+    // MARK: - Pinning a layer
+
+    /// A person can look at a layer the inference did not choose, and the inference still
+    /// wins while a press explains it.
+    func testPinningALayerShowsItUntilAPressExplainsAnother() async {
+        let (model, observer) = makeModel()
+        await opened(model, observer)
+
+        model.pin(layerID: 1)
+        await expectEventually("the pinned layer") { model.presentation.observation?.layer.layerID == 1 }
+        XCTAssertEqual(model.presentation.observation?.layer.isInferred, false)
+
+        // A press first bound on KEY takes the display back: the shown layer answers for it.
+        observer.press([a()])
+        await expectEventually("the layer that explains the press") {
+            model.presentation.observation?.layer.layerID == 0
+        }
+    }
+
+    // MARK: - An observation with no keymap yet
+
+    /// The keymap arrives after the observation can start, so the surface says it is still
+    /// loading instead of showing an empty canvas as if nothing were bound.
+    func testObservingBeforeTheKeymapLoadsSaysSo() async {
+        let observer = FakeHIDObserver()
+        observer.access = .granted
+        observer.interfaces = [.usbKeyboard()]
+        let model = KeyboardTestModel(makeObserver: { observer })
+        model.open(offer: offer())
+
+        await expectEventually("the observation") { model.presentation.stage == .observing }
+        XCTAssertNil(model.presentation.observation)
+        XCTAssertTrue(model.presentation.detail.contains("still loading"), model.presentation.detail)
+    }
+}

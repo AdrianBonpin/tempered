@@ -1,5 +1,32 @@
 import Foundation
 
+/// The USB device behind one node of the IORegistry, in the three facts a HID join
+/// needs.
+///
+/// A USB device states `locationID` (which port it is on, unique per attachment) and
+/// `idVendor`/`idProduct` (what it is). The HID interface of the *same* device states the
+/// same three, which is what lets the Keyboard Test say "the keyboard I am editing is the
+/// keyboard whose keystrokes macOS reports" without a device-blind capture (ADR 0004).
+///
+/// Every field is optional because the registry is not obliged to state any of them: a
+/// node with no USB ancestry states nothing, and a hub's child may report a location
+/// without ids. The join decides what each absence means; this type only carries what the
+/// registry said.
+struct USBDeviceIdentity: Equatable, Sendable {
+    /// `locationID`: the physical port, written as a 32-bit number.
+    var locationID: UInt32?
+
+    /// `idVendor`.
+    var vendorID: UInt32?
+
+    /// `idProduct`.
+    var productID: UInt32?
+
+    /// Whether the registry stated anything at all to join on.
+    var isUsable: Bool { locationID != nil || vendorID != nil || productID != nil }
+
+}
+
 /// One serial port the connect screen can offer, by the product name of the
 /// device behind it.
 ///
@@ -28,6 +55,15 @@ struct SerialPort: Identifiable, Equatable, Sendable {
     /// fallback. The row says which, so a person is never told a device called
     /// "Serial port (usbmodem1101)" exists.
     let hasProductName: Bool
+
+    /// The USB device this port hangs off, as the registry states it.
+    ///
+    /// Carried for one reader: the Keyboard Test (ticket 16) scopes itself by joining
+    /// the port's parent USB device to that device's **HID interface**, and the join is
+    /// a location id (with vendor/product ids when no location was reported). The
+    /// connect screen itself never uses it — the protocol cannot tell one CDC-ACM port
+    /// from another, so picking a port stays the person's choice.
+    var usb: USBDeviceIdentity? = nil
 
     /// What to call a port whose device stated no product name.
     ///
@@ -85,6 +121,12 @@ struct SerialPortDescription: Equatable, Sendable {
     /// `IOClass` of every entry between the tty and its device, nearest first —
     /// `AppleUSBCDCACMData`, `AppleUSBCDCACMControl`, `IOUSBHostInterface`, …
     let driverClassNames: [String]
+
+    /// The USB device the tty hangs off, as the registry states it: the location id and
+    /// the vendor/product ids the Keyboard Test's HID join is made on. `nil` on a node
+    /// with no USB ancestry (the built-in ports), which is also the honest answer for a
+    /// device that states none of the three.
+    var usb: USBDeviceIdentity? = nil
 }
 
 /// The rule that decides which serial nodes are offered: CDC-ACM ports, and
@@ -148,7 +190,8 @@ enum SerialPortFilter {
             id: description.calloutDevice,
             name: productName ?? SerialPort.fallbackName(forDevicePath: description.calloutDevice),
             devicePath: description.calloutDevice,
-            hasProductName: productName != nil
+            hasProductName: productName != nil,
+            usb: description.usb
         )
     }
 
@@ -206,6 +249,14 @@ struct SerialPortList: Equatable, Sendable {
 }
 
 extension SerialPort {
+    /// The USB identity two descriptions of one node agree on: the first that states
+    /// anything joinable, else whichever exists.
+    static func joinedUSB(_ left: USBDeviceIdentity?, _ right: USBDeviceIdentity?) -> USBDeviceIdentity? {
+        if left?.isUsable == true { return left }
+        if right?.isUsable == true { return right }
+        return left ?? right
+    }
+
     /// Folds a second description of the same node into one row.
     ///
     /// The two nubs of one USB tty state the same callout path but can disagree
@@ -217,7 +268,10 @@ extension SerialPort {
             id: id,
             name: other.hasProductName ? other.name : name,
             devicePath: devicePath,
-            hasProductName: hasProductName || other.hasProductName
+            hasProductName: hasProductName || other.hasProductName,
+            // A nub whose registry walk stopped early reports no USB device; the one
+            // that walked to the device keeps the join the Keyboard Test needs.
+            usb: Self.joinedUSB(usb, other.usb)
         )
     }
 }

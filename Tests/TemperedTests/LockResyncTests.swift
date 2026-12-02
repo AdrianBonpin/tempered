@@ -122,7 +122,7 @@ final class LockResyncTests: XCTestCase {
         XCTAssertFalse(fixture.session.capabilities.awaitsUnlock)
         XCTAssertEqual(
             fixture.session.availability.enabledRoutes,
-            AppRoute.allCases,
+            ExpectedRoutes.forkWithoutUSB,
             "Combos and Behaviours open without a reconnect"
         )
         XCTAssertEqual(fixture.session.phase, .connected, "noticing the unlock does not disturb the session")
@@ -146,7 +146,7 @@ final class LockResyncTests: XCTestCase {
         await expectEventually("the deferred probes to settle from the announcement") {
             fixture.session.capabilities.combos == .supported
         }
-        XCTAssertEqual(fixture.session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(fixture.session.availability.enabledRoutes, ExpectedRoutes.forkWithoutUSB)
         XCTAssertTrue(fixture.clock.armedTimeouts.isEmpty, "the announcement disarmed the poll")
 
         let readsAfterUnlock = await lockReads(fixture)
@@ -304,7 +304,7 @@ final class LockResyncTests: XCTestCase {
         await expectEventually("the deferred probes to settle") {
             session.capabilities.combos == .supported
         }
-        XCTAssertEqual(session.availability.enabledRoutes, AppRoute.allCases)
+        XCTAssertEqual(session.availability.enabledRoutes, ExpectedRoutes.forkWithoutUSB)
         XCTAssertTrue(clock.armedTimeouts.isEmpty, "one unlock path, so the poll ends here too")
     }
 

@@ -235,8 +235,47 @@ Artifacts: `Tempered-0.1.0-arm64.dmg` (3.0 MB), `Tempered-0.1.0-x86_64.dmg` (3.2
 Gatekeeper acceptance are now observed facts, so the criterion's "a download runs
 without Gatekeeper complaints" is proven for a local run.
 
-**What is still unproven, and only a tag will prove:** the certificate import on a
-hosted runner (`security import` of the `.p12` into a throwaway keychain), the
-workflow's own notarization path end to end, and release publication
-(`gh release create` with the generated notes). Nothing has been tagged, and
-nothing has been published.
+### The first tag: `v0.1.0`, and what the hosted runner proved
+
+Tag `v0.1.0` was pushed and `.github/workflows/release.yml` ran on a hosted macOS
+runner with the seven secrets seeded. **Steps 1–8 passed**, which settles the step
+that had never executed before:
+
+```
+✓ Import the Developer ID certificate into a throwaway keychain
+✓ Prepare the notarization API key
+```
+
+So the `.p12` really imports into a throwaway keychain on a runner, and the API key
+really authenticates from there. The build step then got through **arm64
+completely** (archive → sign → notarize the `.app` → staple → DMG → sign → notarize
+the DMG → staple) and through the **x86_64 `.app`**, and then hung:
+
+```
+10:53:52  ==> [x86_64] notarize and staple the disk image
+10:53:52  Conducting pre-submission checks for Tempered-0.1.0-x86_64.dmg …
+12:16:50  ##[error]The operation was canceled.   ← 83 minutes, no submission id
+```
+
+The job's own `timeout-minutes: 90` killed it. **The cause was ours, not Apple's
+alone:** `notarize()` called `notarytool submit --wait` with no `--timeout`, so an
+upload Apple accepted but never answered blocked forever. Fixed in `scripts/release.sh`:
+
+- `--wait --timeout 20m` (overridable with `NOTARY_WAIT_TIMEOUT`) bounds the wait;
+- the retry reads the **verdict** out of the answer rather than trusting the exit
+  status, because `--timeout` ends the command while the service keeps processing,
+  so a timed-out submit can still exit 0;
+- one retry, then a bounded failure that says re-running is safe (the upload is
+  idempotent);
+- `release.yml`'s `timeout-minutes` raised 90 → 150 to leave room for a retry.
+
+Verified against stubs: hangs-then-Accepted retries once and succeeds; never-Accepted
+dies with the message; nonzero-exit-but-Accepted still succeeds.
+
+### What is still unproven
+
+Release publication **by the workflow** (`gh release create` with the generated
+notes). The `v0.1.0` release itself was published by hand from the locally notarized
+and stapled DMGs, and the uploaded assets were downloaded back and their staples
+revalidated — so the artifact is proven; the workflow's final publish step is not,
+and the next tag is what exercises it.

@@ -53,11 +53,12 @@ import Foundation
 /// ## Values
 ///
 /// - A **HID usage** renders by its plain name (`Space`, `Left GUI`, `Volume
-///   Up`) through `HIDUsageName.plain`, which decodes the page the same way the
+///   Up`) through `HIDUsageName.sentence`, which decodes the page the same way the
 ///   keycap label does: `&kp Space` reads `Space` whether the device spelled it
 ///   `0x2C` (bare, the Synthetic Temper) or `0x7002C` (page-prefixed, real
-///   firmware). An unnamed usage is the hex value the device sent, never an empty
-///   string.
+///   firmware). A usage the catalogue cannot name reads "Unknown usage" — never a
+///   bare hex value as the sentence's subject — and its raw value stays available
+///   as technical micro copy (`HIDUsageName.technical`) beside it.
 /// - A **layer** renders by the display name the keymap reports (`NAV`, `CTL`),
 ///   falling back to `Layer <id>` when the layer is not in the document — the
 ///   number is the truth, so it is what is said.
@@ -174,7 +175,7 @@ enum BindingPhrase {
         case .none:
             return nil
         case .usage:
-            return value == 0 ? nil : HIDUsageName.plain(value)
+            return value == 0 ? nil : HIDUsageName.sentence(value)
         case .layer:
             return layerNames[value] ?? "Layer \(value)"
         case .number:

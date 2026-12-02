@@ -445,29 +445,77 @@ private struct KeymapLayerStrip: View {
 
     private var activeLayerName: String? { activeLayerID.flatMap(document.layer(id:))?.displayName }
 
+    /// The layer-switch marks of the keymap on screen: which keys are layer keys, and
+    /// which keys hold the layer being viewed open.
+    ///
+    /// Derived from the document the strip was handed, so a binding write that turns a
+    /// key into (or out of) a layer key updates the strip in the same redraw as the
+    /// canvas — there is no second copy to fall out of date.
+    private var switches: LayerSwitchIndex { document.layerSwitches }
+
     var body: some View {
-        HStack(spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(document.layers) { layer in
-                        chip(for: layer)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(document.layers) { layer in
+                            chip(for: layer)
+                        }
                     }
+                    .padding(.vertical, 1)
                 }
-                .padding(.vertical, 1)
+
+                Spacer(minLength: 8)
+
+                // What the marks on the canvas mean, counted for the layer being
+                // drawn. Beside the headroom, because both are facts about this
+                // keyboard's layers rather than about one key.
+                if let layerID = activeLayerID,
+                   let summary = switches.summary(onLayer: layerID) {
+                    Text(summary)
+                        .temperMicro()
+                        .foregroundStyle(theme.color(.accentMuted))
+                        .help(switches.summaryHelp(onLayer: layerID) ?? summary)
+                        .accessibilityIdentifier("keymap.layers.markers")
+                }
+
+                // The keyboard's layer headroom, in the keyboard's own number: the
+                // Reserved Layers it can still claim.
+                Text("\(document.availableLayers) free")
+                    .temperMicro()
+                    .help(reservedLayerHelp)
+                    .accessibilityIdentifier("keymap.layers.available")
+
+                createControl
+                removeControl
+                renameControl
             }
 
-            Spacer(minLength: 8)
+            // "Held open by …": why the layer on screen is on screen. A note rather
+            // than a control, because there is nothing to do about it — the key that
+            // holds this layer open is a key like any other, and the sentence says so
+            // in its tooltip so nobody reads the mark as a lock.
+            if let layerID = activeLayerID, let note = switches.heldOpenSummary(layerID: layerID) {
+                heldOpenNote(note, layerID: layerID)
+            }
+        }
+    }
 
-            // The keyboard's layer headroom, in the keyboard's own number: the
-            // Reserved Layers it can still claim.
-            Text("\(document.availableLayers) free")
+    /// The strip's "held open by …" line.
+    private func heldOpenNote(_ note: String, layerID: UInt32) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "hand.point.up.left")
+                .font(.system(size: TemperTypeScale.micro))
+                .foregroundStyle(theme.color(.accentMuted))
+                .accessibilityHidden(true)
+
+            Text(note)
                 .temperMicro()
-                .help(reservedLayerHelp)
-                .accessibilityIdentifier("keymap.layers.available")
+                .foregroundStyle(theme.color(.text))
+                .accessibilityIdentifier("keymap.layers.held-open")
+                .help(switches.heldOpenDetail(layerID: layerID) ?? "")
 
-            createControl
-            removeControl
-            renameControl
+            Spacer(minLength: 0)
         }
     }
 
@@ -589,13 +637,30 @@ private struct KeymapLayerStrip: View {
         .animation(TemperMotion.curve(), value: isActive)
         .accessibilityIdentifier("keymap.layer.\(layer.id)")
         .accessibilityLabel(Text(layer.displayName))
-        .accessibilityValue(Text(isActive ? "Current layer" : "Not the current layer"))
+        .accessibilityValue(Text(chipValue(for: layer, isActive: isActive)))
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityRotorEntry(id: KeymapRotorTarget.layer(layer.id), in: rotorNamespace)
         // The chip draws an abbreviation-sized name inside a capsule. A long display
         // name has nowhere to go but the tooltip (and the accessibility label above,
         // which always carries the whole thing).
-        .help("Show the \(layer.displayName) layer")
+        .help(chipHelp(for: layer))
+    }
+
+    /// What a chip says about its layer beyond its name: whether it is current, and —
+    /// the ticket's "inside the layer strip's summary copy" — whether a key holds it
+    /// open. A screen reader hears the same sentence the strip draws as its note.
+    private func chipValue(for layer: KeymapLayer, isActive: Bool) -> String {
+        let current = isActive ? "Current layer" : "Not the current layer"
+        guard let note = switches.heldOpenSummary(layerID: layer.id) else { return current }
+        return "\(current). \(note)."
+    }
+
+    /// The chip's tooltip: what activating it shows, and what the mark on the keys that
+    /// hold it open means.
+    private func chipHelp(for layer: KeymapLayer) -> String {
+        let base = "Show the \(layer.displayName) layer"
+        guard let detail = switches.heldOpenDetail(layerID: layer.id) else { return base }
+        return "\(base). \(detail)"
     }
 }
 
@@ -654,17 +719,33 @@ private struct KeymapCanvasView: View {
 
     /// What the canvas says about itself: what is on it, and how to move around it
     /// without a pointer.
-    private var canvasHint: String {
+    ///
+    /// Takes the marks rather than deriving them: the body already classified the
+    /// document once, and the hint is read from the same value the keycaps were drawn
+    /// from.
+    private func canvasHint(_ switches: LayerSwitchIndex) -> String {
         let keys = document.geometry.keycaps.count
         let rows = rowOrder.rows.count
-        return "\(keys) keys in \(rows) rows. "
+        let hint = "\(keys) keys in \(rows) rows. "
             + "The \(KeymapRotors.rowsRotorName) rotor walks the keyboard a row at a time, "
             + "and \(KeymapRotors.layersRotorName) moves to a layer. "
             + "Each key is a button that selects it and opens the Behaviour Picker."
+        // Where a VoiceOver user finds out that some keys wear a badge at all, since a
+        // badge is paint and a hint is the only place a canvas can say what its marks
+        // mean. The count is the marks on the layer on screen, not the whole keymap.
+        let marked = switches.markers(onLayer: layer.id).count
+        guard marked > 0 else { return hint }
+        let subject = marked == 1 ? "1 key on this layer is a layer key" : "\(marked) keys on this layer are layer keys"
+        return hint + " " + subject + ", marked with a layers badge; each one's value says which layer it opens."
     }
 
     var body: some View {
-        GeometryReader { proxy in
+        // One classification per render, for the whole canvas: every keycap asks it
+        // whether it carries a mark, and re-deriving the keymap's layer keys 36 times
+        // would be 36 times the work for the same answer.
+        let switches = document.layerSwitches
+
+        return GeometryReader { proxy in
             let framing = KeymapCanvasFraming.framing(
                 content: document.geometry.contentBounds,
                 in: proxy.size,
@@ -681,16 +762,20 @@ private struct KeymapCanvasView: View {
                     theme.color(.canvas)
 
                     ForEach(document.geometry.keycaps) { keycap in
+                        let label = document.label(forKey: keycap.position, in: layer)
+                        let marker = switches.marker(onLayer: layer.id, at: keycap.position)
                         KeycapView(
                             keycap: keycap,
-                            viewport: framing.viewport,
-                            label: document.label(forKey: keycap.position, in: layer),
+                            drawing: framing.viewport.drawing(of: keycap),
+                            label: label,
                             accessibility: KeycapAccessibility(
                                 position: keycap.position,
-                                binding: document.label(forKey: keycap.position, in: layer).spokenBinding,
+                                binding: label.spokenBinding,
                                 isSelected: keycap.position == selectedKey,
-                                rowOrder: rowOrder
+                                rowOrder: rowOrder,
+                                marker: marker
                             ),
+                            marker: marker,
                             isSelected: keycap.position == selectedKey,
                             rowTarget: rotors.rowTarget(containing: keycap.position)?.id,
                             rotorNamespace: rotorNamespace,
@@ -733,7 +818,7 @@ private struct KeymapCanvasView: View {
         .accessibilityLabel(Text("Keymap canvas, \(document.layoutName), \(layer.displayName) layer"))
         // Where a VoiceOver user finds out that the canvas has rotors at all — a
         // rotor nobody knows about is a rotor nobody uses.
-        .accessibilityHint(Text(canvasHint))
+        .accessibilityHint(Text(canvasHint(switches)))
         // The two rotors. Rows come from `KeymapRowOrder`, whose rows are also the
         // order quick-assign walks, so what a rotor calls row 2 and what an assign
         // advances into are the same keys by construction.
@@ -796,16 +881,28 @@ private struct KeymapCanvasView: View {
 /// which is the difference between a canvas a VoiceOver user can edit and a canvas
 /// whose every key is named after the binding it happened to hold.
 ///
-/// The rotation is applied with the pivot `KeycapGeometry` derived from the declared
-/// `(rx, ry)` — expressed as an anchor, which is the only way SwiftUI's
-/// `rotationEffect` turns a view about a point that is not its centre.
+/// The rotation is applied with the pivot the firmware declared — expressed as an
+/// anchor on the *drawn* frame, which is the only way SwiftUI's `rotationEffect`
+/// turns a view about a point that is not its centre. The frame is the drawn one
+/// (inside the rendering inset), so the anchor is `KeycapDrawing`'s, recomputed from
+/// the declared `(rx, ry)` in points rather than reused from `KeycapGeometry`.
 private struct KeycapView: View {
     @Environment(\.temperTheme) private var theme
 
     let keycap: KeycapGeometry
-    let viewport: KeymapViewport
+
+    /// The keycap as the canvas paints it: the declared rect pulled in by the
+    /// rendering inset, with the declared pivot already re-expressed for the smaller
+    /// frame. The view does no geometry of its own — see `KeymapViewport.drawing(of:)`.
+    let drawing: KeycapDrawing
+
     let label: KeycapLabel
     let accessibility: KeycapAccessibility
+
+    /// The layer-switch mark this key carries, when it is a layer key: drawn as a
+    /// badge in its corner, and already spoken in `accessibility.value`.
+    let marker: LayerSwitchMarker?
+
     let isSelected: Bool
 
     /// The row rotor entry this key is the target of, when it is the first key of its
@@ -826,12 +923,12 @@ private struct KeycapView: View {
     }
 
     private var keycapBody: some View {
-        let rect = viewport.rect(keycap.rect)
+        let rect = drawing.rect
 
         return Button(action: onSelect) {
             VStack(spacing: max(1, rect.height * 0.02)) {
-                if let secondary = label.secondary {
-                    Text(secondary)
+                if let micro = label.microCopy {
+                    Text(micro)
                         .font(theme.font(.technical, size: secondarySize(rect)))
                         .foregroundStyle(theme.color(isSelected ? .accentMuted : .textMuted))
                         .lineLimit(1)
@@ -872,11 +969,21 @@ private struct KeycapView: View {
                         lineWidth: isSelected ? 2 : TemperBorder.width
                     )
             }
+            // The layer-switch mark: a badge in the keycap's top-trailing corner, on
+            // every layer whose binding is a `&mo`/`&lt`/`&to`. Presentational — the
+            // key is still a plain button with the same actions — and spoken through
+            // the element's value, so VoiceOver hears exactly this mark. Decorative
+            // here, hence hidden: the keycap is one element and this is a child of it.
+            .overlay(alignment: .topTrailing) {
+                if marker != nil {
+                    markerBadge(in: rect)
+                }
+            }
         }
         .buttonStyle(.plain)
         .rotationEffect(
-            .degrees(keycap.rotationDegrees),
-            anchor: UnitPoint(x: keycap.rotationAnchor.x, y: keycap.rotationAnchor.y)
+            .degrees(drawing.rotationDegrees),
+            anchor: UnitPoint(x: drawing.rotationAnchor.x, y: drawing.rotationAnchor.y)
         )
         .position(x: rect.midX, y: rect.midY)
         .accessibilityElement(children: .ignore)
@@ -908,6 +1015,25 @@ private struct KeycapView: View {
         // shrink-to-fit it is drawn at, the zoom controls, and the value above.
         .accessibilityHint(Text(accessibility.hint))
         .accessibilityAction { onSelect() }
+    }
+
+    /// The mark a layer key carries: the layers glyph, tinted the accent and sized to
+    /// the key it sits on, so it survives zoom the same way the keycap does.
+    ///
+    /// The badge is a flag, not a sentence: which layer the key opens is said in words
+    /// in the element's value (`holds CTL open while held`), where there is room for
+    /// them, and the badge is what makes a sighted user look for that sentence.
+    private func markerBadge(in rect: CGRect) -> some View {
+        let side = max(6, min(11, min(rect.width, rect.height) * 0.2))
+        return Image(systemName: "square.stack.3d.up.fill")
+            .font(.system(size: side * 0.8, weight: .semibold))
+            .foregroundStyle(theme.color(isSelected ? .text : .accentMuted))
+            .frame(width: side, height: side)
+            .padding(side * 0.28)
+            // Decorative: the keycap publishes one element with `.ignore`d children, and
+            // the mark is already in that element's value. Hiding it keeps it out of the
+            // accessibility tree rather than announcing a second, nameless element.
+            .accessibilityHidden(true)
     }
 
     /// The corner radius follows the keycap, so a zoomed-out canvas does not draw

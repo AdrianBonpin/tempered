@@ -9,13 +9,13 @@
 **Seams:** Keycode naming + selection — catches every label regression including the original `0x700E8` keycap, modifier-wrapped decode, the collision fix, and completeness against ZMK's published keycode list; misses rendering and glyph shape (asserted at the string level).
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/32
-**Tracker state:** ready
-**Status:** ready
+**Tracker state:** done
+**Status:** done
 
-- [ ] The Temper's `&kp K_PP` binding renders "Play/Pause" on the keycap, in tooltips, and in sentences — never raw hex.
-- [ ] Every keycode on ZMK's published keycode list has a short and a plain spelling, pinned by a completeness test against that list, so a future keycode cannot silently miss the tables.
-- [ ] Modifier-wrapped keycodes decode per ZMK's encoding: shift+1 renders "!", not "1".
-- [ ] Bare-id lookup is page-aware: a bare consumer usage never reads as a keyboard key (regression test pins the old collision).
-- [ ] A genuinely unknown usage renders "Unknown usage" copy with the raw value in technical micro copy — hex is never the primary label.
-- [ ] The catalogue exposes grouping and search-alias data (used later by the Key Selector) as data, not comments.
-- [ ] Existing label-layer tests extend; none are weakened; the full unit suite stays green.
+- [x] The Temper's `&kp K_PP` binding renders "Play/Pause" on the keycap, in tooltips, and in sentences — never raw hex.
+- [x] Every keycode on ZMK's published keycode list has a short and a plain spelling, pinned by a completeness test against that list, so a future keycode cannot silently miss the tables.
+- [x] Modifier-wrapped keycodes decode per ZMK's encoding: shift+1 renders "!", not "1".
+- [x] Bare-id lookup is page-aware: a bare consumer usage never reads as a keyboard key (regression test pins the old collision).
+- [x] A genuinely unknown usage renders "Unknown usage" copy with the raw value in technical micro copy — hex is never the primary label.
+- [x] The catalogue exposes grouping and search-alias data (used later by the Key Selector) as data, not comments.
+- [x] Existing label-layer tests extend; none are weakened; the full unit suite stays green.

@@ -9,8 +9,8 @@
 **Seams:** Keycode naming + selection — catches the three spelling sets and their selection; misses the pane's visual layout. Editor shell flows + the settings-scene XCUITest critical flow — catches the joined-up preference change reaching the canvas.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/39
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The Settings scene opens from the standard menu item (⌘,) with a single pane and one preference.
 - [ ] Switching to Icons (macOS) — the default on first run — renders modifier spellings as macOS ligatures on keycaps and inside plain-English sentences.

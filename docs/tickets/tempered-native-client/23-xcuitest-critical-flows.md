@@ -9,8 +9,8 @@
 **Seams:** XCUITest on Demo Mode (spec seam 6). Catches the joined-up UI including accessibility reachability. Misses hardware transports by design.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/26
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] Each of the five critical flows runs as an XCUITest against Demo Mode and passes
 - [ ] The suite runs via xcodebuild from the CLI on a local GUI session, as documented in AGENTS.md

@@ -9,8 +9,8 @@
 **Seams:** Accessibility reachability rides the XCUITest harness (seam 6); the pass itself is manual VoiceOver verification with scripted support. Runs late so its work does not churn against still-moving UI.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/25
-**Tracker state:** blocked
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] Every keycap exposes its label, current Binding value, and default plus custom actions to VoiceOver
 - [ ] Row and layer rotors navigate the canvas; focus stays stable through assign and auto-advance

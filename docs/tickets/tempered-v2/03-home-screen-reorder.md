@@ -9,8 +9,8 @@
 **Seams:** Editor shell flows (connect-screen variant) — catches the section order and the compact card's states; misses visual polish, verified by the existing connect-screen UI tests.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/34
-**Tracker state:** ready
-**Status:** ready
+**Tracker state:** in_progress
+**Status:** in_progress
 
 - [ ] The real-transports section renders above the Demo section on launch.
 - [ ] The Demo block is a single compact card: one line of copy, one Enter button, personas chosen from a small picker — no three-row persona list on screen.

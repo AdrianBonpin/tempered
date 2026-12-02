@@ -1,110 +1,6 @@
 import Foundation
 import Observation
 
-/// A Synthetic Device the connect screen can start Demo Mode against.
-///
-/// Demo Mode is one feature with a persona dimension, not three demo modes: the
-/// persona is what the Synthetic Device answers as, and the shell reads only
-/// what the device proved (capabilities) or announced (lock state). Offering
-/// more than one persona here is what makes the capability-driven routes and the
-/// unlock flow reachable without hardware — and reachable in a UI test.
-struct DemoDeviceOption: Identifiable, Equatable, Sendable {
-    /// Stable identifier, used as the accessibility identifier's suffix.
-    let id: String
-
-    /// The label on the option.
-    let title: String
-
-    /// One line about what the option demonstrates.
-    let detail: String
-
-    /// The persona the Synthetic Device runs.
-    let persona: SyntheticDevicePersona
-
-    /// The Temper as it ships, unlocked — the default, because a first-run
-    /// visitor wants to edit something, not to hunt for an unlock key.
-    static let temper = DemoDeviceOption(
-        id: "temper",
-        title: "Temper",
-        detail: "The ZMK fork the Temper runs: keymap, combos and runtime behaviours, unlocked.",
-        persona: .temper
-    )
-
-    /// The same keyboard, freshly booted and locked — what a real session usually
-    /// starts as, and the only way to see the unlock modal in Demo Mode.
-    static let lockedTemper = DemoDeviceOption(
-        id: "locked-temper",
-        title: "Temper, freshly booted",
-        detail: "The same keyboard with its lock engaged, so the studio_unlock flow can be walked through.",
-        persona: .lockedTemper
-    )
-
-    /// A keyboard on stock ZMK Studio: both fork-only probes answer not found,
-    /// which closes the Combos and Behaviours routes.
-    static let stockUpstream = DemoDeviceOption(
-        id: "stock-zmk",
-        title: "Stock ZMK Studio",
-        detail: "A keyboard without the fork's combos or runtime behaviours, to see the app degrade gracefully.",
-        persona: .stockUpstream
-    )
-
-    /// Every option, in the order the connect screen lists them.
-    static let all: [DemoDeviceOption] = [temper, lockedTemper, stockUpstream]
-}
-
-/// The keyboard a session's link reaches — or the one a Reconnect button would
-/// reach.
-///
-/// Named per transport rather than flattened to a name, because everything a drop
-/// needs to say depends on which cable to talk about: a BLE keyboard that left
-/// range and a USB keyboard whose cable came out are different sentences, and
-/// reconnecting one is a different call from reconnecting the other.
-enum SessionLink: Equatable, Sendable {
-    /// A keyboard over Bluetooth LE.
-    case bluetooth(BLEKeyboard)
-
-    /// A keyboard over USB CDC-ACM serial.
-    case serial(SerialPort)
-
-    /// What the link is to, for the "Connecting to …" and drop copy.
-    var name: String {
-        switch self {
-        case .bluetooth(let keyboard): keyboard.name
-        case .serial(let port): port.name
-        }
-    }
-}
-
-/// How a session is being asked to end, when it cannot end yet.
-///
-/// Two questions with one answer shape: a **quit** (`NSApplication` asked, and
-/// macOS is holding the termination) and a **disconnect** (the user left Demo
-/// Mode, or a later ticket's Disconnect control) both lose the same thing — the
-/// RAM-only edits — so both raise the same warning and offer the same three
-/// choices. The copy differs; the decision does not.
-enum EndingRequest: Equatable, Sendable {
-    /// The user is leaving the session; the app stays running.
-    case disconnect
-
-    /// macOS asked to terminate; the app is waiting for the answer.
-    case quit
-
-    /// Whether this is the quit question, which is the one macOS is blocked on.
-    var isQuit: Bool { self == .quit }
-}
-
-/// What the user chose when a session was about to end with unsaved changes.
-enum EndingResolution: Equatable, Sendable {
-    /// Write every unsaved subsystem to NVS, then end.
-    case save
-
-    /// Reload every unsaved subsystem from NVS, then end.
-    case discard
-
-    /// Do not end. The session stays exactly as it was — including the edits.
-    case cancel
-}
-
 /// One editing session: the connect screen's state, the client, and everything
 /// the shell reads.
 ///
@@ -167,6 +63,25 @@ enum EndingResolution: Equatable, Sendable {
 /// unlock, on a dropped link and when the session ends, and it never runs while
 /// the session is unlocked. Both paths converge on `applyLockState`, which is the
 /// only place that decides what a lock state means.
+///
+/// ## What lives where
+///
+/// This file is the session's state machine — what a session is, how one starts,
+/// and how one ends — and the read surface the shell binds to. Every other reason
+/// to change it has a file of its own:
+///
+/// | Reason | File |
+/// | --- | --- |
+/// | what Demo Mode can be started against | `DemoMode.swift` |
+/// | how each transport's link is opened | `SessionAttempt.swift` |
+/// | the BLE and serial connect calls | `EditorSession+Connect.swift` |
+/// | starting Demo Mode, and the synthetic unlock | `EditorSession+DemoMode.swift` |
+/// | what a dropped link says | `SessionLink.swift` |
+/// | Save, Discard, and ending a session | `SessionEnding.swift` |
+/// | the bounded lock-state re-read | `LockResync.swift`, `EditorSession+LockResync.swift` |
+/// | what a lock state means | `EditorSession+LockState.swift` |
+/// | the behaviour catalogue | `BehaviourMetadataLoader.swift`, `EditorSession+BehaviourMetadata.swift` |
+/// | a failed start, in the user's terms | `EditorSession+FailureCopy.swift` |
 @MainActor
 @Observable
 final class EditorSession {
@@ -217,6 +132,8 @@ final class EditorSession {
         case failed(String)
     }
 
+    // MARK: - What the session knows about its keyboard
+
     /// The current phase.
     private(set) var phase: Phase = .disconnected
 
@@ -240,11 +157,19 @@ final class EditorSession {
 
     /// The lock state the keyboard last reported, or `nil` when it has not said.
     /// "Unknown" is treated as locked, exactly as the client's write gate does.
-    private(set) var lockState: StudioLockState?
+    ///
+    /// Assignable from elsewhere in the module, which is not laxness: the one place
+    /// that decides what a lock state means is `EditorSession+LockState.swift`, and
+    /// Swift's `private(set)` stops at the file. Nothing else assigns it.
+    var lockState: StudioLockState?
 
     /// What the Capability Probe learned. A fresh session has probed nothing, so
     /// every fork-only route is closed until a probe answers.
-    private(set) var capabilities = ProbedCapabilities()
+    ///
+    /// Assignable from `EditorSession+LockState.swift`, which settles the probes a
+    /// locked keyboard deferred; the handshake's probe in `begin` is the only other
+    /// assignment.
+    var capabilities = ProbedCapabilities()
 
     /// How many times this session has become **readable**: once when it went
     /// live, and once more for each time its keyboard unlocked.
@@ -278,36 +203,15 @@ final class EditorSession {
     /// keyboard's own, and a re-read now would only be refused.
     private(set) var documentGeneration = 0
 
-    /// The behaviour metadata this session read: every behaviour the keyboard
-    /// described, with the parameter schemas the Behaviour Picker's editors are
-    /// generated from.
+    /// The behaviour metadata this session read, and the read that fills it.
     ///
-    /// Session state, read **once**, by the handshake (`begin`) — the canvas labels,
-    /// the picker and the Combos route's form are three readers of one catalogue, and
-    /// each used to fetch it (`ticket 10` follow-up). `nil` until the read lands, and
-    /// after a session ends: a route that asks before then draws `#id` labels, which is
-    /// the same degradation a keyboard that describes nothing gets.
-    private(set) var behaviourCatalog: BehaviourCatalog?
+    /// A collaborator rather than three properties here because the catalogue, the
+    /// failure and the generation are one fact with three faces
+    /// (`BehaviourMetadataLoader`); the session publishes them under the names the
+    /// shell reads (`EditorSession+BehaviourMetadata.swift`).
+    let behaviourMetadata = BehaviourMetadataLoader()
 
-    /// Why the catalogue is absent or incomplete, when the keyboard would not describe
-    /// its behaviours.
-    ///
-    /// Typed and published rather than swallowed, because an empty catalogue has no
-    /// other symptom: every keycap keeps saying `#id` and the Behaviour Picker lists
-    /// nothing, which reads as a keyboard with no behaviours instead of as a read that
-    /// did not land (`KeymapRouteView` says so beside the labels). Cleared by the read
-    /// that succeeds — the unlock path re-reads it, because `list_all_behaviors` is a
-    /// **secured** handler and a locked keyboard answers `UNLOCK_REQUIRED`.
-    private(set) var behaviourCatalogFailure: StudioError?
-
-    /// Moves once per behaviour-metadata read — the "the catalogue changed" fact a
-    /// route applies the late arrival on.
-    ///
-    /// Separate from `documentGeneration` on purpose: that one means "the document on
-    /// screen is not the keyboard's state" and re-reads the keymap, which is exactly the
-    /// wait this must not impose on the canvas. A route keys a second `.task` on this one
-    /// and only applies the metadata.
-    private(set) var behaviourGeneration = 0
+    // MARK: - What the session is connected to
 
     /// The demo persona for a live demo session, `nil` otherwise. Its presence is
     /// what makes the demo banner mandatory.
@@ -346,7 +250,10 @@ final class EditorSession {
 
     /// The synthetic device session — the thing that owns the in-process link.
     /// Kept for the session's life: dropping it closes the link.
-    private var synthetic: SyntheticDeviceSession?
+    ///
+    /// Readable from `EditorSession+DemoMode.swift`, which is where the one gesture
+    /// a Synthetic Device performs on demand lives; settable only here.
+    private(set) var synthetic: SyntheticDeviceSession?
 
     /// How to end the session's link, for a transport that stays open when the
     /// client is dropped (a BLE peripheral is still connected until it is told
@@ -357,6 +264,8 @@ final class EditorSession {
     /// The task reading the session's lock state, and noticing when the link
     /// dies. One per session.
     private var sessionObserver: Task<Void, Never>?
+
+    // MARK: - Unsaved Changes, and the way out
 
     /// **Unsaved Changes**, per subsystem, as the keyboard announces them.
     ///
@@ -376,33 +285,25 @@ final class EditorSession {
     /// A quit or a disconnect with unsaved changes is an interruption, not a
     /// warning in a log: the app asks first, and this is the state that says which
     /// question is on screen. `nil` when nothing is pending.
-    private(set) var pendingEnding: EndingRequest?
+    ///
+    /// Raised and resolved by `SessionEnding.swift`: internal so those verbs — and
+    /// nothing else — can move it, because only they can answer AppKit.
+    var pendingEnding: EndingRequest?
 
     /// The answer macOS is waiting for, installed by the app delegate for the
     /// duration of one quit question (`requestQuit`). Called with `true` when the
     /// app may terminate and `false` when it must not.
-    private var quitDecision: (@MainActor (Bool) -> Void)?
-
-    /// The clock the lock-state re-read waits on.
     ///
-    /// Injected for the same reason `StudioClient` injects its deadline clock: a
-    /// poll that can only be proved by waiting a real second is a poll nobody
-    /// proves, and a test that sleeps is either slow or flaky.
-    private let lockResyncClock: any DeadlineScheduling
+    /// Internal for the same reason `pendingEnding` is: it belongs to the ending
+    /// machinery, which lives in `SessionEnding.swift`.
+    var quitDecision: (@MainActor (Bool) -> Void)?
 
-    /// How long to wait between lock-state re-reads while the keyboard is locked.
-    ///
-    /// One second: short enough that the modal closes while the user is still
-    /// looking at it, long enough that a locked session is not a busy loop. The
-    /// frame is a few bytes on a link that is already up, and the poll exists only
-    /// while the keyboard is locked, which is the one state in which the user is
-    /// being asked to do something.
-    private let lockResyncInterval: Duration
+    // MARK: - The lock-state poll
 
-    /// The re-read that is waiting, if one is. `nil` means nothing is polled —
-    /// the session is unlocked, or it is over, or a re-read is running right now
-    /// and will re-arm itself.
-    private var lockResync: DeadlineCancellation?
+    /// The bounded re-read of `core.get_lock_state` that notices an unlock the
+    /// keyboard never announced. It owns the wait; when to arm it is the session's
+    /// (`EditorSession+LockResync.swift`).
+    let lockResync: LockResync
 
     init(
         discovery: BLEKeyboardDiscovery = BLEKeyboardDiscovery(),
@@ -412,8 +313,7 @@ final class EditorSession {
     ) {
         self.discovery = discovery
         self.serialPorts = serialPorts
-        self.lockResyncClock = lockResyncClock
-        self.lockResyncInterval = lockResyncInterval
+        self.lockResync = LockResync(clock: lockResyncClock, interval: lockResyncInterval)
     }
 
     /// The live client, for a route's own loaders.
@@ -462,110 +362,35 @@ final class EditorSession {
         }
     }
 
-    // MARK: - Demo Mode
-
-    /// Starts Demo Mode against `option`'s Synthetic Device: device info, lock
-    /// state, then the connect-time Capability Probe — the same handshake a real
-    /// keyboard gets.
-    func startDemo(_ option: DemoDeviceOption) async {
-        leave()
-        phase = .connecting(.demo(option))
-
-        let synthetic = SyntheticDeviceSession(persona: option.persona)
-        self.synthetic = synthetic
-
-        await begin(
-            transport: synthetic.clientTransport,
-            demo: option,
-            link: nil,
-            closeLink: { synthetic.disconnect() }
-        )
-    }
-
-    /// The `studio_unlock` gesture, performed on the synthetic device.
-    ///
-    /// On real hardware the user presses the key bound to `&studio_unlock`; in
-    /// Demo Mode there is no keyboard to press, so the modal offers the gesture
-    /// itself (honestly labelled). The device announces the change, the client
-    /// publishes it, and the session's lock observer applies it here — including
-    /// settling whatever the connected keyboard deferred while it was locked.
-    ///
-    /// The re-read afterwards is deliberate redundancy: the announcement is the
-    /// path the app relies on, and a lock state that never arrived must not leave
-    /// the non-dismissable modal stuck over a session that is in fact editable.
-    /// It goes through `resynchroniseLockState()` rather than re-reading here, so
-    /// the demo gesture and the hardware poll are one routine: a demo and a real
-    /// keyboard cannot end up disagreeing about what an unlock means.
-    func runSyntheticUnlock() async {
-        guard let synthetic else { return }
-        await synthetic.simulateUnlockGesture()
-        await resynchroniseLockState()
-    }
-
-    // MARK: - Bluetooth LE
-
-    /// Connects to a keyboard the BLE section found, then runs the same handshake
-    /// a demo session does.
-    ///
-    /// One attempt, no retry: a refusal is reported with what to do about it
-    /// (`BLEReconnectPolicy`), and trying again is the user's click. The link
-    /// itself is opened by `discovery`, which is the only part of this that knows
-    /// CoreBluetooth exists.
-    func connectBLE(_ keyboard: BLEKeyboard) async {
-        leave()
-        phase = .connecting(.bluetooth(keyboard))
-        link = .bluetooth(keyboard)
-
-        do {
-            let transport = try await discovery.connect(to: keyboard)
-            let live = transport
-            await begin(
-                transport: transport,
-                demo: nil,
-                link: .bluetooth(keyboard),
-                closeLink: { (live as? BLETransport)?.close() }
-            )
-        } catch {
-            phase = .failed(Self.describe(error))
-            reconnectTarget = .bluetooth(keyboard)
-        }
-    }
-
-    // MARK: - USB serial
-
-    /// Connects to a port the serial section listed, then runs the same handshake
-    /// a demo session and a BLE keyboard do.
-    ///
-    /// One attempt, no retry: an unplugged cable or a port another program holds
-    /// is reported with what to do about it (`SerialReconnectPolicy`), and trying
-    /// again is the user's click. The link itself is opened by `serialPorts`, which
-    /// is the only part of this that knows IOKit and the tty exist.
-    ///
-    /// There is no analogue of BLE's encryption requirement here — a USB link is a
-    /// wire — but the port a user picked is the port that is opened: the protocol
-    /// cannot recognise a keyboard from a CDC-ACM node, so nothing here second-
-    /// guesses the choice.
-    func connectSerial(_ port: SerialPort) async {
-        leave()
-        phase = .connecting(.serial(port))
-        link = .serial(port)
-
-        do {
-            let transport = try await serialPorts.connect(to: port)
-            let live = transport
-            await begin(
-                transport: transport,
-                demo: nil,
-                link: .serial(port),
-                closeLink: { (live as? SerialTransport)?.close() }
-            )
-        } catch {
-            phase = .failed(Self.describe(error))
-            reconnectTarget = .serial(port)
-        }
-    }
-
     // MARK: - The one connect sequence
+
+    /// Starts a session against whatever the connect screen asked for: one
+    /// attempt, over the link that attempt names, through the same handshake every
+    /// case gets.
+    ///
+    /// A transport failure — a radio that refused, a port another program holds —
+    /// is reported here, because there is no session yet to report it from. A
+    /// failure *inside* the handshake is `begin`'s, which ends the attempt it had
+    /// already started.
+    func start(_ attempt: SessionAttempt) async {
+        leave()
+        phase = .connecting(attempt.connectingDevice)
+        link = attempt.link
+
+        do {
+            let opened = try await attempt.open(discovery: discovery, serialPorts: serialPorts)
+            synthetic = opened.synthetic
+            await begin(
+                transport: opened.transport,
+                demo: attempt.demo,
+                link: attempt.link,
+                closeLink: opened.close
+            )
+        } catch {
+            phase = .failed(Self.describe(error))
+            reconnectTarget = attempt.link
+        }
+    }
 
     /// Runs the handshake over any `Transport` and makes the session live.
     ///
@@ -647,8 +472,7 @@ final class EditorSession {
         capabilities = ProbedCapabilities()
         // The metadata described the keyboard this session was talking to; a later
         // session is a different keyboard with a different behaviour table.
-        behaviourCatalog = nil
-        behaviourCatalogFailure = nil
+        behaviourMetadata.reset()
         // The keyboard this session was describing is gone, so its RAM no longer
         // says anything about what is on screen: a later session is a different
         // keyboard state, and an indicator carried across would be a lie about it.
@@ -661,111 +485,7 @@ final class EditorSession {
         reply?(false)
     }
 
-    // MARK: - Unsaved Changes: save, discard, and ending the session
-
-    /// **Save**: write every unsaved subsystem to the keyboard's NVS.
-    ///
-    /// The indicator does not clear here, and cannot be made to: `save_changes`
-    /// returning means NVS was written, and the keyboard's own
-    /// `unsaved_changes_status_changed(false)` is what says so on screen. A device
-    /// that answers the save and never announces leaves the bar standing, which is
-    /// the truthful picture rather than a hopeful one.
-    func saveUnsavedChanges() async {
-        guard let client else { return }
-        await unsavedChanges.save(using: client)
-    }
-
-    /// **Discard Unsaved Changes**: reload every unsaved subsystem from NVS.
-    ///
-    /// Two consequences beyond the flags, and both matter:
-    ///
-    /// - Every route's document is now stale — the keyboard's RAM is what its NVS
-    ///   holds — so the session publishes a new `documentGeneration` and the canvas
-    ///   re-reads (`KeymapRouteView`).
-    /// - The undo history described state that no longer exists. The canvas drops it
-    ///   as soon as `unsavedChanges.discardGeneration` moves, so ⌘Z cannot resurrect
-    ///   a change the user just discarded (`KeymapModel.discardEdits`).
-    func discardUnsavedChanges() async {
-        guard let client else { return }
-        await unsavedChanges.discard(using: client)
-        guard unsavedChanges.failure == nil else { return }
-        bumpDocumentGeneration()
-    }
-
-    /// The user asked to leave the session.
-    ///
-    /// Ends it immediately when nothing would be lost. When the keyboard is
-    /// holding RAM-only edits it raises the warning instead and returns: the caller
-    /// is a button, and the answer comes back through `resolveEnding`.
-    func requestDisconnect() {
-        guard !unsavedChanges.isClean else {
-            leave()
-            return
-        }
-        pendingEnding = .disconnect
-    }
-
-    /// macOS asked whether Tempered may quit.
-    ///
-    /// - Returns: `true` when the app may terminate now — nothing is connected, or
-    ///   nothing is unsaved — and `false` when the question cannot be answered yet.
-    ///   In the second case the warning is raised on screen and `reply` is called
-    ///   with the answer once the user has chosen, because AppKit is holding the
-    ///   termination open (`.terminateLater`).
-    ///
-    /// The decision is the session's, not the delegate's: only the session knows
-    /// what the keyboard announced, and a delegate that decided for itself would be
-    /// a second source of truth about whether work would be lost.
-    func requestQuit(_ reply: @escaping @MainActor (Bool) -> Void) -> Bool {
-        guard isConnected, !unsavedChanges.isClean else { return true }
-        pendingEnding = .quit
-        quitDecision = reply
-        return false
-    }
-
-    /// Answers the pending quit or disconnect with what the user chose.
-    ///
-    /// A save or discard that did **not** land keeps the session open and shows
-    /// why: ending anyway would lose exactly the work the user asked to keep, and a
-    /// quit that proceeded on a failed save would be the app discarding edits on the
-    /// user's behalf.
-    func resolveEnding(_ resolution: EndingResolution) async {
-        guard let ending = pendingEnding else { return }
-
-        switch resolution {
-        case .cancel:
-            pendingEnding = nil
-            let reply = quitDecision
-            quitDecision = nil
-            reply?(false)
-
-        case .save:
-            await saveUnsavedChanges()
-            guard unsavedChanges.failure == nil else { return }
-            finish(ending)
-
-        case .discard:
-            await discardUnsavedChanges()
-            guard unsavedChanges.failure == nil else { return }
-            finish(ending)
-        }
-    }
-
-    /// Ends the session the way the pending question asked: leaving for a
-    /// disconnect, and releasing AppKit for a quit.
-    private func finish(_ ending: EndingRequest) {
-        pendingEnding = nil
-        switch ending {
-        case .disconnect:
-            leave()
-        case .quit:
-            let reply = quitDecision
-            quitDecision = nil
-            reply?(true)
-        }
-    }
-
-    // MARK: - Lock updates, deferred probes, and the end of a link
+    // MARK: - Watching the link
 
     /// Watches the one stream that says both things the session needs: the
     /// keyboard's lock state, and that its link is gone.
@@ -799,47 +519,14 @@ final class EditorSession {
         }
     }
 
-    /// Applies the keyboard's lock state — from an announcement, from a re-read,
-    /// from the handshake, or from a refusal that named the lock. The one place
-    /// that decides what a lock state means.
-    private func applyLockState(_ state: StudioLockState) {
-        // Read before the assignment: an unlock is a *transition*, and a repeated
-        // `.unlocked` — the announcement, then the poll's re-read of the same
-        // answer — is not a second one. One unlock is one reload.
-        let wasReadable = !isLocked
-        lockState = state
-        // …and the one place that decides whether the state is re-read: a locked
-        // keyboard is, an unlocked one is not. A keyboard that locks itself
-        // mid-session therefore starts being polled, with no extra wiring.
-        if state == .unlocked {
-            disarmLockResync()
-        } else {
-            armLockResync()
-        }
-        guard state == .unlocked, !wasReadable else { return }
-        // Not awaited here: this runs inside the lock-state stream, and probing
-        // is a conversation of its own whose replies arrive on the client's
-        // pump. Blocking the stream on it would delay every later lock change.
-        Task {
-            await self.settleDeferredProbes()
-            // The behaviour metadata is the other read a lock refuses, and it is not a
-            // capability: nothing probes for it, so this is the only place that asks
-            // again. Only when the first read did not land — a catalogue in hand still
-            // describes the same keyboard.
-            if self.behaviourCatalogFailure != nil {
-                await self.loadBehaviourMetadata()
-            }
-            // After the probes, never before: a route this unlock opens (Combos,
-            // Behaviours) must have its capabilities in hand when the load keyed
-            // on the bump runs.
-            self.bumpDocumentGeneration()
-        }
-    }
-
     /// Publishes "this session can be read now" — the one fact every secured-data
     /// route keys its load on. The only place the generation moves, so it is
     /// monotonic by construction.
-    private func bumpDocumentGeneration() {
+    ///
+    /// Internal because the two other callers are the two other bumps: an unlock
+    /// applied in `EditorSession+LockState.swift` (after the probes settle) and a
+    /// discard in `SessionEnding.swift` (the keyboard's RAM is its NVS again).
+    func bumpDocumentGeneration() {
         documentGeneration += 1
     }
 
@@ -860,120 +547,6 @@ final class EditorSession {
         bumpDocumentGeneration()
     }
 
-    // MARK: - Noticing an unlock the keyboard never announced
-
-    /// Re-reads the keyboard's lock state and applies it exactly as an
-    /// announcement is applied.
-    ///
-    /// The announcement is the fast path and stays it. This is the fallback for
-    /// the case found on the owner's keyboard (ticket 17 follow-up 1): the
-    /// keyboard was unlocked, a fresh handshake straight afterwards reported
-    /// `Unlocked`, and the live session never moved — the non-dismissable modal
-    /// stood for 240 seconds and the deferred Capability Probes never settled,
-    /// because nothing re-read `get_lock_state` on a live session.
-    ///
-    /// `core.get_lock_state` is one of the three unsecured RPCs, so asking a
-    /// locked keyboard is legal and answers. That is what makes a poll
-    /// spec-compliant rather than a workaround.
-    ///
-    /// - Only while locked. Nothing is asked of an unlocked session: there is
-    ///   nothing to learn and no modal to close.
-    /// - The answer goes through `applyLockState`, so an unlock closes the modal
-    ///   *and* settles the deferred probes through the same path the notification
-    ///   uses.
-    /// - A read that fails changes nothing. The session keeps failing closed on
-    ///   "unknown means locked", and the poll continues: it never infers
-    ///   `unlocked` from silence.
-    func resynchroniseLockState() async {
-        // Whatever was waiting is superseded by this read; the arming at the end
-        // decides what happens next.
-        disarmLockResync()
-        guard phase == .connected, isLocked, let client else { return }
-        if let state = try? await client.getLockState() {
-            applyLockState(state)
-        }
-        // Re-armed on the same terms it was disarmed by: still locked (or still
-        // unknown, which fails closed) and still live. An unlock has already
-        // disarmed it from `applyLockState`, so this is a no-op by then.
-        armLockResync()
-    }
-
-    /// Arms one re-read, if a session is live, the keyboard is locked and nothing
-    /// is already waiting.
-    private func armLockResync() {
-        guard lockResync == nil, phase == .connected, client != nil, isLocked else { return }
-        lockResync = lockResyncClock.arm(timeout: lockResyncInterval) { [weak self] in
-            guard let self else { return }
-            await self.resynchroniseLockState()
-        }
-    }
-
-    /// Stops the re-read: on unlock, when the link dies, and when the session
-    /// ends. Cancelling an already-fired wait is harmless, which is why every
-    /// stop path can call it unconditionally.
-    private func disarmLockResync() {
-        lockResync?.cancel()
-        lockResync = nil
-    }
-
-    // MARK: - Behaviour metadata
-
-    /// Reads the keyboard's behaviour catalogue, once per session.
-    ///
-    /// Two requests per behaviour (`list_all_behaviors`, then one
-    /// `get_behavior_details` each; the protocol has no batch form), so this is the one
-    /// handshake step proportional to the device. Called at the end of `begin` — after
-    /// the session is live — and again after an unlock settles, because the two halves of
-    /// this read are gated **differently**, and that asymmetry is the whole reason the
-    /// re-read exists:
-    ///
-    /// - `list_all_behaviors` is one of exactly **three unsecured** tags
-    ///   (`SyntheticDeviceState.isSecured`, read from `app/src/studio/rpc.c`), so a locked
-    ///   keyboard answers it;
-    /// - `get_behavior_details` is **secured**, so a locked keyboard refuses it — every
-    ///   time, for every behaviour.
-    ///
-    /// A locked session therefore reads a full list and not one description, and
-    /// `KeymapLoader.loadBehaviourCatalog` reports that all-refused catalogue as the
-    /// lock's own refusal rather than as an empty success. That is what puts a sentence
-    /// beside the `#id` labels, and what makes the post-unlock re-read fire at all
-    /// (`applyLockState` only re-reads when `behaviourCatalogFailure` is set).
-    ///
-    /// A refusal is published, never dropped: `behaviourCatalogFailure` is what the
-    /// Keymap route shows, and the next successful read clears it.
-    private func loadBehaviourMetadata() async {
-        guard let client, phase == .connected else { return }
-        do {
-            behaviourCatalog = try await KeymapLoader.loadBehaviourCatalog(using: client)
-            behaviourCatalogFailure = nil
-        } catch let error as StudioError {
-            behaviourCatalogFailure = error
-        } catch {
-            // The loader only throws what the client threw, and the client only throws
-            // `StudioError`; anything else is a bug and still not a silent empty catalogue.
-            behaviourCatalogFailure = .unexpectedResponse
-        }
-        behaviourGeneration += 1
-    }
-
-    /// Settles the Capability Probes a **locked** keyboard deferred.
-    ///
-    /// This is the gap the lock fix left open: `StudioClient` records the
-    /// deferral, and without this call nothing ever asked again, so a real
-    /// keyboard that was locked at connect kept its Combos and Behaviours routes
-    /// at "Not confirmed" for the whole session.
-    ///
-    /// Idempotent by construction: `probeDeferredCapabilities()` asks only for
-    /// what is still waiting, and a no-op when nothing is. A probe that fails for
-    /// a reason the client does not treat as a verdict leaves the capability
-    /// deferred — the route stays visibly "Not confirmed" rather than silently
-    /// closing — and the next unlock tries again.
-    private func settleDeferredProbes() async {
-        guard let client, capabilities.awaitsUnlock else { return }
-        guard let probed = try? await client.probeDeferredCapabilities() else { return }
-        capabilities = probed
-    }
-
     /// A live session's link died.
     ///
     /// Visible, terminal and honest: the session is ended, the reason is on
@@ -981,10 +554,11 @@ final class EditorSession {
     /// Nothing reconnects on its own and nothing is left waiting on a reply that
     /// cannot come (`StudioClient` has already failed every request in flight).
     ///
-    /// Which sentence is shown is decided by **which link died**, because that is
-    /// the difference a person needs: a radio that left range and a cable that
-    /// came out need the same action and a different explanation. The transport is
-    /// not consulted for it — a dropped link's own error can arrive on a second
+    /// Which sentence is shown is decided by **which link died**
+    /// (`SessionLink.reconnectionMessage(for:name:encryptionRequired:)`), because
+    /// that is the difference a person needs: a radio that left range and a cable
+    /// that came out need the same action and a different explanation. The transport
+    /// is not consulted for it — a dropped link's own error can arrive on a second
     /// stream after the session has already ended, so the copy is written from the
     /// one fact that is certain (`link`), and the typed reason stays in
     /// `discovery.lastError` / `serialPorts.lastError`.
@@ -998,80 +572,19 @@ final class EditorSession {
         demo = nil
         self.link = nil
 
-        switch link {
-        case .bluetooth?:
-            if case .encryptionRequired? = discovery.lastError {
-                phase = .failed(
-                    """
-                    The link to \(name) ended because it could not be encrypted. Pair the keyboard again \
-                    in System Settings › Bluetooth, then reconnect.
-                    """
-                )
-            } else {
-                phase = .failed(
-                    "The link to \(name) was lost. Reconnect to keep editing — \(Self.reconnectPolicy)"
-                )
-            }
-
-        case .serial?:
-            phase = .failed(
-                """
-                The cable to \(name) was disconnected, or the port went away. Reconnect to keep \
-                editing — \(Self.reconnectPolicy)
-                """
-            )
-
-        case nil:
-            phase = .failed(
-                "The link to \(name) was lost. Reconnect to keep editing — \(Self.reconnectPolicy)"
-            )
+        let encryptionRequired: Bool
+        if case .encryptionRequired? = discovery.lastError {
+            encryptionRequired = true
+        } else {
+            encryptionRequired = false
         }
+        phase = .failed(
+            SessionLink.reconnectionMessage(
+                for: link,
+                name: name,
+                encryptionRequired: encryptionRequired
+            )
+        )
         reconnectTarget = link
-    }
-
-    /// The half of the dropped-link copy that every link shares: what Tempered
-    /// does **not** do, and why. One string rather than three, because it is a
-    /// policy about not reconnecting behind the user's back, and three copies of a
-    /// policy are three policies waiting to disagree. Each branch keeps the
-    /// sentence that says *which* link died, and this is the sentence that says
-    /// what happens next.
-    private static let reconnectPolicy = """
-        Tempered will not reconnect on its own, because an edit written to a keyboard \
-        you think is disconnected is worse than a session that stops.
-        """
-
-    // MARK: - Failure copy
-
-    /// A failed start, in the user's terms. The typed error stays the source of
-    /// truth; `StudioError.userFacing(.sessionStart)` chooses the sentence, and the
-    /// two transport failures choose their own (`BLELinkError.userFacing`,
-    /// `SerialLinkError.userFacing`), because a link that failed before a session
-    /// existed is not a Studio error at all.
-    nonisolated static func describe(_ error: any Error) -> String {
-        if let ble = error as? BLELinkError {
-            return ble.userFacing
-        }
-        if let serial = error as? SerialLinkError {
-            return serial.userFacing
-        }
-        guard let error = error as? StudioError else {
-            return "The session could not start. Try again."
-        }
-        return error.userFacing(.sessionStart)
-    }
-}
-
-extension BLELinkError {
-    /// The keyboard a failure names, when it names one — for copy that has no
-    /// other way to know which keyboard it is talking about.
-    var keyboardName: String? {
-        switch self {
-        case .radioUnavailable, .characteristicMissing: nil
-        case .keyboardUnreachable(let name): name
-        case .encryptionRequired(let name): name
-        case .linkLost(let name): name
-        case .writeRefused(let name, _): name
-        case .connectFailed(let name, _): name
-        }
     }
 }

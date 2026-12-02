@@ -9,13 +9,13 @@
 **Seams:** RPC client + Synthetic Device — scripted transports catch slow ack, late ack after timeout, read-back mismatch, and link death after reset, in both error directions; misses real firmware timing, confirmed on hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/35
-**Tracker state:** in_progress
-**Status:** in_progress
+**Tracker state:** done
+**Status:** done
 
-- [ ] A reset whose reply arrives slowly (beyond the old five-second global timeout) is reported as restored, not failed.
-- [ ] The verdict is derived from a post-reset read-back of the keyboard's state, not from the ack alone, and the report says which documents were re-read.
-- [ ] A reset the keyboard refused is reported as not restored, with the refusal's own words.
-- [ ] A link death after a completed reset no longer paints "not restored" over a reset that happened; the reconnect path and the honest verdict coexist.
-- [ ] Confirming Reset while another rail operation is busy no longer leaves a stale verdict on screen; the control state makes the race impossible.
-- [ ] Scripted-transport tests pin all of the above: slow ack, late ack after timeout, read-back mismatch, link death, and the busy race.
-- [ ] The reset confirm still offers Export first; the three-verbs distinction copy is unchanged.
+- [x] A reset whose reply arrives slowly (beyond the old five-second global timeout) is reported as restored, not failed.
+- [x] The verdict is derived from a post-reset read-back of the keyboard's state, not from the ack alone, and the report says which documents were re-read.
+- [x] A reset the keyboard refused is reported as not restored, with the refusal's own words.
+- [x] A link death after a completed reset no longer paints "not restored" over a reset that happened; the reconnect path and the honest verdict coexist.
+- [x] Confirming Reset while another rail operation is busy no longer leaves a stale verdict on screen; the control state makes the race impossible.
+- [x] Scripted-transport tests pin all of the above: slow ack, late ack after timeout, read-back mismatch, link death, and the busy race.
+- [x] The reset confirm still offers Export first; the three-verbs distinction copy is unchanged.

@@ -88,9 +88,68 @@ else
     done < <(grep -oE '"[A-Za-z][A-Za-z0-9]*UITests/[A-Za-z0-9_]+"' "$FLOWS" | tr -d '"')
 fi
 
+# ---------------------------------------------------------------------------
+# 4. A test class cannot declare the same test method name twice.
+# ---------------------------------------------------------------------------
+# Swift accepts a duplicated `func test…` name in one class as an async/throws
+# overload and emits no warning. XCTest keys a class's children by test name, so the
+# result tree reports fewer children than the class declares and the pair shares one
+# identifier: only one of the two methods is addressable by name, and a name-based
+# selection or a results scan never runs the other, even though it executed. v2 ticket
+# 04 shipped a link-death case exactly that way — 19 declared methods, 18 children,
+# and the entry carrying the shared name was the 0.4 ms pure case, with the scripted
+# witness reachable by nothing. Grep cannot see this — it is a fact about one class
+# body — so each file is walked with awk, tracking which class it is in, and the
+# second declaration of a name in the same class is a violation. `extension` blocks
+# are followed when they extend a class from the same file, so a test declared that
+# way is still checked.
+duplicate_test_names() {
+    while IFS= read -r -d '' file; do
+        awk '
+            /^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*(public[[:space:]]+|private[[:space:]]+|internal[[:space:]]+|fileprivate[[:space:]]+|open[[:space:]]+|final[[:space:]]+)*class[[:space:]]+[A-Za-z_][A-Za-z0-9_]*/ {
+                for (token = 1; token <= NF; token++) {
+                    if ($token == "class") {
+                        testClass = $(token + 1)
+                        sub(/[:<].*$/, "", testClass)
+                        seen[testClass] = 1
+                        next
+                    }
+                }
+            }
+            /^[[:space:]]*(public[[:space:]]+|private[[:space:]]+|internal[[:space:]]+|fileprivate[[:space:]]+)*extension[[:space:]]+[A-Za-z_]/ {
+                for (token = 1; token <= NF; token++) {
+                    if ($token == "extension") {
+                        name = $(token + 1)
+                        sub(/[:<].*$/, "", name)
+                        testClass = (name in seen) ? name : ""
+                        next
+                    }
+                }
+            }
+            /^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*func[[:space:]]+test/ {
+                if (testClass == "") { next }
+                method = $0
+                sub(/^.*func[[:space:]]+/, "", method)
+                sub(/[^A-Za-z0-9_].*$/, "", method)
+                key = testClass SUBSEP method
+                if (key in firstLine) {
+                    printf "%s\t%s\t%s\t%d\t%d\n", FILENAME, testClass, method, firstLine[key], FNR
+                } else {
+                    firstLine[key] = FNR
+                }
+            }
+        ' "$file"
+    done < <(find "$REPO_ROOT/Tests" -name '*.swift' -print0)
+}
+
+while IFS=$'\t' read -r file testClass method firstLine secondLine; do
+    [[ -z "$file" ]] && continue
+    fail "${file#"$REPO_ROOT"/}: $testClass declares func $method twice (lines $firstLine and $secondLine) — Swift accepts the pair as an async/throws overload with no warning, and XCTest keys a class's children by test name, so the two share one identifier and only one is ever selected or reported; give each test its own name"
+done < <(duplicate_test_names)
+
 if (( failures > 0 )); then
     echo "lint: $failures violation(s)" >&2
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve, no test name is declared twice in a class"

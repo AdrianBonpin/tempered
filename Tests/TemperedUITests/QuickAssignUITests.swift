@@ -78,7 +78,10 @@ final class QuickAssignUITests: XCTestCase {
         // advances to the next key in row order.
         app.buttons["picker.behaviour.3"].click()
 
-        XCTAssertTrue(waitUntilValue(app.buttons["keymap.key.0"], is: "KEY, ML, Momentary Layer"))
+        // The value is the binding plus ticket 07's mark: a &mo is a layer key as soon
+        // as it is written, and the mark is derived from the same document the label is.
+        let momentary = "KEY, ML, Momentary Layer, holds KEY open while held"
+        XCTAssertTrue(waitUntilValue(app.buttons["keymap.key.0"], is: momentary))
         XCTAssertTrue(waitUntilValue(app.staticTexts["keymap.selection"], is: "Key 1, W, KP, Key Press"))
         XCTAssertFalse(app.staticTexts["keymap.write.inflight"].exists, "the write has landed")
 
@@ -100,7 +103,7 @@ final class QuickAssignUITests: XCTestCase {
 
         // And ⇧⌘Z writes the edit again.
         app.typeKey("z", modifierFlags: [.command, .shift])
-        XCTAssertTrue(waitUntilValue(app.buttons["keymap.key.0"], is: "KEY, ML, Momentary Layer"))
+        XCTAssertTrue(waitUntilValue(app.buttons["keymap.key.0"], is: momentary))
 
         // The picker says so, in the panel, when nothing matches — rather than an
         // empty panel that looks like a bug. Same selection, same picker, a search

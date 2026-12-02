@@ -1,5 +1,6 @@
-/// Ticket 23's definition of done, in one place: the five critical flows, each mapped
-/// onto the one XCUITest that proves it against Demo Mode.
+/// Ticket 23's definition of done, in one place: the critical flows, each mapped onto the
+/// one XCUITest that proves it against Demo Mode. It was five; v2's Profiles flow (ticket
+/// 13) joined them, and a flow added later belongs here too rather than beside the suite.
 ///
 /// ## Why this is a file and not five new tests
 ///
@@ -49,7 +50,7 @@ enum CriticalFlows {
         let test: String
     }
 
-    /// The five, in the order the ticket lists them.
+    /// Every flow, in the order the ticket lists them — ticket 23's five, then v2's.
     static let all: [Flow] = [
         Flow(
             number: 1,
@@ -75,6 +76,15 @@ enum CriticalFlows {
             number: 5,
             name: "the export/import round trip",
             test: "DocumentRoundTripUITests/testExportThenImportRoundTripsThroughTheRailsOwnButtons"
+        ),
+        // v2's flow (ticket 13): a Profile created from a live session, applied in one click
+        // through the Unsaved Changes flow, and refused with named reasons by a keyboard that
+        // cannot hold it. One test, three launches — create on the Temper, apply there, refuse
+        // on a stock keyboard — because that is the whole of what the ticket calls a flow.
+        Flow(
+            number: 6,
+            name: "profiles: create from a session, apply, refuse on mismatch",
+            test: "ProfilesUITests/testProfilesCreateApplyAndRefuseOnMismatch"
         ),
     ]
 }

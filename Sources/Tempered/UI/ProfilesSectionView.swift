@@ -1,23 +1,66 @@
 import SwiftUI
 
-/// The sidebar's third section: the Profiles this app keeps, and the one action that adds
-/// one.
+/// The sidebar's third section: the Profiles this app keeps, the one action that adds one,
+/// and the one action that applies one.
 ///
-/// It renders `ProfilesModel`'s four states and nothing else — an empty list explains
-/// itself and points at "Save current state as Profile…", a store that could not be read
-/// says so by name, a save in flight is visible, and a row shows the profile's colour, its
-/// icon and its title.
+/// It renders `ProfilesModel`'s four states and `ProfileApplyModel`'s report — an empty list
+/// explains itself and points at "Save current state as Profile…", a store that could not be
+/// read says so by name, a save in flight is visible, and a row shows the profile's colour, its
+/// icon and its title beside its **Apply** verb.
 ///
-/// What it deliberately does **not** do: apply a profile (ticket 13 — the validated Import
-/// path), rename or delete one (ticket 12 — the inline manage popover), or import/export one
-/// as a file (ticket 14). A row is a label until those tickets give it verbs.
+/// ## What a row's Apply does
+///
+/// The whole validated path is `ProfileApplyModel`'s: offline structural validation, the full
+/// document checked against the connected keyboard, Import's applier, then the Unsaved Changes
+/// flow — nothing here decides any of it, and nothing here writes the keyboard. What this view
+/// owns is the three things a view has to own: when the click is offered, the confirmation when
+/// the keyboard holds unsaved changes, and the reload a landed apply owes every route.
+///
+/// It deliberately does **not** rename or delete a profile (ticket 12 — the inline manage
+/// popover) or import/export one as a file (ticket 14).
 struct ProfilesSection: View {
     let profiles: ProfilesModel
     let session: EditorSession
 
+    /// The apply path's model: what is running, what it reported, and the confirmation that
+    /// licenses an apply over unsaved changes. `@State` rather than a parameter because it is
+    /// this section's own — an apply cannot outlive the list that names the profile it applies.
+    @State private var applying = ProfileApplyModel()
+
     @Environment(\.temperTheme) private var theme
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            content
+        }
+        .listRowSeparator(.hidden)
+        // The confirmation is the model's state, so the control that raises it and the
+        // question on screen cannot disagree. Cancel is the role that leaves nothing behind.
+        .alert(
+            applying.confirmation?.title ?? "",
+            isPresented: Binding(
+                get: { applying.isConfirming },
+                set: { isPresented in
+                    if !isPresented { applying.dismissConfirmation() }
+                }
+            )
+        ) {
+            Button(ProfileApplyCopy.confirmLabel) {
+                confirmApply()
+            }
+            .accessibilityIdentifier("sidebar.profiles.apply.confirm")
+
+            Button(ProfileApplyCopy.cancelLabel, role: .cancel) {
+                applying.dismissConfirmation()
+            }
+            .accessibilityIdentifier("sidebar.profiles.apply.cancel")
+        } message: {
+            Text(applying.confirmation?.detail ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch profiles.state {
         case .loading:
             HStack(spacing: 6) {
@@ -51,6 +94,12 @@ struct ProfilesSection: View {
                 failureRow(failure)
             }
 
+            if applying.isApplying {
+                applyingRow
+            } else if let report = applying.report {
+                reportRow(report)
+            }
+
         case .failed(let reason):
             Text(ProfileSectionCopy.failedHeadline)
                 .temperBody()
@@ -72,11 +121,11 @@ struct ProfilesSection: View {
 
     // MARK: - Rows
 
-    /// One stored profile: its colour, its icon, and its title.
+    /// One stored profile: its colour, its icon, its title — and its **Apply** verb.
     ///
-    /// The colour is a dot *and* the icon's tint, because a colour alone is not a
-    /// difference a colour-blind person can read — and the row's accessibility label names
-    /// all three, so the tree says what the pixels do.
+    /// The colour is a dot *and* the icon's tint, because a colour alone is not a difference a
+    /// colour-blind person can read — and the row's accessibility label names all three, so the
+    /// tree says what the pixels do.
     private func row(_ profile: Profile) -> some View {
         HStack(spacing: 8) {
             Circle()
@@ -101,12 +150,45 @@ struct ProfilesSection: View {
                 .accessibilityIdentifier("sidebar.profile.title")
 
             Spacer(minLength: 4)
+
+            applyButton(profile)
         }
         .padding(.vertical, 1)
         .help(ProfileSectionCopy.rowHelp(profile))
     }
 
-    /// The one action this ticket adds. Disabled — with the reason in its tooltip — when
+    /// The row's **Apply**: one click, the validated path, the Unsaved Changes flow.
+    ///
+    /// Disabled — with the reason in its tooltip — when there is no keyboard to validate
+    /// against, when the keyboard is locked (an apply writes, and the lock refuses writes), or
+    /// while another apply is running.
+    private func applyButton(_ profile: Profile) -> some View {
+        let hasKeyboard = session.studioClient != nil
+        let isAvailable = hasKeyboard && !session.isLocked && !applying.isBusy
+
+        return Button(ProfileApplyCopy.actionLabel) {
+            let unsaved = session.unsavedChanges.isClean ? nil : session.unsavedChanges.summary
+            // A clean keyboard applies on the click; one with unsaved changes gets a
+            // confirmation that names what the Profile would replace, and `confirmApply`
+            // finishes the job when the person says yes.
+            guard applying.requestApply(profile, overUnsavedChanges: unsaved) else { return }
+            run(profile)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .disabled(!isAvailable)
+        .accessibilityLabel("Apply \(profile.title)")
+        .accessibilityIdentifier("sidebar.profile.apply")
+        .help(
+            ProfileApplyCopy.actionHelp(
+                profile,
+                isLocked: session.isLocked,
+                hasKeyboard: hasKeyboard
+            )
+        )
+    }
+
+    /// The one action that fills the list. Disabled — with the reason in its tooltip — when
     /// there is no keyboard to read or the keyboard is locked, because a locked keyboard
     /// refuses the read the profile is made of.
     private var saveRow: some View {
@@ -155,5 +237,84 @@ struct ProfilesSection: View {
             .padding(.vertical, 2)
             .listRowSeparator(.hidden)
             .accessibilityIdentifier("sidebar.profiles.save.failed")
+    }
+
+    // MARK: - The apply, in flight and reported
+
+    /// An apply on the wire. A several-hundred-write Profile is a visible state, not an
+    /// assumption — and the row names which Profile is running.
+    private var applyingRow: some View {
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.mini)
+            Text("\(ProfileApplyCopy.applying) \(applying.applyingTitle ?? "")")
+                .temperMicro()
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(theme.color(.textMuted))
+        }
+        .padding(.vertical, 2)
+        .accessibilityIdentifier("sidebar.profiles.apply.inflight")
+    }
+
+    /// What the last apply did: the outcome in its own words, every refusal against the item it
+    /// is about, and the sentences a person needs — where a foreign Profile came from, that the
+    /// writes are in RAM, and that an apply is not one undoable step.
+    ///
+    /// It stays until it is dismissed or the next apply starts, so a report is never a flash a
+    /// person can miss.
+    private func reportRow(_ report: ProfileApplyReport) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(report.headline)
+                .temperCaption()
+                .foregroundStyle(theme.color(report.verdict == .refused ? .text : .accentMuted))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("sidebar.profiles.apply.headline")
+
+            ForEach(Array(report.lines.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("sidebar.profiles.apply.line")
+            }
+
+            Button("Dismiss") {
+                applying.dismissReport()
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.mini)
+            .accessibilityIdentifier("sidebar.profiles.apply.dismiss")
+        }
+        .padding(.vertical, 2)
+        .listRowSeparator(.hidden)
+    }
+
+    // MARK: - Running the apply
+
+    /// Applies the Profile the click named. The caller has already decided that a click may
+    /// apply now (either the keyboard was clean, or the person confirmed).
+    private func run(_ profile: Profile) {
+        guard let client = session.studioClient else { return }
+        Task {
+            let didChange = await applying.apply(
+                profile,
+                using: client,
+                deviceName: session.deviceName
+            )
+            // Every route's document is stale after an apply's writes — the same fact a
+            // connect, an unlock, a discard and an Import publish.
+            if didChange { session.documentStateDidChange() }
+        }
+    }
+
+    /// The confirmation's yes: the same path, through the Profile the confirmation named.
+    private func confirmApply() {
+        guard let client = session.studioClient else { return }
+        Task {
+            let didChange = await applying.confirm(
+                using: client,
+                deviceName: session.deviceName
+            )
+            if didChange { session.documentStateDidChange() }
+        }
     }
 }

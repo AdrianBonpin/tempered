@@ -62,11 +62,12 @@ done < <(grep -rnE "$TEST_READ_PATTERNS" "$REPO_ROOT/Tests" \
     | grep -vE ':[0-9]+:[[:space:]]*//' || true)
 
 # ---------------------------------------------------------------------------
-# 3. Ticket 23's five critical flows are still there, under the names they are
-#    documented by.
+# 3. Ticket 23's critical flows are still there, under the names they are
+#    documented by. (Five of them when the gate was written; v2's Profiles flow
+#    joined them under ticket 13, and the map is the count.)
 # ---------------------------------------------------------------------------
 # `Tests/TemperedUITests/CriticalFlows.swift` is the ticket's definition of done in
-# code: five flows, each naming the one XCUITest that proves it. A map that can rot is
+# code: one entry per flow, each naming the one XCUITest that proves it. A map that can rot is
 # worse than no map, so every entry is resolved here against the test file it names —
 # a renamed or deleted test fails the gate instead of leaving a green suite that no
 # longer covers the ticket. It is a grep for the same reason as the rules above: no
@@ -152,4 +153,4 @@ if (( failures > 0 )); then
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the five critical flows resolve, no test name is declared twice in a class"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, every critical flow resolves, no test name is declared twice in a class"

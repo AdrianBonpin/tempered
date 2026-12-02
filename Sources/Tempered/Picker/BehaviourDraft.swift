@@ -13,6 +13,12 @@ import Foundation
 ///   lower bound, an enumeration's lowest value, the keyboard's first layer, the
 ///   lowest usage its domain admits (see
 ///   `BehaviourParameterEditor.defaultParameter(layerIDs:usageEncoding:)`).
+/// - A keyboard Tempered recognises supplies its own **profile defaults** on top of
+///   that (`defaults:`, from `DeviceProfile.pickerDefaults`): the same fill, except
+///   where the profile names a value this keyboard is known to want and the
+///   metadata's bounds admit it. That is how a Temper's `&mo` is pre-filled with its
+///   base layer rather than with whichever layer the keyboard happened to list
+///   first.
 ///
 /// Every value is passed through `clamped(_:)` on the way in, so a draft cannot
 /// hold a number the keyboard refused: the firmware does not range-check binding
@@ -37,27 +43,40 @@ struct BehaviourDraft: Equatable, Sendable {
     /// of the keymap arrived in.
     let usageEncoding: HIDUsageEncoding
 
+    /// The recognised device profile's pre-fill, when this keyboard has one. `nil`
+    /// for a keyboard Tempered does not know, which leaves every cell on the
+    /// metadata's own default.
+    let defaults: PickerDefaults?
+
     /// One value per editor, in binding order.
     private(set) var parameters: [UInt32]
 
     /// A draft for `metadata`, pre-filled from `prefill` when that binding is
-    /// already this behaviour, and from the metadata otherwise.
+    /// already this behaviour, and from the metadata otherwise — with the profile's
+    /// defaults (`defaults:`) where the keyboard has a profile and its bounds admit
+    /// them.
     init(
         metadata: BehaviourMetadata,
         layerIDs: [UInt32],
         prefill: BindingValue? = nil,
-        usageEncoding: HIDUsageEncoding = .bare
+        usageEncoding: HIDUsageEncoding = .bare,
+        defaults: PickerDefaults? = nil
     ) {
         let editors = metadata.parameters.map(BehaviourParameterEditor.init)
         self.metadata = metadata
         self.editors = editors
         self.usageEncoding = usageEncoding
+        self.defaults = defaults
 
         let existing = [prefill?.param1, prefill?.param2]
         let isSameBehaviour = prefill.map { $0.behaviorID == Int32(metadata.id) } ?? false
         self.parameters = editors.enumerated().map { index, editor in
             guard isSameBehaviour, let value = existing[index] else {
-                return editor.defaultParameter(layerIDs: layerIDs, usageEncoding: usageEncoding)
+                return editor.preferredParameter(
+                    from: defaults,
+                    layerIDs: layerIDs,
+                    usageEncoding: usageEncoding
+                )
             }
             return editor.clamped(value)
         }

@@ -32,6 +32,13 @@ struct KeymapDocument: Equatable, Sendable {
     /// The layout, in key units, as the canvas paints it.
     let geometry: KeymapGeometry
 
+    /// Which Physical Layout `geometry` is, and who chose it — the keyboard's own
+    /// answer, or the recognised profile's bundled copy where the two agree (and
+    /// where the keyboard reported no layout at all). `.none` on a document that was
+    /// not loaded through `KeymapLoader` — a hand-built one in a test — which is not
+    /// a claim that nothing was drawn.
+    var layoutChoice: PhysicalLayoutChoice = .none
+
     /// Every behaviour the device described, by local id. A binding whose id is
     /// missing here is one the device never answered for, and its keycap says so.
     let behaviours: [UInt32: BehaviourDescriptor]
@@ -103,6 +110,7 @@ struct KeymapDocument: Equatable, Sendable {
             availableLayers: availableLayers,
             layoutName: layoutName,
             geometry: geometry,
+            layoutChoice: layoutChoice,
             behaviours: behaviours
         )
     }
@@ -132,6 +140,7 @@ struct KeymapDocument: Equatable, Sendable {
             availableLayers: availableLayers,
             layoutName: layoutName,
             geometry: geometry,
+            layoutChoice: layoutChoice,
             behaviours: behaviours
         )
     }
@@ -209,6 +218,16 @@ extension KeyPhysicalAttributes {
     }
 }
 
+extension PhysicalLayoutShape {
+    /// One Physical Layout as the wire carries it.
+    ///
+    /// The name and the keys, and nothing else: a layout is what the canvas paints,
+    /// so those two are the whole of what a profile comparison needs.
+    init(_ proto: Zmk_Keymap_PhysicalLayout) {
+        self.init(name: proto.name, keys: proto.keys.map(KeyPhysicalAttributes.init))
+    }
+}
+
 extension BehaviourDescriptor {
     /// The label's two facts, taken from the picker's description of the same
     /// behaviour.
@@ -242,22 +261,39 @@ enum KeymapLoader {
     /// `KeymapModel` calls the two halves itself so the canvas can appear before
     /// the metadata round finishes; this is the same sequence in one call, for
     /// tests and for anything that wants the finished document.
-    static func load(using client: StudioClient) async throws -> KeymapDocument {
-        let document = try await loadKeymap(using: client)
+    static func load(
+        using client: StudioClient,
+        profile: DeviceProfile? = nil
+    ) async throws -> KeymapDocument {
+        let document = try await loadKeymap(using: client, profile: profile)
         return document.replacingBehaviours(await describeBehaviours(using: client))
     }
 
     /// The two reads the canvas cannot do without: the Physical Layouts and the
     /// keymap.
     ///
-    /// Throws for either — without geometry there is nothing to draw, and
-    /// without a keymap there is nothing to draw on it.
-    static func loadKeymap(using client: StudioClient) async throws -> KeymapDocument {
+    /// Throws for either — without a keymap there is nothing to draw. A device that
+    /// reports no layout is not an error: a recognised keyboard's profile is the
+    /// known-good fallback for the geometry (`PhysicalLayoutChoice`), and a device
+    /// with no profile draws nothing, which the canvas says out loud.
+    ///
+    /// `profile` is the session's recognised profile, and it decides which Physical
+    /// Layout is drawn — see `PhysicalLayoutChoice.choose` for the tie-break between
+    /// what the keyboard reports and what Tempered bundles.
+    static func loadKeymap(
+        using client: StudioClient,
+        profile: DeviceProfile? = nil
+    ) async throws -> KeymapDocument {
         let layouts = try await client.getPhysicalLayouts()
         let keymap = try await client.getKeymap()
 
-        let layout = activeLayout(of: layouts)
-        let geometry = KeymapGeometry(keys: layout.keys.map(KeyPhysicalAttributes.init))
+        let choice = PhysicalLayoutChoice.choose(
+            activeIndex: layouts.activeLayoutIndex,
+            reported: layouts.layouts.map(PhysicalLayoutShape.init),
+            bundled: profile?.bundledLayout
+        )
+        let layout = drawnLayout(choice, reported: layouts, profile: profile)
+        let geometry = layout.geometry
         let layers = keymap.layers.map { layer in
             KeymapLayer(
                 id: layer.id,
@@ -271,21 +307,47 @@ enum KeymapLoader {
             availableLayers: Int(keymap.availableLayers),
             layoutName: layout.name,
             geometry: geometry,
+            layoutChoice: choice,
             behaviours: [:]
         )
     }
 
-    /// The Physical Layout the keyboard says is active.
+    /// The layout the canvas is handed, as `choice` decided it.
     ///
-    /// A device that reports an index outside its own list — or no layouts at
-    /// all — gets an empty layout rather than a crash or a guessed one: the
-    /// canvas then says there is nothing to draw, which is the truth.
-    static func activeLayout(of layouts: Zmk_Keymap_PhysicalLayouts) -> Zmk_Keymap_PhysicalLayout {
-        let index = Int(layouts.activeLayoutIndex)
-        guard layouts.layouts.indices.contains(index) else {
-            return layouts.layouts.first ?? Zmk_Keymap_PhysicalLayout()
+    /// A `.bundled` choice draws the profile's own copy rather than the keyboard's
+    /// byte-identical one: identical is what the choice proved, and the copy is the
+    /// geometry this app generated from the firmware and checks for staleness, so
+    /// the canvas stays a function of a layout a test can construct. A keyboard that
+    /// reported no layout at all is the third case: the bundled copy is the whole
+    /// drawing.
+    private static func drawnLayout(
+        _ choice: PhysicalLayoutChoice,
+        reported layouts: Zmk_Keymap_PhysicalLayouts,
+        profile: DeviceProfile?
+    ) -> (name: String, geometry: KeymapGeometry) {
+        func reportedLayout(at index: Int) -> (name: String, geometry: KeymapGeometry) {
+            guard layouts.layouts.indices.contains(index) else { return ("", .empty) }
+            let layout = layouts.layouts[index]
+            return (
+                layout.name,
+                KeymapGeometry(keys: layout.keys.map(KeyPhysicalAttributes.init))
+            )
         }
-        return layouts.layouts[index]
+
+        switch choice {
+        case .reported(let index):
+            return reportedLayout(at: index)
+        case .bundled(let index):
+            // No profile in hand is a caller that passed a choice without one; the
+            // keyboard's own answer is then the honest fallback rather than a
+            // geometry invented on the spot.
+            guard let bundled = profile?.bundledLayout else {
+                return index.map(reportedLayout(at:)) ?? ("", .empty)
+            }
+            return (bundled.name, bundled.geometry)
+        case .none:
+            return ("", .empty)
+        }
     }
 
     /// Every behaviour the device lists, described.

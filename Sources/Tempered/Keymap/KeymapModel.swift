@@ -69,6 +69,13 @@ final class KeymapModel {
     /// refused.
     private(set) var writeFailure: String?
 
+    /// The device profile the session recognised at connect, if any — the Temper's
+    /// bundled layout and picker defaults, or `nil` for a keyboard Tempered does not
+    /// know. Set by `load(using:profile:)` from the session, so the two things it
+    /// supplies (which layout is drawn, and what a freshly chosen behaviour starts
+    /// with) come from one decision made once, at connect.
+    private(set) var deviceProfile: DeviceProfile?
+
     /// The task noticing the link close under the session.
     private var disconnectObserver: Task<Void, Never>?
 
@@ -114,7 +121,13 @@ final class KeymapModel {
     /// new `documentGeneration` — a session that connects, or a keyboard that
     /// unlocks, which is the transition that makes a load that failed while locked
     /// worth retrying. A layer change is a redraw, not a reload.
-    func load(using client: StudioClient) async {
+    ///
+    /// `profile` is the session's recognised device profile: it decides which
+    /// Physical Layout is drawn (`PhysicalLayoutChoice`) and pre-fills the Behaviour
+    /// Picker (`PickerDefaults`). `nil` — a keyboard Tempered does not know — leaves
+    /// the canvas on exactly what the keyboard reported.
+    func load(using client: StudioClient, profile: DeviceProfile? = nil) async {
+        self.deviceProfile = profile
         state = .loading
         selectedKey = nil
         catalog = nil
@@ -125,7 +138,7 @@ final class KeymapModel {
         disconnectObserver = nil
 
         do {
-            let document = try await KeymapLoader.loadKeymap(using: client)
+            let document = try await KeymapLoader.loadKeymap(using: client, profile: profile)
             adopt(document)
 
             // The slow half, in the same task: the canvas is already on screen,
@@ -212,7 +225,8 @@ final class KeymapModel {
             metadata: entry.metadata,
             layerIDs: document.layers.map(\.id),
             prefill: binding,
-            usageEncoding: document.usageEncoding
+            usageEncoding: document.usageEncoding,
+            defaults: deviceProfile?.pickerDefaults
         )
     }
 
@@ -247,7 +261,8 @@ final class KeymapModel {
             metadata: entry.metadata,
             layerIDs: document.layers.map(\.id),
             prefill: existing,
-            usageEncoding: document.usageEncoding
+            usageEncoding: document.usageEncoding,
+            defaults: deviceProfile?.pickerDefaults
         )
         let after = draft.binding
 
@@ -291,7 +306,8 @@ final class KeymapModel {
             metadata: entry.metadata,
             layerIDs: document.layers.map(\.id),
             prefill: existing,
-            usageEncoding: document.usageEncoding
+            usageEncoding: document.usageEncoding,
+            defaults: deviceProfile?.pickerDefaults
         )
         draft.setParameter(at: index, to: value)
         let after = draft.binding

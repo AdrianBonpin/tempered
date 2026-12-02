@@ -94,6 +94,53 @@ extension BehaviourParameterEditor {
     /// Whether this parameter needs a control on screen.
     var isVisible: Bool { self != .hidden }
 
+    /// The value a freshly chosen behaviour starts with on a keyboard whose profile
+    /// supplies a preference: `defaultParameter`'s answer, unless the profile names a
+    /// value this editor — and therefore the keyboard — actually admits.
+    ///
+    /// The two rules, which are what keep a profile from ever being authoritative:
+    ///
+    /// - **A layer default must be a layer the keyboard reported.** A profile's layer
+    ///   id that the keymap does not have is not a default; it is a number
+    ///   `set_layer_props`-style validation would refuse, so the metadata's own answer
+    ///   (the first layer listed) stands.
+    /// - **A usage default must be inside the domain's keyboard-page bound.** A
+    ///   parameter bounded to the consumer page only declares no keyboard page (its
+    ///   `keyboardMax` is below the page's first usage), so the profile's keyboard-page
+    ///   usage is not offered there and the metadata's floor — the lowest named
+    ///   consumer usage — stands.
+    ///
+    /// Everything else — a range's lower bound, an enumeration's lowest value — is the
+    /// behaviour's own shape, where a profile has no opinion to offer and none is
+    /// invented.
+    func preferredParameter(
+        from defaults: PickerDefaults?,
+        layerIDs: [UInt32],
+        usageEncoding: HIDUsageEncoding = .bare
+    ) -> UInt32 {
+        let metadataDefault = defaultParameter(layerIDs: layerIDs, usageEncoding: usageEncoding)
+        guard let defaults else { return metadataDefault }
+
+        switch self {
+        case .layer:
+            guard layerIDs.contains(defaults.layerID) else { return metadataDefault }
+            return defaults.layerID
+        case let .hidUsage(keyboardMax, _):
+            guard keyboardMax >= HIDUsageName.firstKeyboardUsage,
+                  defaults.keyboardUsageID >= HIDUsageName.firstKeyboardUsage,
+                  defaults.keyboardUsageID <= keyboardMax
+            else { return metadataDefault }
+            return clamped(
+                usageEncoding.encoded(
+                    id: defaults.keyboardUsageID,
+                    in: HIDUsage.keyboardPage
+                )
+            )
+        case .hidden, .range, .enumeration:
+            return metadataDefault
+        }
+    }
+
     /// The value a freshly chosen behaviour starts with — **from the metadata**,
     /// never from a favourite of ours — and **in the encoding the device uses**.
     ///

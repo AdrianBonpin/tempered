@@ -40,7 +40,11 @@ struct KeymapRouteView: View {
         // what this already fetched — see `KeymapModel`.
         .task(id: session.documentGeneration) {
             guard let client = session.studioClient else { return }
-            await model.load(using: client)
+            // The session's recognised profile is part of the load, not a second
+            // step: it decides which Physical Layout is drawn and what a freshly
+            // chosen behaviour starts with, and both belong to the one document the
+            // canvas is a function of.
+            await model.load(using: client, profile: session.deviceProfile)
         }
     }
 

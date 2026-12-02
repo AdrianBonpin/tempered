@@ -90,6 +90,10 @@ enum SessionLink: Equatable, Sendable {
 /// run the **same** sequence, because it is one method:
 ///
 /// 1. `core.get_device_info` — the only unsecured tag that names the keyboard.
+///    The name it reports is also the whole of device-profile recognition: a
+///    keyboard called `RanTemper` gets the Temper profile (bundled layout, picker
+///    defaults), any other keyboard gets none. Not a version check, and not a
+///    capability probe — a model is not a firmware build (ADR 0002).
 /// 2. `core.get_lock_state` — also unsecured, and what says whether anything else
 ///    will answer.
 /// 3. The Capability Probe. On a locked keyboard the two fork-only probes are
@@ -176,6 +180,21 @@ final class EditorSession {
 
     /// What `core.get_device_info` reported, once a session is live.
     private(set) var deviceName = ""
+
+    /// The profile that applies to the keyboard this session reached, `nil` for a
+    /// keyboard Tempered does not recognise.
+    ///
+    /// Recognition is a name and nothing else (ADR 0002: a capability is probed,
+    /// never inferred from a version — and a *model* is recognised, never inferred
+    /// from what answered): `DeviceProfile.applied(toReportedName:)` is the whole
+    /// rule, and it runs on the name `core.get_device_info` reported, in `begin`.
+    /// A Demo Mode session goes through the same call, because the Synthetic Device
+    /// answers with the same name a real Temper reports.
+    ///
+    /// It is **session state, not app state**: cleared by `tearDownLink()` with
+    /// everything else the session owned, so connecting a different keyboard cannot
+    /// inherit the previous one's profile.
+    private(set) var deviceProfile: DeviceProfile?
 
     /// The lock state the keyboard last reported, or `nil` when it has not said.
     /// "Unknown" is treated as locked, exactly as the client's write gate does.
@@ -471,6 +490,11 @@ final class EditorSession {
             deviceName = info.name
             lockState = lock
             capabilities = probed
+            // The one application step: from here on, everything that reads the
+            // canvas or the Behaviour Picker sees a session that recognised this
+            // keyboard. Applied before the phase flips, because the canvas's load is
+            // keyed on the phase becoming live (`documentGeneration`).
+            deviceProfile = DeviceProfile.applied(toReportedName: info.name)
             self.demo = demo
             self.link = link
             phase = .connected
@@ -512,6 +536,7 @@ final class EditorSession {
         synthetic = nil
         client = nil
         deviceName = ""
+        deviceProfile = nil
         lockState = nil
         capabilities = ProbedCapabilities()
     }

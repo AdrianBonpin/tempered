@@ -207,7 +207,7 @@ struct SyntheticDeviceState: Sendable {
         case .getDeviceInfo?:
             return [StudioReply.core(requestID, .with {
                 $0.getDeviceInfo = .with {
-                    $0.name = TemperProfile.deviceName
+                    $0.name = persona.reportedName
                     $0.serialNumber = TemperProfile.serialNumber
                 }
             })]

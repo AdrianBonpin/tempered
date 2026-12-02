@@ -26,9 +26,11 @@ import SwiftProtobuf
 /// table has no mod-morph entry to name them with and a mod-morph binding carries
 /// no cells of its own. Every other cell is the keymap's.
 enum TemperProfile {
-    /// What `core.get_device_info` reports — the firmware's keyboard name, which
-    /// is what connect-time Temper recognition (ticket 18) will match on.
-    static let deviceName = "RanTemper"
+    /// What `core.get_device_info` reports — the firmware's keyboard name, which is
+    /// what connect-time Temper recognition (ticket 18) matches on. Read from the
+    /// profile that does the recognising, so the fixture and the rule cannot drift:
+    /// `DeviceProfile.KeyboardModel.temper` is the single definition of the string.
+    static var deviceName: String { DeviceProfile.KeyboardModel.temper.reportedName }
 
     /// The `serial_number` bytes a keyboard sends: on real hardware a hardware
     /// id, stable for the life of the board. A Synthetic Device has no board, so

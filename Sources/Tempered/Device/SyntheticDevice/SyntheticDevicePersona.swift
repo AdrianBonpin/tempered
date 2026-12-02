@@ -89,6 +89,20 @@ struct SyntheticDevicePersona: Sendable, Equatable {
     /// every one of them could not reproduce the defect.
     var lockAnnouncement: LockAnnouncement = .announces
 
+    /// The name this keyboard reports in `core.get_device_info` — its
+    /// `CONFIG_ZMK_KEYBOARD_NAME`, byte for byte.
+    ///
+    /// The field exists because **which keyboard this is** is a device dimension of
+    /// its own, and the one nobody had made a knob: every preset until now was the
+    /// Temper's board, so a fixture could not report a name a client would fail to
+    /// recognise. Ticket 18's recognition keys on this string, so a test that a stock
+    /// keyboard gets *no* Temper profile needs a device that reports someone else's
+    /// name — which is what `.otherKeyboard` is.
+    ///
+    /// The default keeps every preset that existed before this field meaning what it
+    /// meant: the Temper's `RanTemper`.
+    var reportedName: String = TemperProfile.deviceName
+
     /// How a lock change travels.
     enum LockAnnouncement: Sendable, Equatable {
         /// The firmware's own behaviour: `core.lock_state_changed` goes out on the
@@ -140,6 +154,21 @@ struct SyntheticDevicePersona: Sendable, Equatable {
     static let lockedStockUpstream = SyntheticDevicePersona(
         firmware: .stockUpstream,
         initialLockState: .locked
+    )
+
+    /// **Someone else's keyboard**: stock ZMK Studio, and a name that is not the
+    /// Temper's.
+    ///
+    /// Every other preset here is the Temper's board — `.stockUpstream` included,
+    /// which is the same hardware running stock ZMK firmware, and so still reports
+    /// `RanTemper` and still recognises (ticket 18's profile is a fact about the
+    /// keyboard, not about its firmware). This one is the negative case: a board with
+    /// its own name, which must get no Temper profile, no bundled layout and no Temper
+    /// picker defaults, while the upstream Studio surface stays answerable.
+    static let otherKeyboard = SyntheticDevicePersona(
+        firmware: .stockUpstream,
+        initialLockState: .unlocked,
+        reportedName: "Lucky65"
     )
 
     /// The Temper answered through the firmware's own SECURED gate, unlocked:

@@ -110,13 +110,21 @@ struct KeycodeParameterControl: View {
 ///
 /// ## What it draws
 ///
-/// The catalogue's own headings (Letters / Digits / … / Media / Power / Language), each
-/// with the rows this parameter admits, and a search field over the catalogue's short
-/// spellings, plain spellings and every alias it carries — so `cmd` finds LGUI and
-/// `play` finds the transport keys. The state is `KeySelectorModel`'s, not this view's:
-/// the offering, the search and the view mode are one value the sheet owns, which is
-/// what lets ticket 10's drawn keyboard be a second rendering of it rather than a
-/// second modal with its own copy of the catalogue.
+/// Two view modes over one catalogue, one search and one write path, switched by the
+/// List/Keyboard toggle in the header (the choice is `KeySelectorModel.mode`, so it
+/// survives every redraw the search causes and both modes read the same offered
+/// values):
+///
+/// - **List** — the catalogue's own headings (Letters / Digits / … / Media / Power /
+///   Language), each with the rows this parameter admits.
+/// - **Keyboard** — a drawn HID keyboard (`KeySelectorKeyboardView`) where a keycode
+///   is found by its place. Its geometry is authored data, and the board says so.
+///
+/// A search field narrows both: `cmd` finds LGUI and `play` finds the transport keys,
+/// because the search is `KeycodeCatalogue.Entry.matches(_:)` — the catalogue's own
+/// short spellings, plain spellings and every alias it carries. The state is
+/// `KeySelectorModel`'s, not this view's: the offering, the search and the view mode
+/// are one value the sheet owns.
 ///
 /// ## Keyboard and VoiceOver
 ///
@@ -125,7 +133,8 @@ struct KeycodeParameterControl: View {
 /// (from the search field or from the list), Return picks the cursor, and every row is
 /// a button — so Tab-reachability, Space, and VoiceOver's "press" all work through the
 /// platform's own button action. Each row announces both of its spellings (`LGUI, Left
-/// GUI`), Escape closes the sheet (`keyselector.close`, the sheet's cancel action).
+/// GUI`), the toggle is two buttons that say which mode is showing, and Escape closes
+/// the sheet (`keyselector.close`, the sheet's cancel action).
 struct KeySelectorSheet: View {
     /// The parameter's own name, so the header says what the choice is for.
     let name: String
@@ -170,35 +179,32 @@ struct KeySelectorSheet: View {
             searchField
             TemperRule()
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        if model.isEmpty {
-                            noMatch
-                        } else {
-                            ForEach(model.sections) { section in
-                                heading(section)
-                                ForEach(section.options) { option in
-                                    optionRow(option)
-                                }
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 2)
-                }
-                .onChange(of: cursor) { _, landed in
-                    guard let landed else { return }
-                    withAnimation(.easeOut(duration: 0.1)) {
-                        proxy.scrollTo(landed, anchor: .center)
-                    }
-                }
+            switch model.mode {
+            case .list:
+                list
+            case .keyboard:
+                KeySelectorKeyboardView(
+                    model: model,
+                    current: current,
+                    cursor: cursor,
+                    onPick: { pick($0) }
+                )
+                // The board is a fixed size and the sheet is taller than it, so the
+                // slack goes below it: a centred board would float away from the
+                // search field that filters it.
+                Spacer(minLength: 0)
             }
 
             footer
         }
         .padding(18)
-        .frame(width: 560, height: 540)
+        // Each mode sizes to what it draws: the drawn board is wider than the list and
+        // shorter, and a sheet that kept one size would either clip keys or leave a
+        // hand's width of empty panel under them.
+        .frame(
+            width: model.mode == .keyboard ? 700 : 560,
+            height: model.mode == .keyboard ? 420 : 560
+        )
         .background(theme.color(.surface))
         .onAppear {
             isSearchFocused = true
@@ -206,8 +212,8 @@ struct KeySelectorSheet: View {
         }
         // Key events rise from whatever has focus. The search field consumes the keys
         // it needs (letters, Return → `onSubmit`), and the two that move the cursor and
-        // the one that picks bubble here — so they work from the search field and from
-        // the list alike.
+        // the one that picks bubble here — so they work from the search field, from the
+        // list, and from the drawn board alike.
         .onKeyPress(.downArrow) { moveCursor(by: 1); return .handled }
         .onKeyPress(.upArrow) { moveCursor(by: -1); return .handled }
         .onKeyPress(.return) { pickCursorOrFirstMatch(); return .handled }
@@ -218,6 +224,33 @@ struct KeySelectorSheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("keyselector")
         .accessibilityLabel(Text("Key Selector"))
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    if model.isEmpty {
+                        noMatch
+                    } else {
+                        ForEach(model.sections) { section in
+                            heading(section)
+                            ForEach(section.options) { option in
+                                optionRow(option)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 2)
+            }
+            .onChange(of: cursor) { _, landed in
+                guard let landed else { return }
+                withAnimation(.easeOut(duration: 0.1)) {
+                    proxy.scrollTo(landed, anchor: .center)
+                }
+            }
+        }
     }
 
     // MARK: - Header
@@ -246,22 +279,25 @@ struct KeySelectorSheet: View {
 
             Spacer(minLength: 8)
 
-            // Which view is showing, as the model's value rather than this view's:
-            // ticket 10 turns the chip into the List/Keyboard toggle and draws the
-            // second mode here, over the same rows and the same pick.
-            Text(model.mode.title)
-                .temperMicro()
-                .tracking(0.6)
-                .foregroundStyle(theme.color(.textMuted))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background { Capsule().fill(theme.color(.surfaceRaised)) }
-                .overlay {
-                    Capsule().strokeBorder(theme.color(.border), lineWidth: TemperBorder.width)
+            // Which view is showing, as the model's value rather than this view's, and
+            // the control that changes it: two buttons, so each mode is Tab-reachable,
+            // Space-activatable and announced as "List view"/"Keyboard view" with the
+            // current one marked selected. The old static chip is gone — a label that
+            // says which mode is showing but cannot change it was the seam ticket 10
+            // needed to fill.
+            HStack(spacing: 1) {
+                ForEach(KeySelectorViewMode.allCases, id: \.self) { mode in
+                    modeButton(mode)
                 }
-                .accessibilityIdentifier("keyselector.mode")
-                .accessibilityLabel(Text("View mode"))
-                .accessibilityValue(Text(model.mode.title))
+            }
+            .padding(1)
+            .background { Capsule().fill(theme.color(.surfaceRaised)) }
+            .overlay {
+                Capsule().strokeBorder(theme.color(.border), lineWidth: TemperBorder.width)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("keyselector.mode")
+            .accessibilityLabel(Text("View mode"))
 
             Button("Close") {
                 dismiss()
@@ -273,6 +309,29 @@ struct KeySelectorSheet: View {
             .accessibilityLabel(Text("Close the Key Selector"))
             .help("Close the Key Selector (Esc) — nothing is written")
         }
+    }
+
+    /// One half of the List/Keyboard toggle.
+    private func modeButton(_ mode: KeySelectorViewMode) -> some View {
+        let isShowing = model.mode == mode
+
+        return Button {
+            model.setMode(mode)
+        } label: {
+            Text(mode.title)
+                .temperMicro()
+                .tracking(0.6)
+                .foregroundStyle(theme.color(isShowing ? .onAccent : .textMuted))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background { Capsule().fill(theme.color(isShowing ? .accent : .surfaceRaised)) }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("keyselector.mode.\(mode.rawValue)")
+        .accessibilityLabel(Text("\(mode.title) view"))
+        .accessibilityAddTraits(isShowing ? [.isButton, .isSelected] : .isButton)
+        .help(isShowing ? "The \(mode.title.lowercased()) view is showing" : "Show the \(mode.title.lowercased()) view")
     }
 
     // MARK: - Search
@@ -376,10 +435,14 @@ struct KeySelectorSheet: View {
 
             Spacer(minLength: 8)
 
-            Text("Type to search · ↑ ↓ to move · Return to pick")
-                .temperMicro()
-                .foregroundStyle(theme.color(.textMuted))
-                .accessibilityIdentifier("keyselector.hint")
+            Text(
+                model.mode == .keyboard
+                    ? "Type to search · ↑ ↓ to move · Return to pick · click a key"
+                    : "Type to search · ↑ ↓ to move · Return to pick"
+            )
+            .temperMicro()
+            .foregroundStyle(theme.color(.textMuted))
+            .accessibilityIdentifier("keyselector.hint")
         }
     }
 

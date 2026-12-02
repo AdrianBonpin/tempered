@@ -89,7 +89,43 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 4. A test class cannot declare the same test method name twice.
+# 4. The Key Selector's drawn keyboard is authored data, not a generated artefact.
+# ---------------------------------------------------------------------------
+# The spec says this twice, so it is a gate rather than a code-comment nit: the
+# Keyboard view's geometry is hand-authored *data* for the selector, and it must
+# never be presented as firmware-derived. `Sources/Tempered/Device/Generated` and the
+# device's Physical Layout are the firmware's own geometry; a drawn keycode board that
+# read them would be a generated artefact wearing a hand-authored comment, and one
+# that lost the comment would leave a reader guessing which of the two geometries is
+# the keyboard's.
+#
+# Two halves, both greps for the same reason as the rules above: the provenance note
+# has to exist, and no *code* line may reach a firmware layout (comment lines are
+# ignored, because the note itself names what it is not).
+DRAWN_LAYOUT="$REPO_ROOT/Sources/Tempered/Picker/KeySelectorKeyboardLayout.swift"
+if [[ ! -f "$DRAWN_LAYOUT" ]]; then
+    fail "expected the Key Selector's drawn-keyboard layout at ${DRAWN_LAYOUT#"$REPO_ROOT"/}"
+else
+    for phrase in "hand-authored" "not generated" "never presented as firmware-derived"; do
+        if ! grep -qF "$phrase" "$DRAWN_LAYOUT"; then
+            fail "Sources/Tempered/Picker/KeySelectorKeyboardLayout.swift does not record its provenance (missing \"$phrase\") — the drawn keyboard is hand-authored data for the selector, never presented as firmware-derived (spec: generated-artefact discipline)"
+        fi
+    done
+
+    # Comment lines are skipped rather than filtered by a `//` column pattern: the note
+    # itself names the layouts it is *not*, and awk can tell a comment from a code line
+    # in one place. A code line naming any of them is the violation.
+    while IFS= read -r violation; do
+        [[ -z "$violation" ]] && continue
+        fail "Sources/Tempered/Picker/KeySelectorKeyboardLayout.swift reads a firmware layout (line ${violation%%:*}) — the drawn keyboard's geometry is authored data, not a generated artefact (spec: generated-artefact discipline)"
+    done < <(awk '
+        /TemperLayout|PhysicalLayout|KeycapGeometry|keycapGeometry|Bundle\.main/ \
+        && $0 !~ /^[[:space:]]*(\/\/|\/\*|\*)/ { print FNR ": " $0 }
+    ' "$DRAWN_LAYOUT" || true)
+fi
+
+# ---------------------------------------------------------------------------
+# 5. A test class cannot declare the same test method name twice.
 # ---------------------------------------------------------------------------
 # Swift accepts a duplicated `func test…` name in one class as an async/throws
 # overload and emits no warning. XCTest keys a class's children by test name, so the
@@ -152,4 +188,4 @@ if (( failures > 0 )); then
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve, no test name is declared twice in a class"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve, the drawn keyboard is authored data, no test name is declared twice in a class"

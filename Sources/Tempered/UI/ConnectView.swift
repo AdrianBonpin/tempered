@@ -44,15 +44,36 @@ struct AppIconView: View {
 /// CDC-ACM ports macOS reports, by the product name the keyboard gives — with no
 /// filter that could pick "the keyboard" for you, because the protocol speaks the
 /// same Frames over any CDC-ACM port, so the section says so and lists them all.
+///
+/// ## The two things this screen says, and where it says them
+///
+/// **A lost link explains itself at the top.** A session that ends because the
+/// cable came out or the radio went away comes back here, and the paragraph that
+/// says why used to be printed *inside* the transport section, several hundred
+/// points below the fold: the user's report was "No message — just kicked back to
+/// connect". It now sits directly under the header (`linkFailureBanner`), with the
+/// Reconnect button, in the same words the session produces.
+///
+/// **The permanent paragraphs are behind a "?"** (`TransportHelpButton`). The
+/// owner's words: "too much text for the BLE and USB connection stuff… a question
+/// mark button which will open a tooltip". What stayed on screen is what answers
+/// without a click — the status pill, the action button, and the empty-state
+/// sentence, which is the state explaining itself rather than decoration.
 struct ConnectView: View {
     let session: EditorSession
     @Environment(\.temperTheme) private var theme
     @State private var demoOption: DemoDeviceOption = .temper
 
+    /// Which transport's explanation is open, if any. One value rather than a
+    /// flag per section, so two popovers cannot be open at once and the closed
+    /// state has one spelling.
+    @State private var openHelp: TransportHelp?
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
+                linkFailureBanner
                 demoCard
                 transports
             }
@@ -74,10 +95,35 @@ struct ConnectView: View {
         return false
     }
 
-    /// Whether the last attempt was a real keyboard, so the connect screen can put
-    /// the failure beside the BLE section instead of the Demo Mode card.
+    /// The dropped or failed link of a **real** keyboard, when there is one.
+    ///
+    /// `failureMessage` alone is not enough to tell the two failures apart: a Demo
+    /// Mode start that failed has no `reconnectTarget` (there is nothing to
+    /// reconnect to), so the demo card explains it in place. A failure that has a
+    /// target is a transport failure — a start that never became live, or a live
+    /// session whose cable came out — and that is the one this screen owes an
+    /// explanation for, at the top.
+    private var linkFailure: (message: String, target: SessionLink)? {
+        guard let message = session.failureMessage, let target = session.reconnectTarget else { return nil }
+        return (message, target)
+    }
+
+    /// Whether the last attempt was a real keyboard, so the demo card leaves the
+    /// failure to the banner at the top instead of claiming it.
     private var isTransportFailure: Bool {
-        session.failureMessage != nil && session.reconnectTarget != nil
+        linkFailure != nil
+    }
+
+    /// One more attempt at the keyboard that dropped. The session owns what an
+    /// attempt does — this only picks the transport the failure named, which is
+    /// why the button needs no state of its own.
+    private func reconnect(to target: SessionLink) {
+        Task {
+            switch target {
+            case .bluetooth(let keyboard): await session.connectBLE(keyboard)
+            case .serial(let port): await session.connectSerial(port)
+            }
+        }
     }
 
     // MARK: - Header
@@ -102,6 +148,48 @@ struct ConnectView: View {
             }
 
             Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: - A failure that has to be seen
+
+    /// Why the session ended, and the way back in — at the top of the screen,
+    /// where a user who was editing and is suddenly not is looking.
+    ///
+    /// The words are the session's own (`EditorSession.reportLinkLoss` and
+    /// `describe(_:)`): this view does not rewrite them, and the ones about a
+    /// pulled cable were verified on hardware over both transports. Nothing here
+    /// reconnects by itself — the button is the only path back, deliberately.
+    @ViewBuilder
+    private var linkFailureBanner: some View {
+        if let failure = linkFailure {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: TemperTypeScale.caption))
+                        .foregroundStyle(theme.color(.accentMuted))
+                        .accessibilityHidden(true)
+
+                    Text(failure.message)
+                        .temperCaption()
+                        .foregroundStyle(theme.color(.text))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("connect.failure")
+                }
+
+                // The primary action of this state, so it carries the one accent
+                // rather than the secondary pill: there is nothing else to do on
+                // this screen until it is pressed.
+                Button("Reconnect to \(failure.target.name)") {
+                    reconnect(to: failure.target)
+                }
+                .buttonStyle(TemperPrimaryButtonStyle())
+                .disabled(isStarting)
+                .accessibilityIdentifier("connect.reconnect")
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .temperPanel(fill: .surfaceRaised)
         }
     }
 
@@ -160,6 +248,9 @@ struct ConnectView: View {
                 .disabled(isStarting)
                 .accessibilityIdentifier("connect.demo.start")
 
+                // A demo start that failed is explained here, in place: it has
+                // no link to reconnect, and the banner at the top belongs to real
+                // keyboards only.
                 if case .failed(let message) = session.phase, !isTransportFailure {
                     Text(message)
                         .temperCaption()
@@ -194,8 +285,13 @@ struct ConnectView: View {
     /// section never starts a scan on its own — a first run shows a button, not a
     /// Bluetooth permission prompt — and it degrades rather than lying when there
     /// is no radio, no permission, or no keyboard in range.
+    ///
+    /// What the section says in the open is the pill, the button and the state's
+    /// own sentence; how it finds a keyboard lives behind the "?"
+    /// (`TransportHelp.bluetooth`).
     private var bluetoothSection: some View {
         let discovery = session.discovery
+        let help = TransportHelp.bluetooth
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -205,7 +301,7 @@ struct ConnectView: View {
                     .frame(width: 20)
                     .accessibilityHidden(true)
 
-                Text("Bluetooth LE")
+                Text(help.title)
                     .temperBody()
 
                 Text(bluetoothStatus(discovery))
@@ -226,20 +322,9 @@ struct ConnectView: View {
                 .buttonStyle(TemperSecondaryButtonStyle())
                 .disabled(!discovery.canScan || isStarting)
                 .accessibilityIdentifier("connect.transport.ble.scan")
-            }
 
-            Text(
-                """
-                Tempered lists only keyboards that speak ZMK Studio: it scans for the ZMK Studio \
-                service, and it also asks macOS for Studio keyboards that are already connected to \
-                this Mac — those advertise battery and HID only, so scanning alone would miss them. \
-                Never every Bluetooth device nearby. The link is encrypted: pair the keyboard with \
-                this Mac first, once, in System Settings › Bluetooth.
-                """
-            )
-            .temperCaption()
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("connect.transport.ble.copy")
+                TransportHelpButton(help: help, open: $openHelp)
+            }
 
             if let issue = bluetoothIssue(discovery) {
                 Text(issue)
@@ -258,24 +343,6 @@ struct ConnectView: View {
                         .temperCaption()
                 }
                 .accessibilityIdentifier("connect.transport.ble.connecting")
-            }
-
-            if let failure = session.failureMessage,
-               case .bluetooth(let target)? = session.reconnectTarget {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(failure)
-                        .temperCaption()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("connect.transport.ble.error")
-
-                    Button("Reconnect to \(target.name)") {
-                        Task { await session.connectBLE(target) }
-                    }
-                    .buttonStyle(TemperSecondaryButtonStyle())
-                    .disabled(isStarting)
-                    .accessibilityIdentifier("connect.transport.ble.reconnect")
-                }
             }
 
             if discovery.keyboards.isEmpty {
@@ -368,8 +435,12 @@ struct ConnectView: View {
     /// of port is the user's. What it does do is refuse to list the serial ports
     /// macOS makes for itself — the Bluetooth modem port, the debug console — since
     /// those are not keyboards and a Connect button on one can only fail.
+    ///
+    /// That explanation is behind the "?" (`TransportHelp.serial`); the pill, the
+    /// buttons and the empty-state sentence stay in the open.
     private var serialSection: some View {
         let ports = session.serialPorts
+        let help = TransportHelp.serial
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -379,7 +450,7 @@ struct ConnectView: View {
                     .frame(width: 20)
                     .accessibilityHidden(true)
 
-                Text("USB serial")
+                Text(help.title)
                     .temperBody()
 
                 Text(serialStatus(ports))
@@ -400,19 +471,9 @@ struct ConnectView: View {
                 .buttonStyle(TemperSecondaryButtonStyle())
                 .disabled(isStarting)
                 .accessibilityIdentifier("connect.transport.usb.refresh")
-            }
 
-            Text(
-                """
-                Tempered lists the CDC-ACM serial ports macOS reports, by the product name the keyboard \
-                gives. Unlike Bluetooth there is nothing to filter on: the protocol speaks the same \
-                messages over any CDC-ACM port, so the port is yours to pick — the one named after your \
-                keyboard. The list refreshes itself, so plugging the cable in is enough.
-                """
-            )
-            .temperCaption()
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("connect.transport.usb.copy")
+                TransportHelpButton(help: help, open: $openHelp)
+            }
 
             if case .failed(let message) = ports.state {
                 Text(message)
@@ -431,24 +492,6 @@ struct ConnectView: View {
                         .temperCaption()
                 }
                 .accessibilityIdentifier("connect.transport.usb.connecting")
-            }
-
-            if let failure = session.failureMessage,
-               case .serial(let port)? = session.reconnectTarget {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(failure)
-                        .temperCaption()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("connect.transport.usb.error")
-
-                    Button("Reconnect to \(port.name)") {
-                        Task { await session.connectSerial(port) }
-                    }
-                    .buttonStyle(TemperSecondaryButtonStyle())
-                    .disabled(isStarting)
-                    .accessibilityIdentifier("connect.transport.usb.reconnect")
-                }
             }
 
             if ports.isEmpty {
@@ -519,6 +562,184 @@ struct ConnectView: View {
         case .failed:
             "macOS did not report any serial devices, so none can be listed."
         }
+    }
+}
+
+/// What a transport's "?" explains, and the identifiers it explains it under.
+///
+/// These two paragraphs were printed under each section's header row, always. They
+/// are true, and they were the bulk of the screen's text — the owner's report was
+/// "too much text for the BLE and USB connection stuff, do you think we can
+/// implement a way to just show on mouse click like a question mark button which
+/// will open a tooltip?". So the paragraph moved behind a "?" per section, and
+/// what a person needs **without** clicking stayed where it was:
+///
+/// - the status pill ("Not scanning", "Unavailable", "1 port") — the fact;
+/// - the empty-state sentence ("No serial devices found…") — the state explaining
+///   itself, which is the one thing a first run must say out loud;
+/// - the actions themselves.
+///
+/// Pure values, no SwiftUI, so `TransportHelpTests` can pin which copy lives where
+/// and the identifiers the UI suite asserts cannot drift away from the copy it
+/// asserts.
+enum TransportHelp: String, CaseIterable, Sendable {
+    /// The radio's section (`session.discovery`).
+    case bluetooth
+
+    /// The cable's section (`session.serialPorts`).
+    case serial
+
+    /// The section's name, as its header row shows it.
+    var title: String {
+        switch self {
+        case .bluetooth: "Bluetooth LE"
+        case .serial: "USB serial"
+        }
+    }
+
+    /// The fragment the section's accessibility identifiers are built from:
+    /// `ble` and `usb`, the names the UI suite and the hardware verification used.
+    /// Two spellings for one transport (the title says "Bluetooth LE", the
+    /// identifier says `ble`) is worth one property rather than a literal per
+    /// call site.
+    var sectionID: String {
+        switch self {
+        case .bluetooth: "ble"
+        case .serial: "usb"
+        }
+    }
+
+    /// The "?" button's identifier.
+    var helpIdentifier: String { "connect.transport.\(sectionID).help" }
+
+    /// The explanation's identifier. It is deliberately the identifier the copy
+    /// carried when it was printed in the section, so the words are asserted on
+    /// the same element as before — it now lives inside the popover.
+    var copyIdentifier: String { "connect.transport.\(sectionID).copy" }
+
+    /// The "?" button's accessibility label. A glyph is not a name: without this
+    /// VoiceOver reads "question mark, button", and a control whose only
+    /// affordance is a drawn character is a mouse-only control wearing a border —
+    /// ticket 22's anti-catalog.
+    var helpLabel: String { "How \(title) works" }
+
+    /// The hover tooltip. Short, and the same question the button asks.
+    var helpTip: String { "Explain how \(title) lists keyboards" }
+
+    /// The paragraph, in full — the copy that used to sit under the header row.
+    var explanation: String {
+        switch self {
+        case .bluetooth:
+            """
+            Tempered lists only keyboards that speak ZMK Studio: it scans for the ZMK Studio \
+            service, and it also asks macOS for Studio keyboards that are already connected to \
+            this Mac — those advertise battery and HID only, so scanning alone would miss them. \
+            Never every Bluetooth device nearby. The link is encrypted: pair the keyboard with \
+            this Mac first, once, in System Settings › Bluetooth.
+            """
+        case .serial:
+            """
+            Tempered lists the CDC-ACM serial ports macOS reports, by the product name the keyboard \
+            gives. Unlike Bluetooth there is nothing to filter on: the protocol speaks the same \
+            messages over any CDC-ACM port, so the port is yours to pick — the one named after your \
+            keyboard. The list refreshes itself, so plugging the cable in is enough.
+            """
+        }
+    }
+}
+
+/// The "?" beside a transport section, and the popover it opens.
+///
+/// It is a real `Button` on purpose, not a drawn glyph with a tap gesture: a
+/// button is what Full Keyboard Access can focus and Space or Return can press,
+/// what VoiceOver announces by its `accessibilityLabel` ("How USB serial works")
+/// rather than by its character, and what XCUITest can assert on. The popover it
+/// opens carries its own Close button and is dismissed by Escape as well, so the
+/// explanation can be read and put away without a mouse.
+private struct TransportHelpButton: View {
+    let help: TransportHelp
+    @Binding var open: TransportHelp?
+
+    private var isOpen: Binding<Bool> {
+        Binding(
+            get: { open == help },
+            set: { open = $0 ? help : nil }
+        )
+    }
+
+    var body: some View {
+        Button {
+            isOpen.wrappedValue.toggle()
+        } label: {
+            Text("?")
+        }
+        .buttonStyle(TemperHelpButtonStyle())
+        .accessibilityIdentifier(help.helpIdentifier)
+        .accessibilityLabel(help.helpLabel)
+        .help(help.helpTip)
+        .popover(isPresented: isOpen, arrowEdge: .bottom) {
+            TransportHelpPopover(help: help) { isOpen.wrappedValue = false }
+        }
+    }
+}
+
+/// The explanation, in a popover: a fixed width so the paragraph wraps to the
+/// same shape every time instead of being clipped by the arrow's anchor.
+private struct TransportHelpPopover: View {
+    @Environment(\.temperTheme) private var theme
+    let help: TransportHelp
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(help.title)
+                .temperBody()
+
+            Text(help.explanation)
+                .temperCaption()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(help.copyIdentifier)
+
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+
+                Button("Close", action: close)
+                    .buttonStyle(TemperSecondaryButtonStyle())
+                    // Escape closes it from the keyboard, exactly as clicking
+                    // away closes it from the pointer.
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier(help.copyIdentifier + ".close")
+            }
+        }
+        .padding(14)
+        .frame(width: 360, alignment: .leading)
+        .background(theme.color(.surface))
+    }
+}
+
+/// The "?" affordance: a 20pt capsule, one hairline, the app's smallest type.
+/// No fill change on hover (the pointer's feedback is the tooltip and the cursor);
+/// the pressed state moves the border to `borderHover`, which is how every other
+/// control in the app says "pressed".
+private struct TemperHelpButtonStyle: ButtonStyle {
+    @Environment(\.temperTheme) private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(theme.font(.interface, size: TemperTypeScale.micro, weight: .semibold))
+            .foregroundStyle(theme.color(configuration.isPressed ? .text : .textMuted))
+            .frame(width: 20, height: 20)
+            .background {
+                Capsule().fill(theme.color(configuration.isPressed ? .surfaceRaised : .surface))
+            }
+            .overlay {
+                Capsule().strokeBorder(
+                    configuration.isPressed ? theme.color(.borderHover) : theme.color(.border),
+                    lineWidth: TemperBorder.width
+                )
+            }
+            .contentShape(Capsule())
+            .animation(TemperMotion.curve(), value: configuration.isPressed)
     }
 }
 

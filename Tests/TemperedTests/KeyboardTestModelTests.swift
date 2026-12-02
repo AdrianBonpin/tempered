@@ -81,7 +81,7 @@ final class KeyboardTestModelTests: XCTestCase {
     }
 
     private func offer(identity: USBDeviceIdentity? = .keyboard()) -> KeyboardTestOffer {
-        .offered(USBKeyboardDevice(name: "RanTemper", identity: identity))
+        .offered(.usb(name: "RanTemper", identity: identity))
     }
 
     /// Opens the surface and waits until it is observing.
@@ -406,6 +406,103 @@ final class KeyboardTestModelTests: XCTestCase {
         await expectEventually("the layer that explains the press") {
             model.presentation.observation?.layer.layerID == 0
         }
+    }
+
+    // MARK: - The Bluetooth half (ticket 17)
+
+    private func bluetoothOffer() -> KeyboardTestOffer { .offered(.bluetooth(name: "RanTemper")) }
+
+    /// A Bluetooth keyboard, opened, with the two Bluetooth HID nodes a Mac publishes for
+    /// keyboards. Returns the model and the fake driver, already past consent.
+    private func bluetoothModel(
+        interfaces: [HIDDeviceDescription] = [.bluetoothKeyboard(registryID: 8001), .bluetoothKeyboard(registryID: 8002)],
+        outcomes: [[HIDOpenOutcome]] = [[.opened, .opened], [.opened]]
+    ) -> (KeyboardTestModel, FakeHIDObserver) {
+        let observer = FakeHIDObserver()
+        observer.access = .granted
+        observer.interfaces = interfaces
+        observer.captureOutcomes = outcomes
+        let model = KeyboardTestModel(makeObserver: { observer })
+        model.apply(document: document())
+        return (model, observer)
+    }
+
+    /// Nothing in the registry links a HID node to the peripheral the session is editing, so a
+    /// Bluetooth session asks for a press and claims nothing before one arrives.
+    func testABluetoothSessionAsksForAPressBeforeItObservesAnything() async {
+        let (model, observer) = bluetoothModel()
+        model.open(offer: bluetoothOffer())
+
+        await expectEventually("the confirmation card") { model.presentation.stage == .needsConfirmation }
+        XCTAssertTrue(model.presentation.detail.contains("Press a key"), model.presentation.detail)
+        XCTAssertTrue(
+            model.presentation.detail.contains("2 Bluetooth HID keyboards"),
+            "the card says how many devices it is choosing between: \(model.presentation.detail)"
+        )
+        XCTAssertFalse(model.presentation.isObserving, "a candidate set is not a confirmed keyboard")
+        XCTAssertNil(model.presentation.observation)
+        XCTAssertEqual(observer.observeRequests.count, 1)
+        XCTAssertEqual(observer.observeRequests[0].interfaces.map(\.registryID), [8001, 8002])
+        XCTAssertTrue(
+            observer.observeRequests[0].confirming,
+            "the candidates are watched to be told apart, not claimed as this keyboard"
+        )
+    }
+
+    /// After the press confirms the node, the surface is the USB surface: the confirmed node is
+    /// watched alone, a keycap glows, a layer is inferred and labelled inferred, and the
+    /// unobservable bindings are named. The decision layer is not forked for Bluetooth.
+    func testAConfirmedBluetoothKeyboardBehavesExactlyAsOverUSB() async {
+        let (model, observer) = bluetoothModel()
+        model.open(offer: bluetoothOffer())
+        await expectEventually("the confirmation card") { model.presentation.stage == .needsConfirmation }
+
+        observer.confirm(interface: 8002)
+        await expectEventually("the confirmed observation") { model.presentation.stage == .observing }
+        XCTAssertEqual(observer.observeRequests.count, 2)
+        XCTAssertEqual(observer.observeRequests.last?.interfaces.map(\.registryID), [8002])
+        XCTAssertEqual(observer.observeRequests.last?.confirming, false)
+
+        // The glow.
+        observer.press([a()])
+        await expectEventually("the glow") { model.presentation.observation?.glowingPositions == [0] }
+        XCTAssertEqual(model.presentation.observation?.glows.first?.usageName, "A")
+
+        // The inferred layer, labelled as inferred.
+        observer.press([b()])
+        await expectEventually("the inferred layer") { model.presentation.observation?.layer.layerID == 1 }
+        XCTAssertEqual(model.presentation.observation?.layer.label, "NAV — inferred")
+        XCTAssertEqual(model.presentation.observation?.glowingPositions, [0])
+
+        // The unobservable copy, unchanged.
+        observer.press([])
+        await expectEventually("the layer to settle") { model.presentation.observation?.glowingPositions == [] }
+        XCTAssertEqual(model.presentation.observation?.unobservable.transparent, [2])
+        XCTAssertEqual(model.presentation.observation?.unobservable.layerSwitchPositions, [1])
+        XCTAssertTrue(model.presentation.detail.contains("shown by inference"), model.presentation.detail)
+    }
+
+    /// A keyboard macOS publishes no HID node for — paired with another Mac, or absent — is
+    /// reported in its own words rather than as an empty test.
+    func testABluetoothKeyboardWithNoHIDNodeOnThisMacSaysSo() async {
+        let (model, observer) = bluetoothModel(interfaces: [.usbKeyboard(), .bluetoothMouse()])
+        model.open(offer: bluetoothOffer())
+
+        await expectEventually("the absence") { model.presentation.stage == .noBluetoothHIDNode }
+        XCTAssertTrue(observer.observeRequests.isEmpty, "nothing may be watched when this Mac has no node for the keyboard")
+        XCTAssertNil(model.presentation.observation)
+        XCTAssertTrue(model.presentation.detail.contains("Bluetooth"), model.presentation.detail)
+        XCTAssertEqual(model.presentation.accessibilityIdentifier, "keytest.stage.noBluetoothHIDNode")
+    }
+
+    /// A Bluetooth candidate another app holds exclusively is reported, never fought with: there
+    /// is no seize anywhere on this path either.
+    func testASeizedBluetoothCandidateSetIsReportedRatherThanSeized() async {
+        let (model, _) = bluetoothModel(outcomes: [[.seized]])
+        model.open(offer: bluetoothOffer())
+
+        await expectEventually("the seized state") { model.presentation.stage == .seized }
+        XCTAssertEqual(model.presentation.code, "0xE00002EE")
     }
 
     // MARK: - An observation with no keymap yet

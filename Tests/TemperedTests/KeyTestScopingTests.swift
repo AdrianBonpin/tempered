@@ -86,7 +86,7 @@ final class KeyTestScopingTests: XCTestCase {
 
         XCTAssertTrue(offer.isOffered)
         XCTAssertEqual(offer.device?.name, "RanTemper")
-        XCTAssertEqual(offer.device?.identity, port.usb)
+        XCTAssertEqual(offer.device?.join, .usb(port.usb))
     }
 
     /// A port whose registry walk found no USB device is still offered — the surface then
@@ -94,7 +94,7 @@ final class KeyTestScopingTests: XCTestCase {
     func testAPortWithoutUSBIdentityIsStillOfferedSoTheReasonCanBeSaid() {
         let offer = KeyboardTestOffer.of(isDemo: false, link: .serial(.cdcACMKeyboard(usb: nil)))
         XCTAssertTrue(offer.isOffered)
-        XCTAssertNil(offer.device?.identity)
+        XCTAssertEqual(offer.device?.join, .usb(nil), "nothing to join on, which the surface states")
     }
 
     /// Demo Mode is absent, not disabled: a Synthetic Device has no HID device and the banner
@@ -106,15 +106,88 @@ final class KeyTestScopingTests: XCTestCase {
         XCTAssertNil(offer.device)
     }
 
-    /// Bluetooth is absent too: ticket 16 is the USB half, and a test scoped by a guess would
-    /// be worse than no test.
-    func testABluetoothSessionDoesNotOfferTheKeyboardTestYet() {
+    /// A Bluetooth session offers the test for its own keyboard. The registry states nothing
+    /// that links a HID node to the peripheral the session is editing, so the offer carries no
+    /// join key — the confirmation press is the whole of the scoping (ticket 17).
+    func testABluetoothSessionOffersTheKeyboardTestForItsOwnKeyboard() {
         let offer = KeyboardTestOffer.of(
             isDemo: false,
-            link: .bluetooth(BLEKeyboard(id: UUID(), name: "RanTemper", signalStrength: nil))
+            link: .bluetooth(BLEKeyboard(id: UUID(), name: "RanTemper", signalStrength: -50))
         )
-        XCTAssertEqual(offer, .absentOverBluetooth)
-        XCTAssertFalse(offer.isOffered)
+        XCTAssertTrue(offer.isOffered)
+        XCTAssertEqual(offer.device?.name, "RanTemper")
+        XCTAssertEqual(offer.device?.join, .bluetooth)
+    }
+
+    // MARK: - The Bluetooth join
+
+    /// The Bluetooth join looks at Bluetooth keyboard interfaces and nothing else: another
+    /// keyboard on a cable and a Bluetooth mouse are not this keyboard, and the candidate set
+    /// is never "every HID device" (ADR 0004: no global capture).
+    func testTheBluetoothJoinOnlyLooksAtBluetoothKeyboardInterfaces() {
+        let scoping = HIDScoping.resolve(
+            join: .bluetooth,
+            interfaces: [
+                .usbKeyboard(),
+                .bluetoothKeyboard(registryID: 8001),
+                .bluetoothKeyboard(registryID: 8002),
+                .bluetoothMouse(),
+            ]
+        )
+
+        guard case .needsConfirmation(let candidates) = scoping else {
+            return XCTFail("expected candidates to confirm, got \(scoping)")
+        }
+        XCTAssertEqual(candidates.map(\.registryID), [8001, 8002])
+        XCTAssertFalse(
+            scoping.isScoped,
+            "nothing in the registry vouches for the peripheral-to-node mapping, so nothing may be scoped before a press"
+        )
+    }
+
+    /// Even one Bluetooth keyboard node is confirmed by a press. Unlike the USB vendor/product
+    /// fallback, there is no fact that narrows a single candidate to *this* peripheral, so a
+    /// lone node is not treated as a vouched match.
+    func testASingleBluetoothKeyboardNodeStillNeedsAConfirmationPress() {
+        let scoping = HIDScoping.resolve(join: .bluetooth, interfaces: [.bluetoothKeyboard()])
+        XCTAssertEqual(scoping, .needsConfirmation([.bluetoothKeyboard()]))
+        XCTAssertFalse(scoping.isScoped)
+    }
+
+    /// macOS states two spellings for a Bluetooth HID device; either is this join's transport,
+    /// and neither may depend on the other being absent.
+    func testEitherSpellingOfTheBluetoothTransportJoins() {
+        for transport in ["Bluetooth", "BluetoothLowEnergy"] {
+            let scoping = HIDScoping.resolve(
+                join: .bluetooth,
+                interfaces: [.bluetoothKeyboard(registryID: 8001, transport: transport)]
+            )
+            guard case .needsConfirmation(let candidates) = scoping else {
+                return XCTFail("\(transport) was not recognised as a Bluetooth HID node: \(scoping)")
+            }
+            XCTAssertEqual(candidates.map(\.registryID), [8001])
+        }
+    }
+
+    /// A keyboard macOS publishes no HID node for — paired with another Mac, paired with
+    /// nothing, or switched to another host — is stated honestly rather than shown as an
+    /// empty test.
+    func testAKeyboardWithNoBluetoothHIDNodeIsAbsentRatherThanEmpty() {
+        XCTAssertEqual(
+            HIDScoping.resolve(join: .bluetooth, interfaces: [.usbKeyboard(), .bluetoothMouse()]),
+            .noBluetoothInterface
+        )
+        XCTAssertEqual(HIDScoping.resolve(join: .bluetooth, interfaces: []), .noBluetoothInterface)
+    }
+
+    /// A serial port whose USB identity is unknown still reports the USB sentence, not the
+    /// Bluetooth one: the join the session offered decides which absence is true.
+    func testAUSBJoinWithNoIdentityStillCannotIdentifyThePort() {
+        XCTAssertEqual(HIDScoping.resolve(join: .usb(nil), interfaces: [.usbKeyboard()]), .cannotIdentifyPort)
+        XCTAssertEqual(
+            HIDScoping.resolve(join: .usb(.keyboard()), interfaces: [.usbKeyboard()]).interfaces.map(\.registryID),
+            [1001]
+        )
     }
 
     // MARK: - What the sidebar draws
@@ -124,11 +197,20 @@ final class KeyTestScopingTests: XCTestCase {
     func testTheSidebarDrawsTheRowOnlyWhereTheSurfaceExists() {
         let offered = SidebarRoutes(
             availability: RouteAvailability(
-                keyboardTest: .offered(USBKeyboardDevice(name: "RanTemper", identity: .keyboard()))
+                keyboardTest: .offered(.usb(name: "RanTemper", identity: .keyboard()))
             )
         )
         XCTAssertEqual(offered.rows(in: .editor), AppRoute.allCases)
         XCTAssertTrue(offered.isSelectable(.keyboardTest))
+
+        // A Bluetooth session draws the same row: ticket 17 opened the offer, so the row is
+        // present rather than disabled.
+        let bluetooth = SidebarRoutes(
+            availability: RouteAvailability(keyboardTest: .offered(.bluetooth(name: "RanTemper")))
+        )
+        XCTAssertEqual(bluetooth.rows(in: .editor), AppRoute.allCases)
+        XCTAssertTrue(bluetooth.isSelectable(.keyboardTest))
+        XCTAssertEqual(bluetooth.selected(.keyboardTest), .keyboardTest)
 
         let demo = SidebarRoutes(availability: RouteAvailability(keyboardTest: .absentDemoMode))
         XCTAssertEqual(demo.rows(in: .editor), [.keymap, .combos, .behaviours])

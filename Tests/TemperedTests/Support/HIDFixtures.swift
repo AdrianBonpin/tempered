@@ -148,6 +148,45 @@ extension HIDDeviceDescription {
     static func withoutLocation(registryID: UInt64 = 3001) -> HIDDeviceDescription {
         usbKeyboard(registryID: registryID, locationID: nil)
     }
+
+    /// A Bluetooth keyboard's virtual HID node, as macOS publishes it for the peripheral the
+    /// Mac is using: no location id (it hangs off no USB port), the transport a Bluetooth HID
+    /// device states, and the keyboard collection.
+    ///
+    /// The transport is a parameter because macOS states two spellings for a Bluetooth HID
+    /// device (`Bluetooth` for a BR/EDR keyboard and `BluetoothLowEnergy` for one over GATT),
+    /// and the join must not depend on which one a given node happens to say.
+    static func bluetoothKeyboard(
+        registryID: UInt64 = 8001,
+        name: String = "RanTemper",
+        transport: String = "Bluetooth"
+    ) -> HIDDeviceDescription {
+        HIDDeviceDescription(
+            registryID: registryID,
+            productName: name,
+            vendorID: 0x1915,
+            productID: 0x52F0,
+            locationID: nil,
+            transport: transport,
+            primaryUsagePage: HIDUsage.genericDesktopPage,
+            primaryUsage: 0x06
+        )
+    }
+
+    /// A Bluetooth mouse: a HID node on the same transport that does not carry keystrokes,
+    /// and therefore must never become a candidate for the keyboard being tested.
+    static func bluetoothMouse(registryID: UInt64 = 9001, name: String = "MX Master") -> HIDDeviceDescription {
+        HIDDeviceDescription(
+            registryID: registryID,
+            productName: name,
+            vendorID: 0x046D,
+            productID: 0xB034,
+            locationID: nil,
+            transport: "Bluetooth",
+            primaryUsagePage: HIDUsage.genericDesktopPage,
+            primaryUsage: 0x02
+        )
+    }
 }
 
 extension USBDeviceIdentity {
@@ -160,16 +199,23 @@ extension USBDeviceIdentity {
 /// The route set the two availability gates produce, named so a test that asserts "every
 /// route is open" says *which* routes a session has.
 ///
-/// The Keyboard Test is the one route with no capability gate: it exists in a USB-serial
-/// session and is absent over Bluetooth (ticket 17's half) and in Demo Mode (the banner
-/// rule). Those files therefore assert one of these two lists rather than `AppRoute.allCases`,
-/// because "all of them" is no longer a single session's answer.
+/// The Keyboard Test is the one route with no capability gate: it exists in a USB-serial or
+/// Bluetooth session (tickets 16 and 17) and is absent in Demo Mode (the banner rule) and in a
+/// session with no link. Those files therefore assert one of these lists rather than
+/// `AppRoute.allCases`, because "all of them" is not every session's answer.
 enum ExpectedRoutes {
     /// Every route a USB-serial session has when the keyboard supports the fork's subsystems.
     static let forkOverUSB: [AppRoute] = [.keymap, .combos, .behaviours, .keyboardTest]
 
-    /// The same session over Bluetooth, or in Demo Mode: all but the Keyboard Test.
-    static let forkWithoutUSB: [AppRoute] = [.keymap, .combos, .behaviours]
+    /// The same four routes over Bluetooth: ticket 17 opened the BLE half of the Keyboard
+    /// Test. Kept as its own name beside `forkOverUSB` because the two lists are answers about
+    /// different sessions — if one transport changes, the session that changed fails rather
+    /// than both hiding behind one constant.
+    static let forkOverBluetooth: [AppRoute] = [.keymap, .combos, .behaviours, .keyboardTest]
+
+    /// Demo Mode, and a session with no link: a Synthetic Device has no HID device to test, so
+    /// the Keyboard Test has no row at all.
+    static let forkWithoutKeyboardTest: [AppRoute] = [.keymap, .combos, .behaviours]
 
     /// A keyboard without the fork's subsystems on a USB-serial session.
     static let stockOverUSB: [AppRoute] = [.keymap, .keyboardTest]

@@ -120,6 +120,7 @@ final class IOKitHIDObserver: HIDObserverDriving {
             vendorID: uint32(of: service, Self.vendorIDKey),
             productID: uint32(of: service, Self.productIDKey),
             locationID: uint32(of: service, Self.locationIDKey),
+            transport: string(of: service, Self.transportKey),
             primaryUsagePage: uint32(of: service, Self.primaryUsagePageKey),
             primaryUsage: uint32(of: service, Self.primaryUsageKey)
         )
@@ -322,8 +323,13 @@ final class IOKitHIDObserver: HIDObserverDriving {
     /// `kIOHIDProductIDKey`.
     private static let productIDKey = "ProductID"
 
-    /// `kIOHIDLocationIDKey` — which USB port the device is on, and the join's first fact.
+    /// `kIOHIDLocationIDKey` — which USB port the device is on, and the USB join's first fact.
     private static let locationIDKey = "LocationID"
+
+    /// `kIOHIDTransportKey` — `USB`, `Bluetooth`, `BluetoothLowEnergy`, `Virtual`. The
+    /// Bluetooth join's only scoping fact, carried raw so the decision stays in
+    /// `HIDDeviceDescription.isBluetooth` rather than here.
+    private static let transportKey = "Transport"
 
     /// `kIOHIDPrimaryUsagePageKey`.
     private static let primaryUsagePageKey = "PrimaryUsagePage"

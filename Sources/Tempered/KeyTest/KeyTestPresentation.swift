@@ -27,6 +27,10 @@ struct KeyTestPresentation: Equatable, Sendable {
         /// The device publishes no HID interface.
         case noHIDInterface
 
+        /// This Mac publishes no Bluetooth HID keyboard node for the keyboard: it is paired
+        /// elsewhere, switched to another host, or not paired here.
+        case noBluetoothHIDNode
+
         /// Several interfaces match; the person confirms by pressing a key.
         case needsConfirmation
 
@@ -259,24 +263,16 @@ enum KeyTestReporter {
                 observation: nil
             )
 
-        case .needsConfirmation(let candidates):
-            // A candidate set can fail to open exactly as a scoped set can, and the failure is
-            // the honest answer: a "press a key" card over an interface another app holds would
-            // wait forever for a press that cannot arrive.
-            if let failure = captureFailure(
-                capture: state.capture,
-                deviceName: deviceName,
-                interfaces: candidates
-            ) {
-                return failure
-            }
+        case .noBluetoothInterface:
             return KeyTestPresentation(
-                stage: .needsConfirmation,
-                headline: "Press a key to confirm the keyboard",
+                stage: .noBluetoothHIDNode,
+                headline: "\(deviceName ?? "This keyboard") is not sending keystrokes to this Mac",
                 detail: """
-                \(candidates.count) HID interfaces report this keyboard's vendor and product ids, and this \
-                port reports no USB location to tell them apart. Press a key on the keyboard you are editing: \
-                the first interface that reports a keystroke is the one the test will follow.
+                macOS publishes a HID device for a Bluetooth keyboard only while this Mac is using it for typing. \
+                Tempered reached \(deviceName ?? "the keyboard") through its Studio service, so editing still works \
+                — but this Mac sees no Bluetooth HID keyboard, which means it is paired with another Mac, switched \
+                to another host, or not paired here. Pair it with this Mac in System Settings › Bluetooth, or test \
+                it over a USB cable.
                 """,
                 consent: nil,
                 action: nil,
@@ -284,9 +280,32 @@ enum KeyTestReporter {
                 observation: nil
             )
 
+        case .needsConfirmation(let candidates):
+            // A candidate set can fail to open exactly as a scoped set can, and the failure is
+            // the honest answer: a "press a key" card over an interface another app holds would
+            // wait forever for a press that cannot arrive.
+            if let failure = captureFailure(
+                capture: state.capture,
+                deviceName: deviceName,
+                interfaces: candidates,
+                join: state.offer.device?.join
+            ) {
+                return failure
+            }
+            return confirmationCard(
+                candidates: candidates,
+                deviceName: deviceName,
+                join: state.offer.device?.join
+            )
+
         case .scoped(let interfaces):
             // 3. The capture.
-            if let failure = captureFailure(capture: state.capture, deviceName: deviceName, interfaces: interfaces) {
+            if let failure = captureFailure(
+                capture: state.capture,
+                deviceName: deviceName,
+                interfaces: interfaces,
+                join: state.offer.device?.join
+            ) {
                 return failure
             }
             guard case .observing(let count) = state.capture else {
@@ -310,13 +329,60 @@ enum KeyTestReporter {
         }
     }
 
+    /// The confirm-by-press card, in the words the join can justify.
+    ///
+    /// The two candidates are different kinds of uncertainty and must not share one sentence:
+    /// a USB device narrowed by vendor/product ids has *lookalikes* to tell apart, while a
+    /// Bluetooth keyboard has no mapping at all that Tempered can verify — the press is the
+    /// only evidence that the node belongs to the peripheral in front of the person.
+    private static func confirmationCard(
+        candidates: [HIDDeviceDescription],
+        deviceName: String?,
+        join: HIDJoin?
+    ) -> KeyTestPresentation {
+        if join == .bluetooth {
+            let count = candidates.count == 1
+                ? "1 Bluetooth HID keyboard"
+                : "\(candidates.count) Bluetooth HID keyboards"
+            return KeyTestPresentation(
+                stage: .needsConfirmation,
+                headline: "Press a key to confirm the keyboard",
+                detail: """
+                macOS publishes \(count) here, and nothing in the registry says which one is \
+                \(deviceName ?? "the keyboard you are editing"): the peripheral-to-node mapping is not something \
+                Tempered can verify. Press a key on the keyboard you are editing — the first one that reports a \
+                keystroke is the keyboard the test will follow, and the others are left alone.
+                """,
+                consent: nil,
+                action: nil,
+                code: nil,
+                observation: nil
+            )
+        }
+
+        return KeyTestPresentation(
+            stage: .needsConfirmation,
+            headline: "Press a key to confirm the keyboard",
+            detail: """
+            \(candidates.count) HID interfaces report this keyboard's vendor and product ids, and this \
+            port reports no USB location to tell them apart. Press a key on the keyboard you are editing: \
+            the first interface that reports a keystroke is the one the test will follow.
+            """,
+            consent: nil,
+            action: nil,
+            code: nil,
+            observation: nil
+        )
+    }
+
     /// The three ways an open can fail, in words — one helper because they mean the same
     /// thing whether the interfaces were joined exactly or were candidates awaiting a
     /// confirmation.
     private static func captureFailure(
         capture: KeyTestCaptureState,
         deviceName: String?,
-        interfaces: [HIDDeviceDescription]
+        interfaces: [HIDDeviceDescription],
+        join: HIDJoin?
     ) -> KeyTestPresentation? {
         switch capture {
         case .seized:
@@ -326,8 +392,8 @@ enum KeyTestReporter {
                 detail: """
                 macOS returned kIOReturnExclusiveAccess when Tempered asked to observe the keyboard's HID \
                 interface: another app has opened it exclusively — a remapper such as Karabiner-Elements, \
-                a keyboard utility, or a virtual machine capturing USB input. Quit that app, then open the \
-                test again. Tempered never seizes the device, so it cannot take it back for you.
+                a keyboard utility, or a virtual machine capturing the keyboard's input. Quit that app, then open \
+                the test again. Tempered never seizes the device, so it cannot take it back for you.
                 """,
                 consent: nil,
                 action: nil,
@@ -351,13 +417,15 @@ enum KeyTestReporter {
             )
 
         case .failed(let code):
+            let retry = join == .bluetooth
+                ? "Reconnecting the Bluetooth link and opening the test again is worth one try"
+                : "Reconnecting the cable and opening the test again is worth one try"
             return KeyTestPresentation(
                 stage: .captureFailed,
                 headline: "The observation could not start",
                 detail: """
                 Tempered found \(describe(interfaces)) but could not open it. Nothing is being watched, so \
-                nothing on this screen would glow. Reconnecting the cable and opening the test again is worth \
-                one try; the code below is what macOS said.
+                nothing on this screen would glow. \(retry); the code below is what macOS said.
                 """,
                 consent: nil,
                 action: nil,

@@ -55,7 +55,7 @@ final class RouteAvailabilityTests: XCTestCase {
     func testATemperKeyboardOverUSBHasEveryRoute() {
         let availability = RouteAvailability(
             capabilities: capabilities(combos: .supported, customBehaviors: .supported),
-            keyboardTest: .offered(USBKeyboardDevice(name: "RanTemper", identity: .keyboard()))
+            keyboardTest: .offered(.usb(name: "RanTemper", identity: .keyboard()))
         )
         for route in AppRoute.allCases {
             XCTAssertTrue(availability.isEnabled(route), "\(route) should be open on the fork")
@@ -65,15 +65,27 @@ final class RouteAvailabilityTests: XCTestCase {
         XCTAssertEqual(availability.enabledRoutes, ExpectedRoutes.forkOverUSB)
     }
 
-    /// The same keyboard over Bluetooth: the fork-only routes open and the Keyboard Test's
-    /// row is absent, not disabled — a row with a reason would imply the person could change
-    /// something, and ticket 17 is what changes it.
+    /// A Bluetooth session now offers all four routes: ticket 17 opened the offer by scoping the
+    /// test to the keyboard's Bluetooth HID node, confirmed by a press.
+    func testABluetoothSessionOffersEveryRoute() {
+        let availability = RouteAvailability(
+            capabilities: capabilities(combos: .supported, customBehaviors: .supported),
+            keyboardTest: .offered(.bluetooth(name: "RanTemper"))
+        )
+        XCTAssertTrue(availability.isEnabled(.keyboardTest))
+        XCTAssertNil(availability.unavailability(of: .keyboardTest))
+        XCTAssertEqual(availability.enabledRoutes, ExpectedRoutes.forkOverBluetooth)
+    }
+
+    /// The same keyboard in Demo Mode and in a session with no link: the fork-only routes open
+    /// and the Keyboard Test's row is absent, not disabled — a row with a reason would imply the
+    /// person could change something, and a Synthetic Device has no HID device to test.
     func testTheKeyboardTestIsAbsentWhereTheSessionDoesNotOfferIt() {
         let temper = capabilities(combos: .supported, customBehaviors: .supported)
-        for offer in [KeyboardTestOffer.absentOverBluetooth, .absentDemoMode, .absentNoSession] {
+        for offer in [KeyboardTestOffer.absentDemoMode, .absentNoSession] {
             let availability = RouteAvailability(capabilities: temper, keyboardTest: offer)
             XCTAssertFalse(availability.isEnabled(.keyboardTest))
-            XCTAssertEqual(availability.enabledRoutes, ExpectedRoutes.forkWithoutUSB)
+            XCTAssertEqual(availability.enabledRoutes, ExpectedRoutes.forkWithoutKeyboardTest)
             XCTAssertNil(
                 availability.unavailability(of: .keyboardTest),
                 "an absent route gets no badge: it is not drawn at all"

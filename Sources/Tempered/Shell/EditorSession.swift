@@ -363,10 +363,11 @@ final class EditorSession {
 
     /// Whether the Editor section offers **Keyboard Test** in this session.
     ///
-    /// Not a capability question: a Synthetic Device has no HID device and a Bluetooth
-    /// session's HID scoping is ticket 17, so the surface is *absent* in both rather than
-    /// disabled with a reason (`KeyboardTestOffer` says why). A USB-serial session offers
-    /// it, scoped by construction to the port it connected through.
+    /// Not a capability question: a Synthetic Device has no HID device, so the surface is
+    /// *absent* there rather than disabled with a reason (`KeyboardTestOffer` says why). A
+    /// live session offers it — over a cable, scoped by the port it connected through, and
+    /// over Bluetooth, scoped to the HID node macOS publishes for the keyboard and confirmed by
+    /// a press.
     var keyboardTestOffer: KeyboardTestOffer {
         KeyboardTestOffer.of(isDemo: isDemo, link: link)
     }

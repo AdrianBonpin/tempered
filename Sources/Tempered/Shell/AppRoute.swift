@@ -23,8 +23,8 @@ enum AppRoute: String, CaseIterable, Identifiable, Sendable {
     /// The one route that is not a protocol subsystem at all — it reads the platform's HID
     /// side (ADR 0004) — which is why `subsystem` is optional and this answers `nil`. It is
     /// also the one route a session can be **absent**: a Synthetic Device has no HID device,
-    /// and scoping over Bluetooth is ticket 17's work, so `KeyboardTestOffer` decides whether
-    /// the row is drawn at all.
+    /// and a session with no link has no keyboard, so `KeyboardTestOffer` decides whether the
+    /// row is drawn at all. A live session over a cable or over Bluetooth draws it.
     case keyboardTest
 
     var id: String { rawValue }

@@ -16,9 +16,9 @@ import SwiftUI
 ///   footer with what each one does;
 /// - two keys that share a binding both glow, and the shared-binding sentence says why.
 ///
-/// It is drawn only where a session offers it (`KeyboardTestOffer`): absent in Demo Mode
-/// and absent over Bluetooth, which is why nothing here asks whether the session is a
-/// demo.
+/// It is drawn only where a session offers it (`KeyboardTestOffer`): absent in Demo Mode,
+/// and offered over a cable and over Bluetooth — where the scoping it can prove differs, so
+/// the card says how sure it is, which is why nothing here asks whether the session is a demo.
 struct KeyboardTestView: View {
     let session: EditorSession
     @Environment(\.temperTheme) private var theme
@@ -153,7 +153,7 @@ struct KeyboardTestView: View {
         case .observing: "Watching"
         case .checkingConsent, .needsConsent: "Permission"
         case .scoping: "Finding it"
-        case .cannotIdentifyPort, .noHIDInterface: "No device"
+        case .cannotIdentifyPort, .noHIDInterface, .noBluetoothHIDNode: "No device"
         case .needsConfirmation: "Confirm"
         case .seized: "Seized"
         case .notPermitted, .captureFailed: "Stopped"
@@ -166,6 +166,7 @@ struct KeyboardTestView: View {
         case .checkingConsent, .needsConsent, .notPermitted: "hand.raised"
         case .scoping: "magnifyingglass"
         case .cannotIdentifyPort, .noHIDInterface: "questionmark.circle"
+        case .noBluetoothHIDNode: "keyboard.badge.ellipsis"
         case .needsConfirmation: "keyboard"
         case .seized: "exclamationmark.triangle"
         case .captureFailed: "xmark.octagon"

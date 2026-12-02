@@ -259,12 +259,24 @@ final class UnsavedChangesFlowTests: XCTestCase {
 
         // Now the user quits and saves: the termination is released only after the
         // save landed.
+        //
+        // The release itself is synchronous with `resolveEnding`: the save's reply
+        // resumes `saveUnsavedChanges`, and `finish` moves `pendingEnding` and calls
+        // the reply before `resolveEnding` returns. The *indicator* is not, and must
+        // not be read straight after: `save_changes` and the keyboard's
+        // `unsaved_changes_status_changed(false)` are two frames, so the reply's
+        // continuation and the notification pump's are two independent hops onto the
+        // main actor whose order is not promised. So the flag is awaited, not sampled
+        // — and a keyboard that answered the save and never announced still fails
+        // here, which is the whole point of the wait.
         var savedAnswer: Bool?
         XCTAssertFalse(session.requestQuit { savedAnswer = $0 })
         await session.resolveEnding(.save)
         XCTAssertEqual(savedAnswer, true, "Save then Quit releases the termination")
         XCTAssertNil(session.pendingEnding)
-        XCTAssertTrue(session.unsavedChanges.isClean)
+        await expectEventually("the keyboard to announce the saved change") {
+            session.unsavedChanges.isClean
+        }
     }
 
     func testAQuitHeldByASessionThatEndsIsRefusedRatherThanLeftWaiting() async throws {

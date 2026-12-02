@@ -90,7 +90,7 @@ final class BehaviourParameterEditorTests: XCTestCase {
         ).parameters[0]
 
         let options = BehaviourParameterEditor(parameter)
-            .options(layerIDs: layerIDs, layerNames: layerNames)
+            .options(layerIDs: layerIDs, layerNames: layerNames, modifierDisplay: .text)
 
         XCTAssertTrue(options.contains(BehaviourParameterOption(value: 0xE3, label: "LGUI")))
         XCTAssertFalse(

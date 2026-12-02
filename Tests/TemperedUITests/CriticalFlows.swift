@@ -1,5 +1,6 @@
-/// Ticket 23's definition of done, in one place: the five critical flows, each mapped
-/// onto the one XCUITest that proves it against Demo Mode.
+/// The critical flows, in one place: ticket 23's five, plus the ones v2's tickets add
+/// as they land. Each is mapped onto the one XCUITest that proves it against Demo
+/// Mode.
 ///
 /// ## Why this is a file and not five new tests
 ///
@@ -49,7 +50,8 @@ enum CriticalFlows {
         let test: String
     }
 
-    /// The five, in the order the ticket lists them.
+    /// Ticket 23's five, then v2's four (`docs/superpowers/specs/2026-12-02-tempered-v2.md`,
+    /// testing seam 7), in the order the tickets land.
     static let all: [Flow] = [
         Flow(
             number: 1,
@@ -75,6 +77,14 @@ enum CriticalFlows {
             number: 5,
             name: "the export/import round trip",
             test: "DocumentRoundTripUITests/testExportThenImportRoundTripsThroughTheRailsOwnButtons"
+        ),
+        // v2's flows. Ticket 08 is the settings scene: the preference is only worth
+        // having if it reaches a canvas that is already on screen, which is the one
+        // thing a unit test cannot show.
+        Flow(
+            number: 6,
+            name: "the settings scene — switching the modifier convention relabels the keycaps",
+            test: "SettingsUITests/testSwitchingTheModifierConventionRelabelsTheKeycapLive"
         ),
     ]
 }

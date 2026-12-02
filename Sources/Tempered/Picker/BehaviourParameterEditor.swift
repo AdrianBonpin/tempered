@@ -238,10 +238,15 @@ extension BehaviourParameterEditor {
     /// keyboard accepts — and the value the picker is *showing* matches the one the
     /// binding already holds. Empty for a range, which is a stepper rather than a
     /// list.
+    /// `modifierDisplay` is the convention a modifier key is offered in
+    /// (`ModifierDisplay`), from the same document the keycaps read: an option
+    /// list that spelled `LGUI` while the keycap beside it drew ⌘ would be two
+    /// surfaces disagreeing about one key.
     func options(
         layerIDs: [UInt32],
         layerNames: [UInt32: String],
-        usageEncoding: HIDUsageEncoding = .bare
+        usageEncoding: HIDUsageEncoding = .bare,
+        modifierDisplay: ModifierDisplay = .appDefault
     ) -> [BehaviourParameterOption] {
         switch self {
         case .hidden, .range:
@@ -261,7 +266,10 @@ extension BehaviourParameterEditor {
                 .map {
                     BehaviourParameterOption(
                         value: usageEncoding.encoded(id: $0.key, in: HIDUsage.keyboardPage),
-                        label: $0.value
+                        label: HIDUsageName.label(
+                            HIDUsage.usage(page: HIDUsage.keyboardPage, id: $0.key),
+                            display: modifierDisplay
+                        )
                     )
                 }
             let consumer = HIDUsageName.consumerPage
@@ -272,7 +280,10 @@ extension BehaviourParameterEditor {
                 .map {
                     BehaviourParameterOption(
                         value: usageEncoding.encoded(id: $0.key, in: HIDUsage.consumerPage),
-                        label: $0.value
+                        label: HIDUsageName.label(
+                            HIDUsage.usage(page: HIDUsage.consumerPage, id: $0.key),
+                            display: modifierDisplay
+                        )
                     )
                 }
             return (keyboard + consumer).sorted { $0.value < $1.value }

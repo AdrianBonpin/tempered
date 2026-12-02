@@ -392,7 +392,8 @@ struct BehaviourPickerPanel: View {
             let options = editor.options(
                 layerIDs: document.layers.map(\.id),
                 layerNames: document.layerNames,
-                usageEncoding: usageEncoding
+                usageEncoding: usageEncoding,
+                modifierDisplay: document.modifierDisplay
             )
             HStack(spacing: 8) {
                 Text(name)

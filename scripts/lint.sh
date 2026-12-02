@@ -62,8 +62,7 @@ done < <(grep -rnE "$TEST_READ_PATTERNS" "$REPO_ROOT/Tests" \
     | grep -vE ':[0-9]+:[[:space:]]*//' || true)
 
 # ---------------------------------------------------------------------------
-# 3. Ticket 23's five critical flows are still there, under the names they are
-#    documented by.
+# 3. The critical flows are still there, under the names they are documented by.
 # ---------------------------------------------------------------------------
 # `Tests/TemperedUITests/CriticalFlows.swift` is the ticket's definition of done in
 # code: five flows, each naming the one XCUITest that proves it. A map that can rot is
@@ -93,4 +92,4 @@ if (( failures > 0 )); then
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the five critical flows resolve"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, every critical flow resolves"

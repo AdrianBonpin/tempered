@@ -85,10 +85,10 @@ enum HIDUsage {
 /// words a sentence uses (`Left Shift`).
 ///
 /// The bits are a mask, not a choice: `MOD_LSFT | MOD_LCTL` is a legal wrapping,
-/// so `HIDModifier.spellings(of:)` returns one name per set bit, in ZMK's
-/// declaration order. The modifier-display preference (ticket 08) picks which of
-/// the two spellings — or a glyph — a surface draws; this type is the data it
-/// chooses from.
+/// so `all(in:)` returns one modifier per set bit, in ZMK's declaration order.
+/// Which spelling a surface draws — the macro name, the words, or a glyph — is
+/// `ModifierDisplay`'s decision (the Settings pane's one preference); this type is
+/// the data it chooses from.
 enum HIDModifier: UInt32, CaseIterable, Sendable {
     case leftControl = 0x01
     case leftShift = 0x02
@@ -131,17 +131,6 @@ enum HIDModifier: UInt32, CaseIterable, Sendable {
     /// Every modifier bit set in `modifiers`, in ZMK's declaration order.
     static func all(in modifiers: UInt32) -> [HIDModifier] {
         allCases.filter { modifiers & $0.rawValue != 0 }
-    }
-
-    /// The short and plain spellings of a modifier mask — `LS(1)` and
-    /// `Left Shift + 1`. Empty masks yield empty names, and the caller never asks:
-    /// an unwrapped keycode has no modifier part.
-    static func spellings(of modifiers: UInt32) -> (short: String, plain: String) {
-        let names = all(in: modifiers)
-        return (
-            short: names.map(\.zmkName).joined(separator: "+"),
-            plain: names.map(\.plainName).joined(separator: " + ")
-        )
     }
 }
 

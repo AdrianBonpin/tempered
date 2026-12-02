@@ -73,21 +73,21 @@ final class BehaviourUsageValueTests: XCTestCase {
         )
         XCTAssertNotEqual(field.value, .unrecognised)
         XCTAssertEqual(field.control, .readOnly(.hidUsage))
-        XCTAssertEqual(field.displayText, "Q", "page 0x07, id 0x14 — HID Usage Tables")
+        XCTAssertEqual(field.displayText(display: .text), "Q", "page 0x07, id 0x14 — HID Usage Tables")
     }
 
     /// Demo Mode's spelling names the same key: the bare id is not "the old
     /// format" to be migrated, it is how the Synthetic Temper writes a usage.
     func testABareUsageNamesTheSameKeyAsThePagePrefixedOne() throws {
-        XCTAssertEqual(try XCTUnwrap(form(usage: 0x14)["key"]).displayText, "Q")
+        XCTAssertEqual(try XCTUnwrap(form(usage: 0x14)["key"]).displayText(display: .text), "Q")
         XCTAssertEqual(try XCTUnwrap(form(usage: 0x14)["key"]).value, .hidUsage(0x14))
     }
 
     /// The consumer page, in both spellings: `0x0C00E9` and `0xE9` are both
     /// Volume Up.
     func testAConsumerUsageIsNamedOnEitherSpelling() throws {
-        XCTAssertEqual(try XCTUnwrap(form(usage: 0x0C00E9)["key"]).displayText, "VOL+")
-        XCTAssertEqual(try XCTUnwrap(form(usage: 0xE9)["key"]).displayText, "VOL+")
+        XCTAssertEqual(try XCTUnwrap(form(usage: 0x0C00E9)["key"]).displayText(display: .text), "VOL+")
+        XCTAssertEqual(try XCTUnwrap(form(usage: 0xE9)["key"]).displayText(display: .text), "VOL+")
     }
 
     /// An unknown page or an unknown id is still a usage, so it is still the hex
@@ -96,11 +96,11 @@ final class BehaviourUsageValueTests: XCTestCase {
     func testAnUnnamedUsageShowsTheNumberTheDeviceSent() throws {
         let unknownPage = try XCTUnwrap(form(usage: 0x10009)["key"])
         XCTAssertEqual(unknownPage.value, .hidUsage(0x10009))
-        XCTAssertEqual(unknownPage.displayText, "0x10009", "the whole value, not a masked guess")
+        XCTAssertEqual(unknownPage.displayText(display: .text), "0x10009", "the whole value, not a masked guess")
         XCTAssertEqual(unknownPage.control, .readOnly(.hidUsage))
 
         let unnamedOnTheKeyboardPage = try XCTUnwrap(form(usage: 0x700FF)["key"])
-        XCTAssertEqual(unnamedOnTheKeyboardPage.displayText, "0x700FF")
+        XCTAssertEqual(unnamedOnTheKeyboardPage.displayText(display: .text), "0x700FF")
         XCTAssertEqual(
             unnamedOnTheKeyboardPage.control,
             .readOnly(.hidUsage),
@@ -229,7 +229,7 @@ final class BehaviourUsageValueTests: XCTestCase {
         let editor = try XCTUnwrap(model.editor)
         let field = try XCTUnwrap(editor.form["key"])
         XCTAssertEqual(field.value, .hidUsage(0x70014), "the route's own decode of the reply")
-        XCTAssertEqual(field.displayText, "Q")
+        XCTAssertEqual(field.displayText(display: .text), "Q")
         XCTAssertEqual(field.control, .readOnly(.hidUsage))
         XCTAssertEqual(editor.subBindings.cellCount, 2, "the read-only panel is still shown")
         XCTAssertTrue(model.canSave, "a read-only field does not block the form")

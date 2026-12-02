@@ -77,10 +77,14 @@ enum BindingPhrase {
     ///     never answered for that id, and the sentence says `Behaviour #<id>`
     ///     rather than guessing at one.
     ///   - layerNames: layer display names by id, from `keymap.get_keymap`.
+    /// `display` is the modifier convention every usage renders in
+    /// (`ModifierDisplay`): the same choice the keycap beside this sentence reads,
+    /// so "Hold = ⌘" and a keycap reading ⌘ are one decision, not two.
     static func phrase(
         for binding: BindingValue,
         behaviours: [UInt32: BehaviourMetadata],
-        layerNames: [UInt32: String]
+        layerNames: [UInt32: String],
+        display: ModifierDisplay = .appDefault
     ) -> String {
         guard binding.behaviorID >= 0,
               let metadata = behaviours[UInt32(binding.behaviorID)]
@@ -95,7 +99,8 @@ enum BindingPhrase {
                 parameter,
                 name: name(of: parameter, index: index),
                 value: value(at: index, of: binding),
-                layerNames: layerNames
+                layerNames: layerNames,
+                display: display
             )
         }
 
@@ -144,11 +149,16 @@ enum BindingPhrase {
         _ parameter: BehaviourParameter,
         name: String,
         value: UInt32,
-        layerNames: [UInt32: String]
+        layerNames: [UInt32: String],
+        display: ModifierDisplay
     ) -> Cell? {
         let kind = parameter.kind
         guard kind != .none else { return nil }
-        return Cell(kind: kind, name: name, value: render(value, kind: kind, layerNames: layerNames))
+        return Cell(
+            kind: kind,
+            name: name,
+            value: render(value, kind: kind, layerNames: layerNames, display: display)
+        )
     }
 
     /// The value of parameter `index`, or zero for a cell the protocol cannot
@@ -169,13 +179,14 @@ enum BindingPhrase {
     private static func render(
         _ value: UInt32,
         kind: BindingParameterKind,
-        layerNames: [UInt32: String]
+        layerNames: [UInt32: String],
+        display: ModifierDisplay
     ) -> String? {
         switch kind {
         case .none:
             return nil
         case .usage:
-            return value == 0 ? nil : HIDUsageName.sentence(value)
+            return value == 0 ? nil : HIDUsageName.sentence(value, display: display)
         case .layer:
             return layerNames[value] ?? "Layer \(value)"
         case .number:

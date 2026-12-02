@@ -50,8 +50,18 @@ extension EditorSession {
     ///
     /// A refusal is published, never dropped: `behaviourCatalogFailure` is what the
     /// Keymap route shows, and the next successful read clears it.
+    ///
+    /// The last word is the liveness check, and it has to be the last word: this read is
+    /// the handshake's longest and a session can end in the middle of it. Checked once
+    /// before the `await` it only proves the session was live when the read started —
+    /// and by the time the answer lands, `tearDownLink()` has cleared the catalogue and
+    /// the failure for a session that is over. A completion that wrote them back would
+    /// republish a catalogue for a keyboard that is no longer there, and bump
+    /// `behaviourGeneration` for a route that has nothing to apply it to.
     func loadBehaviourMetadata() async {
         guard let client, phase == .connected else { return }
-        behaviourMetadata.apply(await BehaviourMetadataLoader.read(using: client))
+        let read = await BehaviourMetadataLoader.read(using: client)
+        guard phase == .connected else { return }
+        behaviourMetadata.apply(read)
     }
 }

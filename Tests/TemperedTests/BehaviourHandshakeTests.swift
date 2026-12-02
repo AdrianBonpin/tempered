@@ -514,6 +514,68 @@ final class BehaviourHandshakeTests: XCTestCase {
         XCTAssertNil(refusing.session.behaviourCatalog)
     }
 
+    // MARK: - The read that outlives the session that started it
+
+    /// A catalogue read that lands **after** its session ended is not published.
+    ///
+    /// The read is the handshake's last step and by far its longest — one list plus one
+    /// `get_behavior_details` per behaviour — so it is the one step a person can walk out
+    /// on: leaving Demo Mode while it runs, or a keyboard whose link dies mid-read.
+    /// `tearDownLink()` has already cleared the catalogue and the failure by then, and
+    /// nothing else would ever clear them again, so a completion that wrote its answer
+    /// back would publish a catalogue for a keyboard that is no longer there and move
+    /// `behaviourGeneration` on a session that is over.
+    ///
+    /// The order is constructed rather than hoped for: the read's first write is parked at
+    /// the transport, the session is left, and only then is the write let through. `leave()`
+    /// runs to completion on the main actor before the parked write can resume, so the
+    /// completion is guaranteed to see a session that has ended.
+    func testACatalogueThatLandsAfterItsSessionEndedIsNotPublished() async {
+        let device = SyntheticDeviceSession(persona: .temper)
+        let gate = HoldingTransport(wrapping: device.clientTransport, holding: { $0.isListAllBehaviors })
+
+        let driver = FakeBLEDriver()
+        driver.connectResult = .success(gate)
+        let discovery = BLEKeyboardDiscovery(makeDriver: { driver })
+        let session = EditorSession(
+            discovery: discovery,
+            lockResyncClock: ManualDeadlineScheduler(),
+            lockResyncInterval: .seconds(1)
+        )
+
+        let id = UUID()
+        discovery.startScan()
+        driver.advertise(.studioKeyboard(id: id))
+        await expectEventually("RanTemper to be listed") { discovery.keyboards.count == 1 }
+
+        // `connectBLE` does not return until the handshake's last read does, so the attempt
+        // runs on its own task: the session is live — and drawing the canvas — before the
+        // catalogue read starts, which is exactly the window this is about.
+        let connecting = Task {
+            await session.connectBLE(BLEKeyboard(id: id, name: "RanTemper", signalStrength: -50))
+        }
+        await expectEventually("the session to be live with its catalogue read parked") {
+            session.phase == .connected && gate.heldCount == 1
+        }
+
+        // The user leaves, or the link goes; either way the session tears itself down while
+        // the read is still in flight.
+        session.leave()
+        XCTAssertEqual(session.phase, .disconnected)
+
+        // The parked write is let through, the keyboard answers, and the read completes — for
+        // nobody.
+        gate.release()
+        await connecting.value
+
+        XCTAssertNil(session.behaviourCatalog, "nothing describes a keyboard that is no longer there")
+        XCTAssertNil(
+            session.behaviourCatalogFailure,
+            "a read that outlived its session has no failure this session can report"
+        )
+        XCTAssertEqual(session.behaviourGeneration, 0, "no read landed, so nothing moved")
+    }
+
     // MARK: - 3. The race: a catalogue that lands during a route's first load
 
     /// A client whose `keymap.get_keymap` write is parked until the test opens the gate,

@@ -81,6 +81,17 @@ final class KeymapArchiveImportTests: XCTestCase {
         return details.id
     }
 
+    /// `core.resetSettings` — **Restore Stock Settings**. Ticket 21 owns the control and the
+    /// strong confirmation; a test only needs the request.
+    ///
+    /// The acknowledgement is `no_response` (the proto has no reset response message), so what
+    /// a reset *did* is read from the keyboard afterwards — which is what the test asserts.
+    private func resetToStockSettings(_ client: StudioClient) async throws {
+        _ = try await client.request(.with { $0.core = .with { $0.resetSettings = true } })
+        let combos = try await client.getCombos()
+        XCTAssertTrue(combos.combos.isEmpty, "a reset empties the combo pool")
+    }
+
     /// The keymap's own **Unsaved Changes** flag, as the keyboard reports it — the same
     /// request the app's indicator is driven from (through the notification, which is what a
     /// write announces; this asks, so the test does not depend on when the announcement lands).
@@ -180,6 +191,40 @@ final class KeymapArchiveImportTests: XCTestCase {
         XCTAssertTrue(outcome.headline.contains("already matched"), outcome.headline)
         let reexported = try await KeymapArchiveTransfer.export(using: fixture.client)
         XCTAssertEqual(try reexported.encoded(), try document.encoded())
+    }
+
+    /// The same round trip, through the **Reset** a person would press: export, restore Stock
+    /// Settings on the same keyboard, import.
+    ///
+    /// Reset is `core.resetSettings`, which puts the keymap back to the devicetree's layers,
+    /// empties the combo pool and unclaims every runtime behaviour. The imported document then
+    /// has to reach the same bytes as the export — which is what "round-trips to identical
+    /// state" has to mean for a restore-after-a-mistake to be worth anything.
+    func testExportThenResetThenImportReachesIdenticalState() async throws {
+        let fixture = try await makeFixture()
+        try await editSomething(fixture)
+        let document = try await KeymapArchiveTransfer.export(using: fixture.client)
+
+        try await resetToStockSettings(fixture.client)
+        let stock = try await KeymapArchiveTransfer.export(using: fixture.client)
+        XCTAssertNotEqual(
+            try stock.encoded(),
+            try document.encoded(),
+            "the reset really did put the keyboard back to stock"
+        )
+
+        let result = try await KeymapArchiveTransfer.importing(document, using: fixture.client)
+
+        guard case .applied(let outcome) = result else {
+            return XCTFail("expected the document to be applied, got \(result)")
+        }
+        XCTAssertTrue(outcome.isWhole, outcome.details.joined(separator: "\n"))
+        let reexported = try await KeymapArchiveTransfer.export(using: fixture.client)
+        XCTAssertEqual(
+            try reexported.encoded(),
+            try document.encoded(),
+            "an import after Reset restores the document, byte for byte"
+        )
     }
 
     // MARK: - Criterion 3: refused whole, and free

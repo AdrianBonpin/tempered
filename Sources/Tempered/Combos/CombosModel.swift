@@ -104,6 +104,11 @@ final class CombosModel {
     /// The last refusal or news, until dismissed or superseded.
     private(set) var notice: Notice?
 
+    /// The session's behaviour catalogue as this model last saw it — kept across a load
+    /// so metadata that arrived while one was in flight is applied rather than dropped
+    /// (`EditorSession.behaviourGeneration`).
+    private var sessionBehaviours: BehaviourCatalog?
+
     /// Why the last keycap click did nothing — a full chord or a position off the
     /// layout. `nil` when the last click changed the chord, so the note cannot
     /// outlive the state that caused it.
@@ -260,6 +265,13 @@ final class CombosModel {
         isLoading = true
         defer { isLoading = false }
 
+        // The session's read can land during this load, in which case `applyBehaviours`
+        // ran while there was no document to name: remember it here so the document this
+        // load is about to build is described by the metadata the session already has.
+        if let behaviours {
+            sessionBehaviours = behaviours
+        }
+
         state = .loading
         cancelDraft()
         notice = nil
@@ -270,8 +282,8 @@ final class CombosModel {
             // draws, and both are refused together on a locked keyboard.
             let combos = try await client.getCombos()
 
-            self.document = document.replacingBehaviours(behaviours?.descriptors ?? [:])
-            self.catalog = behaviours
+            self.document = document.replacingBehaviours(sessionBehaviours?.descriptors ?? [:])
+            self.catalog = sessionBehaviours
             pool = ComboPool(combos)
             hasLoaded = true
             state = .ready
@@ -294,6 +306,7 @@ final class CombosModel {
     /// this route's own load: the pool is what it was, and the names of the bindings it
     /// lists — and the entries the form offers — are what moved.
     func applyBehaviours(_ catalog: BehaviourCatalog) {
+        sessionBehaviours = catalog
         self.catalog = catalog
         guard let document else { return }
         self.document = document.replacingBehaviours(catalog.descriptors)

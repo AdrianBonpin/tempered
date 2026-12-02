@@ -140,17 +140,58 @@ final class ResetVerdictTests: XCTestCase {
         XCTAssertTrue(detail.contains("reconnect"), "and it points at the way to find out: \(detail)")
     }
 
-    /// The other error direction: no acknowledgement *and* no read-back is no evidence the
-    /// reset happened, so it is not reported as restored.
+    /// The other error direction, and the one the ACKNOWLEDGED case already handled: a reply
+    /// that never arrived **and** a read-back that failed is no evidence either way. It is not
+    /// restored — nothing proved that — but it is not a failure either (spec user story 44: "a
+    /// reset that happened is never called a failure"). A slow keyboard can fail to acknowledge
+    /// inside any timeout, and a link that died took the read-back with it, so neither fact says
+    /// the reset did not run. The rail shows `.unverified`, and never the not-restored headline.
     func testALinkDeathWithNoAcknowledgementIsNotReportedAsRestored() {
         let readBack = StockSettingsReadBack(documents: [
             .init(kind: .keymap, answer: .failed(.transportClosed), reportsUnsavedChanges: false),
         ])
 
-        guard case .notRestored(_, let detail) = readBack.verdict(ack: .noAnswer(.transportClosed)) else {
-            return XCTFail("nothing confirmed this reset")
+        guard case .unsettled(let detail) = readBack.verdict(ack: .noAnswer(.transportClosed)) else {
+            return XCTFail("nothing confirmed this reset, so it is not restored — and it is not a failure either")
         }
         XCTAssertTrue(detail.contains("no evidence"), detail)
+        XCTAssertTrue(detail.contains("none that it did not"), "and it does not claim the reset failed: \(detail)")
+        XCTAssertFalse(detail.contains(StockSettingsResetVerdict.notRestoredHeadline), detail)
+
+        // The verdict, rendered: the rail's own colour for "neither verified nor failed", and
+        // a headline that does not say the Stock Settings were not restored.
+        let report = DocumentRailReport.stockSettings(
+            readBack.verdict(ack: .noAnswer(.transportClosed)),
+            deviceName: "RanTemper",
+            readBack: readBack
+        )
+        XCTAssertEqual(report.verdict, .unverified)
+        XCTAssertNotEqual(report.headline, StockSettingsResetVerdict.notRestoredHeadline)
+        XCTAssertEqual(
+            report.headline,
+            "Tempered could not tell whether RanTemper restored its Stock Settings."
+        )
+        XCTAssertEqual(report.lines.first, detail, "the detail rides under the headline")
+        XCTAssertTrue(report.lines.contains { $0.contains("could not be re-read") }, "\(report.lines)")
+    }
+
+    /// The specific mapping this ticket's reopen turned on: the acknowledgement's presence
+    /// alone must not decide whether an unprovable reset is called a failure. Both
+    /// unacknowledged-but-unreadable and acknowledged-but-unreadable are `.unverified`; only a
+    /// read-back that *contradicts* the reset is not-restored.
+    func testAnUnreadableResetIsUnverifiedWhetherOrNotItWasAcknowledged() {
+        let failed = StockSettingsReadBack(documents: [
+            .init(kind: .keymap, answer: .failed(.timedOut(after: .seconds(1))), reportsUnsavedChanges: false),
+        ])
+
+        for ack in [StockSettingsResetAck.acknowledged, .noAnswer(.timedOut(after: .seconds(30)))] {
+            let verdict = failed.verdict(ack: ack)
+            XCTAssertTrue(verdict.isUnverified, "\(ack) with a failed read-back is unverified")
+            XCTAssertEqual(verdict.didChangeKeyboard, true, "the keyboard may have moved, so every route re-reads")
+            let report = DocumentRailReport.stockSettings(verdict, deviceName: "RanTemper", readBack: failed)
+            XCTAssertEqual(report.verdict, .unverified, "\(ack)")
+            XCTAssertNotEqual(report.headline, StockSettingsResetVerdict.notRestoredHeadline, "\(ack)")
+        }
     }
 
     /// The late-ack case: the acknowledgement never arrived, and the keyboard's own read-back
@@ -173,10 +214,15 @@ final class ResetVerdictTests: XCTestCase {
         XCTAssertEqual(readBack.verdict(ack: .acknowledged), .restored)
     }
 
-    /// Only a landed reset asks the caller to re-read every route: a refusal ran nothing.
+    /// Only a landed (or unprovable) reset asks the caller to re-read every route: a refusal ran
+    /// nothing.
     func testOnlyALandedResetChangesTheKeyboard() {
         XCTAssertTrue(StockSettingsResetVerdict.restored.didChangeKeyboard)
         XCTAssertTrue(StockSettingsResetVerdict.acceptedUnread(detail: "…").didChangeKeyboard)
+        XCTAssertTrue(
+            StockSettingsResetVerdict.unsettled(detail: "…").didChangeKeyboard,
+            "an unacknowledged, unreadable reset may still have run, so the routes are re-read"
+        )
         XCTAssertFalse(
             StockSettingsResetVerdict.notRestored(headline: "…", detail: "…").didChangeKeyboard
         )

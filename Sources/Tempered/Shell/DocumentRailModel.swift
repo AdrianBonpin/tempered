@@ -129,8 +129,9 @@ extension DocumentRailReport {
     /// keyboard now says, not on a reply that happened to arrive.
     ///
     /// The three verdicts map onto the rail's own three report colours, with one addition:
-    /// an **unverified** reset (the keyboard accepted it, then the link closed) gets its own
-    /// header rather than being dressed as a success or a failure.
+    /// an **unverified** reset (the keyboard accepted it, or never answered at all, and the
+    /// read-back could not finish) gets its own header rather than being dressed as a success
+    /// or a failure — a reset nobody could prove either way is not called one.
     static func stockSettings(
         _ verdict: StockSettingsResetVerdict,
         deviceName: String,
@@ -157,6 +158,16 @@ extension DocumentRailReport {
             return DocumentRailReport(
                 verdict: .unverified,
                 headline: "\(name) accepted Restore Stock Settings, and Tempered could not read it back.",
+                lines: [detail] + evidence
+            )
+
+        case .unsettled(let detail):
+            // No reply and no read-back: the reset may have run and may equally not have, so
+            // the report says what is unknown. `.unverified` — never the not-restored
+            // headline, which would call a reset nobody could disprove a failure.
+            return DocumentRailReport(
+                verdict: .unverified,
+                headline: "Tempered could not tell whether \(name) restored its Stock Settings.",
                 lines: [detail] + evidence
             )
 

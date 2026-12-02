@@ -309,20 +309,45 @@ enum StockSettingsResetVerdict: Equatable, Sendable {
     /// The reset did not land, and the two sentences say what the evidence was.
     case notRestored(headline: String, detail: String)
 
-    /// The keyboard acknowledged the reset, and the read-back could not finish: the reset
-    /// stands as the keyboard acknowledged it, and what the keyboard holds now is unverified.
-    /// **Never** a failure — a reset that happened is not called one.
+    /// The read-back could not settle the question, so neither success nor failure is
+    /// claimed: the report says what is unknown rather than picking a side.
+    ///
+    /// Two ways in, because they are two different things to say and only the rail knows the
+    /// keyboard's name to say them with:
+    ///
+    /// - `.acceptedUnread` — the keyboard acknowledged the reset and the read-back then
+    ///   failed. The reset stands as the keyboard acknowledged it; what it holds now is
+    ///   unverified.
+    /// - `.unsettled` — the keyboard never acknowledged the reset **and** the read-back failed
+    ///   too, so there is no evidence either way. This used to be reported as `.notRestored`
+    ///   with the headline "Stock Settings were not restored.", which called an unproven
+    ///   reset a failure — exactly what the spec's user story 44 forbids ("a reset that
+    ///   happened is never called a failure"). A reply that never arrived is not a failure,
+    ///   and a failed read-back is not evidence that nothing happened.
+    ///
+    /// Both render as the rail's `.unverified`, and neither ever carries the not-restored
+    /// headline.
     case acceptedUnread(detail: String)
+    case unsettled(detail: String)
 
     /// The one headline the rail's report shows for every not-restored verdict, so the
     /// header and the sentence never disagree.
     static let notRestoredHeadline = "Stock Settings were not restored."
 
+    /// Whether the reset's effect is unknown rather than settled either way — the rail's
+    /// `.unverified`, and the one place the two ways in meet.
+    var isUnverified: Bool {
+        switch self {
+        case .acceptedUnread, .unsettled: true
+        case .restored, .notRestored: false
+        }
+    }
+
     /// Whether the keyboard's state may have moved, so the caller re-reads every route's
     /// document.
     var didChangeKeyboard: Bool {
         switch self {
-        case .restored, .acceptedUnread: true
+        case .restored, .acceptedUnread, .unsettled: true
         case .notRestored: false
         }
     }
@@ -349,8 +374,10 @@ extension StockSettingsReadBack {
     ///    Settings to NVS, so a document that still reports Unsaved Changes is evidence the
     ///    keyboard does not hold Stock Settings — the false success the ack alone allowed.
     /// 3. **Did every document answer?** If a document could not be read back, the ack alone
-    ///    must not become a success: an acknowledged reset is reported as unverified rather
-    ///    than as a failure, and an unanswered one is not reported as restored.
+    ///    must not become a success — and its absence must not become a failure: with an
+    ///    acknowledgement the report is unverified, and without one it is unverified too,
+    ///    because no evidence of either outcome exists. Neither is a `notRestored` verdict,
+    ///    whose headline would call an unproven reset a failure.
     ///
     /// Only a clean read-back becomes `.restored`, which is the ticket's rule: a reset that
     /// happened is never called a failure, and a reset that did not happen is never called a
@@ -372,11 +399,11 @@ extension StockSettingsReadBack {
             switch ack {
             case .acknowledged:
                 return .acceptedUnread(detail: unreadDetail(failure, error: error))
-            case .refused, .noAnswer:
-                return .notRestored(
-                    headline: StockSettingsResetVerdict.notRestoredHeadline,
-                    detail: unsettledDetail(failure, error: error)
-                )
+            case .noAnswer:
+                return .unsettled(detail: unsettledDetail(failure, error: error))
+            case .refused:
+                // Unreachable: a refusal returned above, before anything was read back.
+                return .refused(error)
             }
         }
 
@@ -409,11 +436,17 @@ extension StockSettingsReadBack {
 
     /// No acknowledgement and no read-back: there is no evidence either way, and the report
     /// says so rather than claiming the reset failed or succeeded.
+    ///
+    /// The *reason* the verdict is unverified is spelled out, not just the outcome: a reply
+    /// that never arrived says nothing about the reset (`no_response` is what a slow keyboard
+    /// fails to produce inside any timeout), and a read-back that also failed means nothing
+    /// confirmed it. "No evidence" is the honest sentence; "not restored" is not.
     private func unsettledDetail(_ document: Document, error: StudioError) -> String {
         """
         The keyboard never acknowledged Restore Stock Settings, and the read-back could not \
-        settle it: \(error.userFacing(.action("read \(document.kind.noun) back"))). There is \
-        no evidence the reset happened.
+        settle it either: \(error.userFacing(.action("read \(document.kind.noun) back"))). There \
+        is no evidence the reset happened, and none that it did not — reconnect and read the \
+        keyboard to see what it holds now.
         """
     }
 }

@@ -34,14 +34,30 @@ final class UnsavedChangesUITests: XCTestCase {
             "a freshly booted keyboard has nothing unsaved, so there is no bar"
         )
 
-        // One edit, made the way a person makes one: select a key, choose a
-        // behaviour in the bottom picker. The write lands on the Synthetic Temper's
-        // RAM, which announces the change — and the announcement is what puts the bar
-        // on screen.
+        // One edit, made the way a person makes one: select a key, find a
+        // behaviour in the bottom picker, choose it. The write lands on the Synthetic
+        // Temper's RAM, which announces the change — and the announcement is what
+        // puts the bar on screen.
         app.buttons["keymap.key.0"].click()
         XCTAssertTrue(
-            waitUntilExists(app.buttons["picker.behaviour.3"], timeout: 10),
+            waitUntilExists(app.staticTexts["picker.title"], timeout: 10),
             "selecting a key opens the Behaviour Picker"
+        )
+
+        // The search comes **before** the tap, and that order is load-bearing: the
+        // panel is a fixed-height scroll view over a `LazyVStack`, so only the rows
+        // near the top of the list exist in the accessibility tree. Momentary Layer
+        // (`picker.behaviour.3`) sits two rows below the `Layer` heading — past the
+        // realised part — so asserting it on the unfiltered list fails every time on
+        // every machine, not slowly. Filtering first is what `QuickAssignUITests`
+        // does for the same reason, and it leaves the edit exactly as real: the same
+        // row, the same click, the same `set_layer_binding` write.
+        let search = app.textFields["picker.search"]
+        search.click()
+        search.typeText("momentary")
+        XCTAssertTrue(
+            waitUntilExists(app.buttons["picker.behaviour.3"], timeout: 10),
+            "the search narrows the list to the behaviour this test binds"
         )
         app.buttons["picker.behaviour.3"].click()
 
@@ -49,8 +65,14 @@ final class UnsavedChangesUITests: XCTestCase {
             waitUntilExists(app.staticTexts["unsaved.indicator"], timeout: 15),
             "the keyboard's unsaved-changes announcement should raise the bar"
         )
-        XCTAssertEqual(
-            app.staticTexts["unsaved.summary"].label, "the keymap",
+        // A SwiftUI `Text` publishes the string through `value`, not `label` — the
+        // reason the suite's other read-outs (`keymap.selection`, `picker.current`,
+        // `keymap.active-layer`) all assert with `waitUntilValue`. Polling rather
+        // than asserting once also matters: the bar and its summary come from the same
+        // announcement, but they are two elements, and a snapshot taken between them
+        // is not a failure.
+        XCTAssertTrue(
+            waitUntilValue(app.staticTexts["unsaved.summary"], is: "the keymap", timeout: 10),
             "the bar names the subsystem the keyboard reported"
         )
         XCTAssertTrue(app.buttons["unsaved.save"].exists, "Save is offered whenever changes exist")

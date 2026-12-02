@@ -113,4 +113,14 @@ extension Zmk_Studio_Request {
         }
         return true
     }
+
+    /// Whether this request is one `behaviors.list_all_behaviors` — the first write of the
+    /// session's behaviour-metadata read, which is the handshake step a session can be left
+    /// in the middle of.
+    var isListAllBehaviors: Bool {
+        guard case .behaviors(let behaviors) = subsystem, case .listAllBehaviors? = behaviors.requestType else {
+            return false
+        }
+        return true
+    }
 }

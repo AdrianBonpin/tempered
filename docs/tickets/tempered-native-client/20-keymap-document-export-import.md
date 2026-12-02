@@ -11,7 +11,7 @@
 **Seams:** Keymap document (spec seam 5). Catches format stability, diff-stability, and reject-without-partial-apply. Misses visual state.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/23
-**Tracker state:** in_progress
+**Tracker state:** done
 **Status:** done
 
 - [x] Export from the synthetic Temper produces a versioned JSON document with stable field order — two exports of unchanged state are byte-identical

@@ -89,7 +89,13 @@ final class LayerManagementUITests: XCTestCase {
         XCTAssertTrue(waitUntilExists(app.buttons["picker.behaviour.3"], timeout: 10))
         app.buttons["picker.behaviour.3"].click()
         XCTAssertTrue(
-            waitUntilValue(app.buttons["keymap.key.0"], is: "KEY, ML, Momentary Layer"),
+            // The value also carries ticket 07's mark: writing a &mo turns the key into
+            // a layer key in the same redraw, so the mark is derived from the write
+            // rather than from anything the client remembers separately.
+            waitUntilValue(
+                app.buttons["keymap.key.0"],
+                is: "KEY, ML, Momentary Layer, holds KEY open while held"
+            ),
             "the binding was written to the layer the client created"
         )
 

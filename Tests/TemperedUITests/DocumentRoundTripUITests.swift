@@ -69,7 +69,9 @@ final class DocumentRoundTripUITests: XCTestCase {
         XCTAssertTrue(waitUntilExists(app.buttons["picker.behaviour.3"], timeout: 10))
         app.buttons["picker.behaviour.3"].click()
         XCTAssertTrue(
-            waitUntilValue(keyZero, is: "KEY, ML, Momentary Layer"),
+            // The value carries the binding **and** ticket 07's layer-key mark, because
+            // a &mo is a layer key from the moment it is written.
+            waitUntilValue(keyZero, is: "KEY, ML, Momentary Layer, holds KEY open while held"),
             "the edit has to land before there is anything worth exporting"
         )
 
@@ -105,7 +107,7 @@ final class DocumentRoundTripUITests: XCTestCase {
             "Import should apply exactly the one binding that differed, in the outcome's own sentence: got \(String(describing: report.value))"
         )
         XCTAssertTrue(
-            waitUntilValue(keyZero, is: "KEY, ML, Momentary Layer"),
+            waitUntilValue(keyZero, is: "KEY, ML, Momentary Layer, holds KEY open while held"),
             "the round trip put the exported binding back on the keyboard"
         )
 

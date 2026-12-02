@@ -26,6 +26,11 @@ struct KeymapDocument: Equatable, Sendable {
     /// than imply an unlimited list.
     let availableLayers: Int
 
+    /// The longest layer name the keyboard accepts (`keymap.max_layer_name_length`),
+    /// in Unicode scalars. `set_layer_props` names are validated against it
+    /// before they are sent, because the firmware does not bound them for us.
+    let maxLayerNameLength: Int
+
     /// The active Physical Layout's `display-name`, as the device reports it.
     let layoutName: String
 
@@ -78,6 +83,34 @@ struct KeymapDocument: Equatable, Sendable {
         layers.first { $0.id == id }
     }
 
+    /// The layer's position in the reported keymap — the index
+    /// `keymap.remove_layer` and `keymap.move_layer` take, and the one a removal
+    /// draft has to quote.
+    func index(ofLayer layerID: UInt32) -> Int? {
+        layers.firstIndex { $0.id == layerID }
+    }
+
+    /// The behaviours the keyboard described as *a key that does nothing* — the
+    /// `&none` a freshly created layer carries on every key.
+    ///
+    /// The protocol reports one fact that identifies it: the display name the
+    /// device chose. A device that never described its behaviours yields an empty
+    /// set, and a removal draft then counts every key position rather than
+    /// under-reporting what goes with the layer — over-reporting is the honest
+    /// direction for a destructive confirm.
+    var noOpBehaviourIDs: Set<UInt32> {
+        Set(behaviours.filter { $0.value.displayName.lowercased() == "none" }.keys)
+    }
+
+    /// How many of `layer`'s keys carry a binding that does something: a
+    /// behaviour the device knows, other than `&none`.
+    func boundKeyCount(in layer: KeymapLayer) -> Int {
+        let noOp = noOpBehaviourIDs
+        return layer.bindings.count { binding in
+            binding.behaviorID >= 0 && !noOp.contains(UInt32(binding.behaviorID))
+        }
+    }
+
     /// What key `position` of `layer` should say.
     func label(forKey position: Int, in layer: KeymapLayer) -> KeycapLabel {
         guard position >= 0, position < layer.bindings.count else {
@@ -101,6 +134,7 @@ struct KeymapDocument: Equatable, Sendable {
         KeymapDocument(
             layers: layers,
             availableLayers: availableLayers,
+            maxLayerNameLength: maxLayerNameLength,
             layoutName: layoutName,
             geometry: geometry,
             behaviours: behaviours
@@ -130,6 +164,68 @@ struct KeymapDocument: Equatable, Sendable {
         return KeymapDocument(
             layers: updated,
             availableLayers: availableLayers,
+            maxLayerNameLength: maxLayerNameLength,
+            layoutName: layoutName,
+            geometry: geometry,
+            behaviours: behaviours
+        )
+    }
+
+    // MARK: - Layers
+    //
+    // A created, removed or renamed layer changes what the keyboard reports —
+    // `available_layers` included: claiming a Reserved Layer decrements it and
+    // freeing one increments it. These three methods are the whole of that
+    // arithmetic, so the strip, the model and the tests cannot disagree about it.
+
+    /// The same document with `layer` added to the end, and one Reserved Layer
+    /// fewer free — which is what `keymap.add_layer` did on the keyboard.
+    ///
+    /// A layer id the document already has is returned unchanged: a reply that
+    /// raced a re-read must not list one layer twice.
+    func appending(_ layer: KeymapLayer) -> KeymapDocument {
+        guard self.layer(id: layer.id) == nil else { return self }
+        return KeymapDocument(
+            layers: layers + [layer],
+            availableLayers: max(0, availableLayers - 1),
+            maxLayerNameLength: maxLayerNameLength,
+            layoutName: layoutName,
+            geometry: geometry,
+            behaviours: behaviours
+        )
+    }
+
+    /// The same document without `layerID`, and one Reserved Layer free again.
+    ///
+    /// The base layer is never dropped, and an unknown id changes nothing: the
+    /// document is the keyboard's answer, and this only mirrors a removal the
+    /// keyboard accepted.
+    func removingLayer(id layerID: UInt32) -> KeymapDocument {
+        guard let index = index(ofLayer: layerID), index > 0 else { return self }
+        var kept = layers
+        kept.remove(at: index)
+        return KeymapDocument(
+            layers: kept,
+            availableLayers: availableLayers + 1,
+            maxLayerNameLength: maxLayerNameLength,
+            layoutName: layoutName,
+            geometry: geometry,
+            behaviours: behaviours
+        )
+    }
+
+    /// The same document with `layerID`'s display name replaced — what an accepted
+    /// `keymap.set_layer_props` does to the strip.
+    func renaming(layerID: UInt32, to name: String) -> KeymapDocument {
+        guard layer(id: layerID) != nil else { return self }
+        let renamed = layers.map { layer -> KeymapLayer in
+            guard layer.id == layerID else { return layer }
+            return KeymapLayer(id: layer.id, name: name, bindings: layer.bindings)
+        }
+        return KeymapDocument(
+            layers: renamed,
+            availableLayers: availableLayers,
+            maxLayerNameLength: maxLayerNameLength,
             layoutName: layoutName,
             geometry: geometry,
             behaviours: behaviours
@@ -174,6 +270,20 @@ struct BindingValue: Equatable, Sendable {
 }
 
 // MARK: - Wire mapping
+
+extension KeymapLayer {
+    /// One layer as the wire carries it: an identity, a name, and one binding per
+    /// key position. The single mapping from `keymap.Layer`, used both by a load
+    /// and by the reply to `keymap.add_layer`, so a layer read back and a layer
+    /// just created are the same value here.
+    init(_ proto: Zmk_Keymap_Layer) {
+        self.init(
+            id: proto.id,
+            name: proto.name,
+            bindings: proto.bindings.map(BindingValue.init)
+        )
+    }
+}
 
 extension BindingValue {
     /// The same binding as the protocol carries it.
@@ -258,17 +368,12 @@ enum KeymapLoader {
 
         let layout = activeLayout(of: layouts)
         let geometry = KeymapGeometry(keys: layout.keys.map(KeyPhysicalAttributes.init))
-        let layers = keymap.layers.map { layer in
-            KeymapLayer(
-                id: layer.id,
-                name: layer.name,
-                bindings: layer.bindings.map(BindingValue.init)
-            )
-        }
+        let layers = keymap.layers.map(KeymapLayer.init)
 
         return KeymapDocument(
             layers: layers,
             availableLayers: Int(keymap.availableLayers),
+            maxLayerNameLength: Int(keymap.maxLayerNameLength),
             layoutName: layout.name,
             geometry: geometry,
             behaviours: [:]

@@ -302,6 +302,151 @@ final class KeyGeometryTests: XCTestCase {
         XCTAssertEqual(KeymapZoom.clamped(.infinity), KeymapZoom.fit)
     }
 
+    // MARK: - Keycap spacing: a rendering inset, not a geometry change
+
+    /// The gap is proportional: each keycap's drawn edge is pulled in by a fixed
+    /// fraction of its own shorter side, so keys stay in proportion at every scale.
+    func testTheKeycapInsetIsProportionateToTheKey() {
+        XCTAssertEqual(KeycapSpacing.inset(forKeycapOfSize: CGSize(width: 100, height: 100)), 3.5, accuracy: 1e-12)
+        XCTAssertEqual(KeycapSpacing.inset(forKeycapOfSize: CGSize(width: 40, height: 60)), 1.4, accuracy: 1e-12)
+        XCTAssertEqual(
+            KeycapSpacing.inset(forKeycapOfSize: CGSize(width: 60, height: 60)),
+            2.1,
+            accuracy: 1e-12,
+            "the shorter side decides, so a wide key is not inset by its width"
+        )
+    }
+
+    /// …and it never vanishes: a zoomed-out canvas still draws a gap, because a
+    /// floor of a fraction of a point at fit-scale would not read as two keys.
+    func testTheInsetHasAFloorSoAZoomedOutCanvasStillShowsAGap() {
+        XCTAssertEqual(
+            KeycapSpacing.inset(forKeycapOfSize: CGSize(width: 10, height: 10)),
+            KeycapSpacing.minimumPoints,
+            accuracy: 1e-12,
+            "3.5% of a 10 pt key is 0.35 pt, which is below the floor"
+        )
+        XCTAssertEqual(KeycapSpacing.minimumPoints, 0.75, accuracy: 1e-12)
+    }
+
+    /// A key too small to inset keeps a positive rectangle: the inset is clamped to
+    /// half the key, so a degenerate scale cannot invert a frame and drop a key from
+    /// the canvas.
+    func testATinyKeycapIsNeverInvertedByItsInset() {
+        for side in [0.0, 0.2, 1.0, 2.0] {
+            XCTAssertGreaterThanOrEqual(
+                side - 2 * KeycapSpacing.inset(forKeycapOfSize: CGSize(width: side, height: side)),
+                0,
+                "a \(side) pt key must not be inverted by its own inset"
+            )
+        }
+
+        // And the whole path: a key of one centi-unit fitted into a tiny pane.
+        let keycap = KeymapGeometry.keycap(
+            KeyPhysicalAttributes(width: 1, height: 1, x: 0, y: 0, r: 0, rx: 0, ry: 0),
+            at: 0
+        )
+        let viewport = KeymapViewport.fit(
+            content: CGRect(x: 0, y: 0, width: 1, height: 1),
+            in: CGSize(width: 1, height: 1),
+            padding: 0,
+            zoom: 1
+        )
+        let drawn = viewport.drawing(of: keycap).rect
+        XCTAssertGreaterThanOrEqual(drawn.width, 0)
+        XCTAssertGreaterThanOrEqual(drawn.height, 0)
+    }
+
+    /// Adjacent keycaps of the Temper's layout are drawn with a visible gap at every
+    /// zoom level, while the declared rects they come from still touch.
+    func testNeighbouringKeycapsAreDrawnWithAGapAtEveryZoom() {
+        let layout = KeymapGeometry(keys: TemperLayout.keys.map(KeyPhysicalAttributes.init))
+        let size = CGSize(width: 900, height: 520)
+
+        for zoom in [KeymapZoom.minimum, KeymapZoom.fit, KeymapZoom.maximum] {
+            let viewport = KeymapViewport.fit(
+                content: layout.contentBounds,
+                in: size,
+                padding: 18,
+                zoom: zoom
+            )
+            let key0 = viewport.drawing(of: layout.keycaps[0]).rect
+            let key1 = viewport.drawing(of: layout.keycaps[1]).rect
+
+            // Keys 0 and 1 are neighbours on the top row (x = 0 and x = 1.06 key
+            // units, both 1u wide), so their declared rects are 0.06 units apart and
+            // the drawn ones must be further apart still.
+            let declaredGap = viewport.rect(layout.keycaps[1].rect).minX
+                - viewport.rect(layout.keycaps[0].rect).maxX
+            let drawnGap = key1.minX - key0.maxX
+
+            XCTAssertGreaterThan(drawnGap, declaredGap, "zoom \(zoom): the inset adds a gap")
+            XCTAssertGreaterThan(
+                drawnGap - declaredGap,
+                2 * KeycapSpacing.minimumPoints - 1e-9,
+                "zoom \(zoom): and the gap is at least the two insets"
+            )
+            // The gap is exactly the two keycaps' own insets, which is what makes it
+            // proportional: nothing else contributes a point of padding.
+            XCTAssertEqual(
+                drawnGap - declaredGap,
+                viewport.drawing(of: layout.keycaps[0]).inset + viewport.drawing(of: layout.keycaps[1]).inset,
+                accuracy: 1e-9,
+                "zoom \(zoom): the gap is the two insets and nothing else"
+            )
+        }
+    }
+
+    /// The firmware's geometry is untouched: the inset lives entirely in what is
+    /// drawn, so the layout's own rects, corners and content box are exactly what
+    /// `temper.dtsi` declared.
+    func testTheInsetChangesWhatIsDrawnAndNotWhatTheLayoutDeclares() {
+        let layout = KeymapGeometry(keys: TemperLayout.keys.map(KeyPhysicalAttributes.init))
+        let viewport = KeymapViewport.fit(
+            content: layout.contentBounds,
+            in: CGSize(width: 900, height: 520),
+            padding: 18,
+            zoom: 1
+        )
+        let drawn = viewport.drawing(of: layout.keycaps[0]).rect
+        let declared = viewport.rect(layout.keycaps[0].rect)
+
+        XCTAssertEqual(layout.keycaps[0].rect.width, 1, accuracy: 1e-12, "the declared key is still 1u")
+        XCTAssertGreaterThan(drawn.minX, declared.minX)
+        XCTAssertLessThan(drawn.maxX, declared.maxX)
+        XCTAssertGreaterThan(drawn.minY, declared.minY)
+        XCTAssertLessThan(drawn.maxY, declared.maxY)
+        XCTAssertTrue(
+            declared.contains(drawn),
+            "the inset is inward only: the drawn key never leaves the declared one"
+        )
+    }
+
+    /// Pulling a keycap's edge in must not move its rotation pivot: a rotated thumb
+    /// key still turns about the `(rx, ry)` the firmware declared, exactly.
+    func testTheDrawnKeycapKeepsTheDeclaredPivot() {
+        let layout = KeymapGeometry(keys: TemperLayout.keys.map(KeyPhysicalAttributes.init))
+        let viewport = KeymapViewport.fit(
+            content: layout.contentBounds,
+            in: CGSize(width: 900, height: 520),
+            padding: 18,
+            zoom: 2
+        )
+
+        for keycap in layout.keycaps where keycap.rotationDegrees != 0 {
+            let drawing = viewport.drawing(of: keycap)
+            let anchorPoint = CGPoint(
+                x: drawing.rect.minX + drawing.rotationAnchor.x * drawing.rect.width,
+                y: drawing.rect.minY + drawing.rotationAnchor.y * drawing.rect.height
+            )
+            let declaredPivot = viewport.point(keycap.rotationOrigin)
+
+            XCTAssertEqual(anchorPoint.x, declaredPivot.x, accuracy: 1e-9, "key \(keycap.position) pivot x")
+            XCTAssertEqual(anchorPoint.y, declaredPivot.y, accuracy: 1e-9, "key \(keycap.position) pivot y")
+            XCTAssertEqual(drawing.rotationDegrees, keycap.rotationDegrees)
+        }
+    }
+
     // MARK: - Helpers
 
     private func assertCorner(_ keycap: KeycapGeometry, _ index: Int, x: Double, y: Double) {

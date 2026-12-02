@@ -159,8 +159,9 @@ Consequences worth remembering:
   **That viability is settled below, and it is not "no".**
 - XCUITest targets Demo Mode, not hardware: connect-to-demo, quick-assign +
   auto-advance, combo add/edit, the unsaved-changes flow, export/import
-  round-trip. Never add a UI test that requires a real keyboard. Those five are
-  the ticket's definition of done and they are listed, with the one test that
+  round-trip, and the v2 flows as their tickets land (so far: the settings
+  scene, where switching modifier display relabels the keycaps live). Never add a
+  UI test that requires a real keyboard. They are listed, with the one test that
   proves each, in `Tests/TemperedUITests/CriticalFlows.swift`; `scripts/lint.sh`
   resolves every entry, so a renamed test cannot quietly retire a flow.
 - App launch dominates the suite's cost, so a test that needs nothing from the
@@ -176,6 +177,11 @@ Consequences worth remembering:
   last time, and one that lands off the display makes XCUITest see every element
   at a negative coordinate. `UITestSupport.windowPlacementNote` says so in one
   sentence; `defaults delete com.adrianbonpin.tempered` resets it.
+- A UI-test launch gets its own preferences (`TemperedSettings.forLaunch`): the
+  settings flow drives the real Settings pane, so a run must never change this
+  Mac's `modifierDisplay` — nor inherit a convention an interrupted run left
+  behind. The suite that toggles a window's focus should keep the pane in front
+  for the clicks that follow, or it will click through to the editor behind it.
 - A click that fails as **not hittable at an x coordinate beyond the display** is a
   *second copy of the app*, not a wrong window frame. Two worktrees' runs — or one
   person with Tempered open — share the bundle identifier, so XCTest's queries land

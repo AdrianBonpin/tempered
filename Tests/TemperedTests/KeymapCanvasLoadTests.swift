@@ -109,7 +109,10 @@ final class KeymapCanvasLoadTests: XCTestCase {
     /// names were loaded too — the layer-tap's layer by name.
     func testKeycapLabelsComeFromTheReportedBindings() async throws {
         let fixture = try await makeFixture()
-        let document = try await KeymapLoader.load(using: fixture.client)
+        // The text convention, because this test is about *which* names the labels
+        // are made of; the three conventions' own spellings are
+        // `ModifierDisplayTests`' business (`ModifierDisplay`).
+        let document = try await KeymapLoader.load(using: fixture.client, modifierDisplay: .text)
         let base = try XCTUnwrap(document.layer(id: 0))
 
         XCTAssertEqual(document.label(forKey: 0, in: base).primary, "Q")
@@ -173,6 +176,43 @@ final class KeymapCanvasLoadTests: XCTestCase {
             "a layer change is a redraw, not a reload: no request may be issued"
         )
         XCTAssertEqual(model.activeLayer?.displayName, "NAV")
+    }
+
+    /// Ticket 08's setting, end to end inside the editor: the canvas renders the
+    /// convention it is loaded with, a change re-renders the document in hand —
+    /// keycap label, spoken binding and sentence together — and costs no request
+    /// on the wire at all.
+    func testTheModifierConventionReachesTheCanvasAndCostsNoRequest() async throws {
+        let fixture = try await makeFixture()
+        let model = KeymapModel()
+        await model.load(
+            using: fixture.client,
+            behaviours: try await fixture.client.sessionBehaviourCatalog(),
+            modifierDisplay: .text
+        )
+        model.select(key: 10)
+
+        XCTAssertEqual(model.selectedKeySummary, "Key 10, A, MT LGUI, Mod Tap")
+        XCTAssertEqual(model.selectedPhrase, "Mod Tap: Hold = Left GUI, Tap = A")
+
+        let requestsAfterLoad = fixture.counting.writeCount
+        model.applyModifierDisplay(.macOS)
+
+        XCTAssertEqual(
+            model.selectedKeySummary, "Key 10, A, MT ⌘, Mod Tap",
+            "one setting relabels the keycap and its spoken form"
+        )
+        XCTAssertEqual(
+            model.selectedPhrase, "Mod Tap: Hold = ⌘, Tap = A",
+            "and the sentence beside it reads the same convention"
+        )
+        XCTAssertEqual(
+            fixture.counting.writeCount, requestsAfterLoad,
+            "a relabel is a redraw: the device said nothing new, so nothing is asked"
+        )
+
+        model.applyModifierDisplay(.windows)
+        XCTAssertEqual(model.selectedKeySummary, "Key 10, A, MT ⊞, Mod Tap")
     }
 
     /// Selecting a layer the keymap does not have is ignored rather than
@@ -239,7 +279,8 @@ final class KeymapCanvasLoadTests: XCTestCase {
             maxLayerNameLength: 32,
             layoutName: "Default Layout",
             geometry: KeymapGeometry(keys: []),
-            behaviours: [:]
+            behaviours: [:],
+            modifierDisplay: .appDefault
         )
 
         let layer = try XCTUnwrap(document.layers.first)

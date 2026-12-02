@@ -15,6 +15,12 @@ import SwiftUI
 /// Accessibility identifiers stay on the individual elements: an identifier on a
 /// SwiftUI container is inherited by its children and clobbers theirs.
 struct RootView: View {
+    /// The app's preferences. Held by the app (`TemperedApp`) and handed down, so
+    /// the Settings scene and this window are one choice rather than two copies:
+    /// the read below is observed, which is what re-renders every label when the
+    /// pane writes.
+    let settings: TemperedSettings
+
     @State private var session = EditorSession()
     @State private var route: AppRoute = .keymap
 
@@ -30,6 +36,10 @@ struct RootView: View {
     var body: some View {
         RootContent(session: session, route: $route, profiles: profiles)
             .temperTheme()
+            // The modifier convention, injected once at the window's root: every
+            // surface that names a modifier reads it from here
+            // (`EnvironmentValues.modifierDisplay`), so none can hold its own.
+            .environment(\.modifierDisplay, settings.modifierDisplay)
             // The UI test affordance, and the only caller of it: `--ui-test-demo
             // <persona-id>` opens Demo Mode on launch (see `UITestLaunch`), which
             // is what lets a test that only cares about the editor skip the
@@ -87,5 +97,5 @@ private struct RootContent: View {
 }
 
 #Preview {
-    RootView()
+    RootView(settings: TemperedSettings(store: InMemoryPreferenceStore()))
 }

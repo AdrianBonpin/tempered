@@ -23,9 +23,16 @@ struct TemperedApp: App {
     /// quit.
     @NSApplicationDelegateAdaptor(TemperAppDelegate.self) private var appDelegate
 
+    /// The app's preferences, held once: the window and the Settings scene both
+    /// read this object, which is what makes the pane's choice the labels'.
+    ///
+    /// `forLaunch` picks the store: the bundle's own preferences for an ordinary
+    /// launch, a cleared test domain for a UI-test launch (`TemperedSettings`).
+    @State private var settings = TemperedSettings.forLaunch()
+
     var body: some Scene {
         WindowGroup(AppInfo.displayName) {
-            RootView()
+            RootView(settings: settings)
         }
         
         .commands {
@@ -34,6 +41,14 @@ struct TemperedApp: App {
                     AboutPanel.show()
                 }
             }
+        }
+
+        // The standard macOS Settings scene: the App menu supplies "Settings…"
+        // (⌘,), and this declares what it opens. One pane, one preference —
+        // modifier display — because v2 adds exactly one (`SettingsPane`).
+        Settings {
+            SettingsPane(settings: settings)
+                .temperTheme()
         }
     }
 }

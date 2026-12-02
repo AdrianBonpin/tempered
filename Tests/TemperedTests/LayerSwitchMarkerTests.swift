@@ -53,7 +53,8 @@ final class LayerSwitchMarkerTests: XCTestCase {
             maxLayerNameLength: 32,
             layoutName: "Default Layout",
             geometry: KeymapGeometry(keys: TemperLayout.keys.map(KeyPhysicalAttributes.init)),
-            behaviours: Self.behaviours
+            behaviours: Self.behaviours,
+            modifierDisplay: .appDefault
         )
     }
 
@@ -76,7 +77,8 @@ final class LayerSwitchMarkerTests: XCTestCase {
             maxLayerNameLength: 32,
             layoutName: "Test Layout",
             geometry: KeymapGeometry(keys: []),
-            behaviours: behaviours
+            behaviours: behaviours,
+            modifierDisplay: .appDefault
         )
     }
 

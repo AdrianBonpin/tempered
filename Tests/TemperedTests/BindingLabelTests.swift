@@ -49,7 +49,8 @@ final class BindingLabelTests: XCTestCase {
             for: BindingValue(behaviorID: 7, param1: 0xE3, param2: 0x04),
             position: 10,
             behaviours: behaviours,
-            layerNames: layerNames
+            layerNames: layerNames,
+            display: .text
         )
 
         XCTAssertEqual(label.primary, "A")
@@ -180,8 +181,8 @@ final class BindingLabelTests: XCTestCase {
         XCTAssertEqual(HIDUsageName.short(0x14), "Q")
         XCTAssertEqual(HIDUsageName.short(0x29), "ESC")
         XCTAssertEqual(HIDUsageName.short(0x2C), "SPC")
-        XCTAssertEqual(HIDUsageName.short(0xE3), "LGUI")
-        XCTAssertEqual(HIDUsageName.short(0xE7), "RGUI")
+        XCTAssertEqual(HIDUsageName.short(0xE3, display: .text), "LGUI")
+        XCTAssertEqual(HIDUsageName.short(0xE7, display: .text), "RGUI")
         XCTAssertEqual(HIDUsageName.short(0xCD), "PLAY")
         XCTAssertEqual(HIDUsageName.short(0xE9), "VOL+")
         XCTAssertEqual(HIDUsageName.short(0x70), "BRI-")
@@ -205,14 +206,14 @@ final class BindingLabelTests: XCTestCase {
         XCTAssertEqual(HIDUsageName.short(0x70014), "Q", "0x70014 is Q (0x14) on the keyboard page")
         XCTAssertEqual(HIDUsageName.short(0x7001A), "W", "0x7001A is W (0x1A) — HID Usage Tables, page 0x07")
         XCTAssertEqual(HIDUsageName.short(0x7001D), "Z")
-        XCTAssertEqual(HIDUsageName.short(0x700E2), "LALT")
-        XCTAssertEqual(HIDUsageName.short(0x700E7), "RGUI")
+        XCTAssertEqual(HIDUsageName.short(0x700E2, display: .text), "LALT")
+        XCTAssertEqual(HIDUsageName.short(0x700E7, display: .text), "RGUI")
         XCTAssertEqual(HIDUsageName.short(0x70028), "ENT")
 
         for id in [UInt32(0x04), 0x14, 0x1A, 0x2B, 0xE3] {
             XCTAssertEqual(
-                HIDUsageName.short(HIDUsage.usage(page: HIDUsage.keyboardPage, id: id)),
-                HIDUsageName.short(id),
+                HIDUsageName.short(HIDUsage.usage(page: HIDUsage.keyboardPage, id: id), display: .text),
+                HIDUsageName.short(id, display: .text),
                 "a keyboard-page prefix must not change the name (id \(id))"
             )
         }
@@ -269,7 +270,8 @@ final class BindingLabelTests: XCTestCase {
             for: BindingValue(behaviorID: 7, param1: 0x700E2, param2: 0x70016),
             position: 11,
             behaviours: behaviours,
-            layerNames: layerNames
+            layerNames: layerNames,
+            display: .text
         )
 
         XCTAssertEqual(label.primary, "S")

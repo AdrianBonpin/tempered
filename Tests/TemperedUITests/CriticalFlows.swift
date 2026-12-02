@@ -1,5 +1,6 @@
-/// Ticket 23's definition of done, in one place: the critical flows, each mapped
-/// onto the one XCUITest that proves it against Demo Mode.
+/// The critical flows, in one place: ticket 23's five, plus the ones v2's tickets add
+/// as they land. Each is mapped onto the one XCUITest that proves it against Demo
+/// Mode.
 ///
 /// ## Why this is a file and not a pile of new tests
 ///
@@ -53,9 +54,16 @@ enum CriticalFlows {
         let test: String
     }
 
-    /// The flows, in the order the tickets list them: ticket 23's five, then the v2
-    /// flows in the order the spec's seam 7 names them (profiles, key selector,
-    /// settings, exit-editor).
+    /// Ticket 23's five, then v2's four (`docs/superpowers/specs/2026-12-02-tempered-v2.md`,
+    /// testing seam 7) in the order the tickets land:
+    ///
+    /// 6. exit-editor (ticket 06, not yet merged)
+    /// 7. key selector (ticket 09)
+    /// 8. settings (ticket 08)
+    /// 9. profiles (ticket 13, not yet merged)
+    ///
+    /// A number is the flow's place in that order, not its ticket's, so a ticket that
+    /// lands late takes the next free number rather than renumbering the map.
     static let all: [Flow] = [
         Flow(
             number: 1,
@@ -89,6 +97,14 @@ enum CriticalFlows {
             number: 7,
             name: "the Key Selector (open, search, pick)",
             test: "KeySelectorUITests/testTheKeycodeControlOpensTheSelectorSearchNarrowsItAndAPickLands"
+        ),
+        // Ticket 08 is the settings scene: the preference is only worth having if it
+        // reaches a canvas that is already on screen, which is the one thing a unit
+        // test cannot show.
+        Flow(
+            number: 8,
+            name: "the settings scene — switching the modifier convention relabels the keycaps",
+            test: "SettingsUITests/testSwitchingTheModifierConventionRelabelsTheKeycapLive"
         ),
     ]
 }

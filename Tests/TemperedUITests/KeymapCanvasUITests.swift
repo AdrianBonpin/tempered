@@ -137,10 +137,12 @@ final class KeymapCanvasUITests: XCTestCase {
         // The labels are identities, so they do not move when a binding does; the
         // values are the device's own spelling of the binding: `&kp Q` on the base
         // layer, `&mt LEFT_GUI A` on the home row, `&lt 1 ESCAPE` on the thumb fan.
+        // A modifier reads in the app's default convention, macOS glyphs — the
+        // Settings pane's choice, which `SettingsUITests` switches live.
         XCTAssertEqual(app.buttons["keymap.key.0"].label, "Key 0, row 1 of 4")
         XCTAssertEqual(binding(app.buttons["keymap.key.0"]), "Q, KP, Key Press")
         XCTAssertEqual(app.buttons["keymap.key.10"].label, "Key 10, row 2 of 4")
-        XCTAssertEqual(binding(app.buttons["keymap.key.10"]), "A, MT LGUI, Mod Tap")
+        XCTAssertEqual(binding(app.buttons["keymap.key.10"]), "A, MT ⌘, Mod Tap")
         XCTAssertEqual(app.buttons["keymap.key.30"].label, "Key 30, row 4 of 4")
         // A layer key's value carries its mark as well as its binding (ticket 07): the
         // badge on the keycap and what VoiceOver hears are one derivation.
@@ -210,7 +212,7 @@ final class KeymapCanvasUITests: XCTestCase {
         // The base layer first: key 0 is `&kp Q`, key 10 is `&mt LEFT_GUI A`.
         XCTAssertTrue(waitUntilExists(canvas(app, layer: 0), timeout: 10), "the canvas names the layer it is drawing")
         XCTAssertEqual(binding(app.buttons["keymap.key.0"]), "Q, KP, Key Press")
-        XCTAssertEqual(binding(app.buttons["keymap.key.10"]), "A, MT LGUI, Mod Tap")
+        XCTAssertEqual(binding(app.buttons["keymap.key.10"]), "A, MT ⌘, Mod Tap")
 
         // NAV: key 0 is `&studio_unlock`, key 5 is `&none`, key 10 is `&kp LEFT_GUI`.
         app.buttons["keymap.layer.2"].click()
@@ -223,7 +225,7 @@ final class KeymapCanvasUITests: XCTestCase {
         XCTAssertTrue(waitUntilValue(app.staticTexts["keymap.active-layer"], is: "NAV"))
         XCTAssertEqual(binding(app.buttons["keymap.key.0"]), "STUDIO UNLOCK, Studio Unlock")
         XCTAssertEqual(binding(app.buttons["keymap.key.5"]), "NONE, None")
-        XCTAssertEqual(binding(app.buttons["keymap.key.10"]), "LGUI, KP, Key Press")
+        XCTAssertEqual(binding(app.buttons["keymap.key.10"]), "⌘, KP, Key Press")
         XCTAssertEqual(
             app.buttons["keymap.key.0"].label,
             "Key 0, row 1 of 4",
@@ -409,7 +411,7 @@ final class KeymapCanvasUITests: XCTestCase {
         XCTAssertTrue(
             waitUntilValue(
                 app.staticTexts["keymap.selection.phrase"],
-                is: "Mod Tap: Hold = Left GUI, Tap = A"
+                is: "Mod Tap: Hold = ⌘, Tap = A"
             )
         )
     }

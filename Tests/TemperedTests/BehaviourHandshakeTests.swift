@@ -132,7 +132,8 @@ final class BehaviourHandshakeTests: XCTestCase {
         await canvas.load(
             using: client,
             profile: linked.session.deviceProfile,
-            behaviours: linked.session.behaviourCatalog
+            behaviours: linked.session.behaviourCatalog,
+            modifierDisplay: .text
         )
         let document = try XCTUnwrap(canvas.document, "the canvas drew: \(canvas.state)")
         XCTAssertEqual(document.behaviours.count, 15)
@@ -170,7 +171,8 @@ final class BehaviourHandshakeTests: XCTestCase {
         await canvas.load(
             using: client,
             profile: linked.session.deviceProfile,
-            behaviours: linked.session.behaviourCatalog
+            behaviours: linked.session.behaviourCatalog,
+            modifierDisplay: .text
         )
         let combos = CombosModel()
         await combos.load(using: client, behaviours: linked.session.behaviourCatalog)
@@ -473,7 +475,12 @@ final class BehaviourHandshakeTests: XCTestCase {
         // tolerance that dropped the whole catalogue instead would lose the three.
         let client = try XCTUnwrap(session.studioClient)
         let canvas = KeymapModel()
-        await canvas.load(using: client, profile: session.deviceProfile, behaviours: catalog)
+        await canvas.load(
+            using: client,
+            profile: session.deviceProfile,
+            behaviours: catalog,
+            modifierDisplay: .text
+        )
         let document = try XCTUnwrap(canvas.document, "the keymap was read: \(canvas.state)")
         XCTAssertEqual(document.behaviours.count, 3)
         let base = try XCTUnwrap(document.layer(id: 0))
@@ -606,7 +613,9 @@ final class BehaviourHandshakeTests: XCTestCase {
         let catalog = try await fixture.client.sessionBehaviourCatalog()
         let model = KeymapModel()
 
-        let load = Task { await model.load(using: fixture.client, profile: nil, behaviours: nil) }
+        let load = Task {
+            await model.load(using: fixture.client, profile: nil, behaviours: nil, modifierDisplay: .text)
+        }
         await expectEventually("the canvas's get_keymap to be held open") {
             fixture.gate.heldCount == 1
         }

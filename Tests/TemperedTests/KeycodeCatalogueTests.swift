@@ -796,8 +796,8 @@ final class KeycodeCatalogueTests: XCTestCase {
         let controlA = HIDUsage.wrapping(0x70004, in: HIDModifier.leftControl.rawValue)
 
         XCTAssertEqual(controlA, 0x01070004)
-        XCTAssertEqual(HIDUsageName.label(controlA), "LC(A)")
-        XCTAssertEqual(HIDUsageName.sentence(controlA), "Left Control + A")
+        XCTAssertEqual(HIDUsageName.label(controlA, display: .text), "LC(A)")
+        XCTAssertEqual(HIDUsageName.sentence(controlA, display: .text), "Left Control + A")
         XCTAssertTrue(HIDUsageName.isNamed(controlA))
 
         let controlShiftOne = HIDUsage.wrapping(
@@ -805,13 +805,16 @@ final class KeycodeCatalogueTests: XCTestCase {
             in: HIDModifier.leftControl.rawValue | HIDModifier.leftShift.rawValue
         )
         XCTAssertEqual(
-            HIDUsageName.label(controlShiftOne),
+            HIDUsageName.label(controlShiftOne, display: .text),
             "LC+LS(1)",
             "a mask of two modifiers keeps both, in ZMK's declaration order"
         )
 
         XCTAssertEqual(
-            HIDUsageName.label(HIDUsage.wrapping(0x7003A, in: HIDModifier.leftShift.rawValue)),
+            HIDUsageName.label(
+                HIDUsage.wrapping(0x7003A, in: HIDModifier.leftShift.rawValue),
+                display: .text
+            ),
             "LS(F1)",
             "a shifted key with no alias keeps the macro form"
         )
@@ -872,7 +875,7 @@ final class KeycodeCatalogueTests: XCTestCase {
     /// is spelled page-prefixed. This is the one collision that stays ambiguous,
     /// and the demo keyboard's mod-taps depend on it reading as a modifier.
     func testABareModifierIdStaysAModifier() {
-        XCTAssertEqual(HIDUsageName.label(0xE2), "LALT")
+        XCTAssertEqual(HIDUsageName.label(0xE2, display: .text), "LALT")
         XCTAssertEqual(HIDUsageName.label(0x0C00E2), "MUTE")
         XCTAssertEqual(HIDUsageName.sentence(0x0C00E2), "Mute")
     }

@@ -24,6 +24,10 @@ struct KeymapRouteView: View {
 
     @Environment(\.temperTheme) private var theme
 
+    /// The modifier convention, injected at the window's root from the Settings
+    /// pane. Read here only to hand to the model and to follow its changes.
+    @Environment(\.modifierDisplay) private var modifierDisplay
+
     /// The namespace the canvas's two rotors and their targets are matched in —
     /// declared here, above both the canvas and the layer strip, because the layer
     /// rotor's entries name chips that belong to the strip while the rotor itself is
@@ -64,8 +68,16 @@ struct KeymapRouteView: View {
             await model.load(
                 using: client,
                 profile: session.deviceProfile,
-                behaviours: session.behaviourCatalog
+                behaviours: session.behaviourCatalog,
+                modifierDisplay: modifierDisplay
             )
+        }
+        // The Settings pane's choice, applied to a canvas that is already loaded: the
+        // document is re-rendered from the keymap in hand, never re-read (the test
+        // `testTheModifierConventionReachesTheCanvasAndCostsNoRequest` counts the
+        // Frames to keep it that way).
+        .onChange(of: modifierDisplay) { _, display in
+            model.applyModifierDisplay(display)
         }
         // The behaviour metadata is the handshake's last read, and it lands after the
         // keymap above (`EditorSession.behaviourGeneration`): the canvas is already

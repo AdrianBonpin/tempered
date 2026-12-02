@@ -116,8 +116,16 @@ final class BindingPhraseTests: XCTestCase {
         0: "KEY", 1: "CTL", 2: "NAV", 3: "NUM", 4: "FUN", 5: "FPS", 6: "FRG",
     ]
 
+    /// The sentences here are about the grammar, not about which glyph a modifier
+    /// takes, so they are composed in the **text** convention (`ModifierDisplay`);
+    /// the three conventions' own spellings are `ModifierDisplayTests`'.
     private func phrase(_ binding: BindingValue) -> String {
-        BindingPhrase.phrase(for: binding, behaviours: behaviours, layerNames: layerNames)
+        BindingPhrase.phrase(
+            for: binding,
+            behaviours: behaviours,
+            layerNames: layerNames,
+            display: .text
+        )
     }
 
     // MARK: - Criterion 1: hold/tap, in plain English

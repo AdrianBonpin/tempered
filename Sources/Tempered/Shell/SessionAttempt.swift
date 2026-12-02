@@ -66,6 +66,17 @@ enum SessionAttempt {
         /// The synthetic device session, when this is Demo Mode. Kept for the
         /// session's life: dropping it closes the link.
         let synthetic: SyntheticDeviceSession?
+
+        /// Where this link's Battery Service instances are read, when the link has a
+        /// channel for them.
+        ///
+        /// A Bluetooth link does — its `BLETransport` is the peripheral's delegate for
+        /// the session's whole life, so reading battery is one more thing that delegate
+        /// does, on the link that already exists. A USB serial link has no Battery
+        /// Service at all, and a Synthetic Device must not pretend to have a battery, so
+        /// both are `nil` and the Session section names the absence
+        /// (`BatterySession`/`BatteryReport`).
+        let battery: (any BatteryReadingSource)?
     }
 
     /// Opens the link this attempt names, through the discovery that owns the
@@ -87,7 +98,8 @@ enum SessionAttempt {
             return Opened(
                 transport: synthetic.clientTransport,
                 close: { synthetic.disconnect() },
-                synthetic: synthetic
+                synthetic: synthetic,
+                battery: nil
             )
 
         case .bluetooth(let keyboard):
@@ -96,7 +108,13 @@ enum SessionAttempt {
             return Opened(
                 transport: transport,
                 close: { (live as? BLETransport)?.close() },
-                synthetic: nil
+                synthetic: nil,
+                // The same cast the teardown above makes, and for the same shape of
+                // reason: what a link can do besides carry Frames is a capability of
+                // the link, and only a BLE link has a battery channel. A transport that
+                // is not a `BLETransport` simply has none, which reads as the honest
+                // absence rather than as a failed read.
+                battery: transport as? any BatteryReadingSource
             )
 
         case .serial(let port):
@@ -105,7 +123,8 @@ enum SessionAttempt {
             return Opened(
                 transport: transport,
                 close: { (live as? SerialTransport)?.close() },
-                synthetic: nil
+                synthetic: nil,
+                battery: nil
             )
         }
     }

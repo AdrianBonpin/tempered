@@ -9,7 +9,7 @@
 **Seams:** Profile store + document — catches the store round-trip, atomic writes, the empty and corrupted-store states, and schema stability; misses sidebar wiring, covered by the app-shell UI tests.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/41
-**Tracker state:** blocked
+**Tracker state:** in_progress
 **Status:** in_progress
 
 - [ ] Saving the current state from a session creates a Profile whose payload equals what export would have written, with the envelope's metadata filled in (title defaulted, icon and color defaulted, origin device recorded).

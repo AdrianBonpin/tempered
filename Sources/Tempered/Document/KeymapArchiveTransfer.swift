@@ -13,7 +13,10 @@
 /// let prepared = try await KeymapArchiveTransfer.prepare(archive, using: client)
 /// guard !prepared.isRefused else { show(prepared.issues); return }
 /// let result = await KeymapArchiveTransfer.apply(prepared, using: client)
-/// session.documentStateDidChange()                     // every route re-reads
+/// if case .applied(let outcome) = result, outcome.didChange {
+///     session.documentStateDidChange()                 // every route re-reads
+/// }
+/// show(result.headline, result.outcome?.details ?? prepared.issues.map(\.summary))
 /// ```
 ///
 /// `prepare` is separate from `apply` on purpose: the panel should show what a document

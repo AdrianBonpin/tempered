@@ -131,3 +131,8 @@ applying stops at the first refusal, and every item the document describes ends 
 status — written, already matched, refused (with the keyboard's reason and its protocol
 code), or not attempted because the pass stopped first. `KeymapArchiveOutcome.headline`
 says it in a sentence and `.details` names the items.
+
+Because every write lands in firmware RAM, **Discard Unsaved Changes** is the undo for a
+partial import: it reloads each subsystem from NVS, which is the state the keyboard had
+before the import began. Import never calls `save_changes`, so nothing an import writes
+reaches NVS until the person saves.

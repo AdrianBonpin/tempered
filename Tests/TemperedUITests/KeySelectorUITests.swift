@@ -2,13 +2,17 @@ import XCTest
 
 /// The **Key Selector**, joined up: the keycode control opens the modal, the search
 /// narrows it in words a keymap owner knows, and a pick writes the keycode the row
-/// named — once by keyboard (Return on the first match), once with the pointer.
+/// named — once by keyboard (Return on the first match), once with the pointer, and
+/// once from the **drawn keyboard** (ticket 10's second view mode).
 ///
 /// This is the ticket's critical flow, and it is the one in
-/// `CriticalFlows.all` that `scripts/lint.sh` resolves: open, search, pick. The list
-/// itself (every catalogue row offered, the headings, the aliases, the write-through
-/// and its undo) is pinned at the string and device level in `KeySelectorTests`,
-/// where it costs milliseconds; this file proves the *view* is wired to it.
+/// `CriticalFlows.all` that `scripts/lint.sh` resolves: open, search, pick — in both
+/// modes, because ticket 10 extends this flow rather than adding a second one. The
+/// list itself (every catalogue row offered, the headings, the aliases, the
+/// write-through and its undo) is pinned at the string and device level in
+/// `KeySelectorTests`; the drawn board's coverage of the catalogue and its disabled
+/// keys are pinned in `KeySelectorKeyboardTests`, where they cost milliseconds. This
+/// file proves the *view* is wired to it.
 ///
 /// Requires a GUI login session (Aqua); there is no headless substitute for XCUITest
 /// on macOS. Launches straight into Demo Mode against the Temper, so the session under
@@ -56,9 +60,13 @@ final class KeySelectorUITests: XCTestCase {
             "the modal names the keycode the parameter currently holds"
         )
         XCTAssertEqual(
-            app.staticTexts["keyselector.mode"].value as? String,
-            "List",
-            "the modal says which view mode it is showing — the data ticket 10's toggle writes"
+            app.buttons["keyselector.mode.list"].isSelected,
+            true,
+            "the modal says which view mode it is showing, as a toggle — the list is the mode it opens in"
+        )
+        XCTAssertTrue(
+            app.buttons["keyselector.mode.keyboard"].exists,
+            "and the drawn keyboard is one click away"
         )
 
         // Criterion 2: the catalogue's groups are the list's headings, and its rows are
@@ -134,6 +142,46 @@ final class KeySelectorUITests: XCTestCase {
         XCTAssertTrue(
             waitUntilGone(app.staticTexts["keyselector.title"], timeout: 10),
             "the modal is closed, with the pick written"
+        )
+
+        // Criterion 5 (ticket 10): the same flow in the second view mode. The drawn
+        // keyboard is not a second picker — the modal keeps its catalogue, its search
+        // and its write path — so a click on a drawn key lands exactly as a click on a
+        // list row did.
+        control.click()
+        XCTAssertTrue(waitUntilExists(app.staticTexts["keyselector.title"], timeout: 10))
+
+        let keyboardMode = app.buttons["keyselector.mode.keyboard"]
+        XCTAssertTrue(waitUntilExists(keyboardMode, timeout: 10))
+        keyboardMode.click()
+
+        XCTAssertTrue(keyboardMode.isSelected, "the toggle says the drawn keyboard is showing")
+        XCTAssertTrue(
+            waitUntilExists(app.staticTexts["keyselector.keyboard.note"], timeout: 10),
+            "the board says its geometry is authored for the selector, not taken from this keyboard"
+        )
+
+        // `A` is where a keyboard has it, announced by its catalogue name like a row is.
+        let aKey = app.buttons["keyselector.key.0x70004"]
+        XCTAssertTrue(waitUntilExists(aKey, timeout: 10), "the board draws `A`")
+        XCTAssertEqual(aKey.label, "A", "a drawn key is named by the catalogue, not by its position")
+
+        // A keycode the Temper cannot hold is drawn disabled rather than left out: its
+        // bare 0x6F is Brightness Up, so F20 is not offerable — and the board says so.
+        let f20 = app.buttons["keyselector.key.0x7006F"]
+        XCTAssertTrue(f20.exists, "the function row keeps its F20")
+        XCTAssertFalse(f20.isEnabled, "and it is disabled, because the list does not offer it either")
+        XCTAssertEqual(f20.value as? String, "Unavailable")
+
+        aKey.click()
+
+        XCTAssertTrue(
+            waitUntilValue(app.buttons["keymap.key.0"], is: "A, KP, Key Press"),
+            "a click on the drawn keyboard writes the keycode that key names"
+        )
+        XCTAssertTrue(
+            waitUntilGone(app.staticTexts["keyselector.title"], timeout: 10),
+            "and the pick closes the modal, exactly as the list's did"
         )
     }
 }

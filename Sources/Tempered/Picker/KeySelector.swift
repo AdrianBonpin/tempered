@@ -169,6 +169,37 @@ struct KeySelectorModel: Equatable, Sendable {
         self.mode = mode
     }
 
+    // MARK: - The drawn keyboard's view of the same catalogue (ticket 10)
+
+    /// The offered row for a **catalogue usage**, which is what a drawn key carries.
+    ///
+    /// Not the same lookup as `option(for:)`: that one takes the device's value (a
+    /// bare `0xE3` or a page-prefixed `0x700E3`), while a key on the board names the
+    /// catalogue's row (`0x700E3`) so one board draws on every keyboard's spelling.
+    /// The translation from usage to value happens here and nowhere else, which is
+    /// what keeps the two modes from picking different numbers for one key.
+    func option(forUsage usage: UInt32) -> KeySelectorOption? {
+        options.first { $0.usage == usage }
+    }
+
+    /// What the board can do with one drawn key: pick it, draw it disabled and say
+    /// why, or (never, for a layout this client ships) draw nothing because the key
+    /// is not a catalogue row.
+    ///
+    /// The three cases are the whole contract between the board and the model, so the
+    /// view has no rules of its own: a drawn key is live exactly when the list offers
+    /// it and the search keeps it.
+    func drawnKeyState(for key: KeySelectorKeyboardLayout.Key) -> KeySelectorDrawnKeyState {
+        guard let entry = KeycodeCatalogue.entry(for: key.usage) else { return .fictional }
+        guard let option = option(forUsage: key.usage) else {
+            return .unavailable(entry, .notAdmitted)
+        }
+        guard entry.matches(query) else {
+            return .unavailable(entry, .filteredOut)
+        }
+        return .pickable(option)
+    }
+
     /// The offering: the values the parameter path admits, resolved to the catalogue
     /// rows they are.
     ///

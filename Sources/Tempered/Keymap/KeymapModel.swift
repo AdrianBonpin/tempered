@@ -69,6 +69,11 @@ final class KeymapModel {
     /// refused.
     private(set) var writeFailure: String?
 
+    /// Why the last **layer** operation was refused — creation, removal or rename
+    /// — with the protocol's own code kept (`LayerFailure`). `nil` until one is
+    /// refused, and cleared when the next one starts.
+    private(set) var layerFailure: LayerFailure?
+
     /// The task noticing the link close under the session.
     private var disconnectObserver: Task<Void, Never>?
 
@@ -81,6 +86,13 @@ final class KeymapModel {
     var document: KeymapDocument? {
         if case .ready(let document) = state { document } else { nil }
     }
+
+    /// The keyboard's layer bounds, when its keymap has been read.
+    var layerLimits: LayerLimits? { document.map(LayerLimits.init) }
+
+    /// Whether the strip may offer layer creation, derived from the reported
+    /// headroom alone — never from a guess about the firmware (ADR 0002).
+    var creationOffer: LayerCreationOffer { LayerCreationOffer(limits: layerLimits) }
 
     /// The layer on screen, when there is one.
     var activeLayer: KeymapLayer? {
@@ -119,6 +131,7 @@ final class KeymapModel {
         selectedKey = nil
         catalog = nil
         writeFailure = nil
+        layerFailure = nil
         isWriting = false
         undoStack.clear()
         disconnectObserver?.cancel()
@@ -165,8 +178,7 @@ final class KeymapModel {
     }
 
     /// Keeps the selection legal after the document is replaced.
-    private func adopt(_ document: KeymapDocument) {
-        state = .ready(document)
+    private func adopt(_ document: KeymapDocument) {        state = .ready(document)
         rowOrder = KeymapRowOrder(document.geometry)
 
         // A reload keeps the layer on screen when the keyboard still has it
@@ -327,6 +339,173 @@ final class KeymapModel {
         reveal(edit)
     }
 
+    // MARK: - Layers (ticket 12)
+
+    /// The removal draft for one layer: which layer, and what a removal drops.
+    ///
+    /// `nil` when the keymap no longer has that layer. The draft quotes the layer's
+    /// position, because `keymap.remove_layer` takes a position and not an id — and
+    /// the write re-checks that position against the document first, so a confirm
+    /// that sat open while the keymap changed cannot remove the wrong layer.
+    func removalDraft(for layerID: UInt32) -> LayerRemovalDraft? {
+        guard let document,
+              let index = document.index(ofLayer: layerID),
+              let layer = document.layer(id: layerID)
+        else { return nil }
+        return LayerRemovalDraft(layer: layer, index: index, in: document)
+    }
+
+    /// A rename draft for one layer, seeded with the name it currently reports and
+    /// bounded by the keyboard's own reported limit.
+    func renameDraft(for layerID: UInt32) -> LayerRenameDraft? {
+        guard let limits = layerLimits,
+              let layer = document?.layer(id: layerID)
+        else { return nil }
+        return LayerRenameDraft(
+            layerID: layerID,
+            maxNameLength: limits.maxNameLength,
+            name: layer.name
+        )
+    }
+
+    /// Creates a layer by claiming a Reserved Layer, and **selects** it.
+    ///
+    /// The offer is re-checked here as well as in the view, and that is the point
+    /// of the ticket: at zero headroom nothing goes on the wire at all, so a
+    /// keyboard is never asked for a layer it has already said it cannot hold. The
+    /// reply carries the new layer whole, so the strip lists it, it becomes the
+    /// layer on screen, and its keys are editable immediately — no re-read, and no
+    /// second round of behaviour metadata.
+    @discardableResult
+    func createLayer(using client: StudioClient) async -> Bool {
+        guard !isWriting, case .ready(let document) = state else { return false }
+        guard LayerCreationOffer(limits: LayerLimits(document)).isOffered else {
+            layerFailure = .noReservedLayer
+            return false
+        }
+
+        layerFailure = nil
+        isWriting = true
+        defer { isWriting = false }
+
+        do {
+            let response = try await client.addLayer()
+            switch response.result {
+            case .ok(let created):
+                let layer = KeymapLayer(created.layer)
+                state = .ready(document.appending(layer))
+                activeLayerID = layer.id
+                return true
+            case .err(.addLayerErrNoSpace):
+                layerFailure = .addLayerNoSpace
+            case .err(.addLayerErrGeneric), .err(.addLayerErrOk):
+                layerFailure = .addLayerGeneric
+            case .err(.UNRECOGNIZED(let code)):
+                layerFailure = .unrecognised(code: code)
+            case nil:
+                layerFailure = .unrecognised(code: 0)
+            }
+            return false
+        } catch {
+            fail(error)
+            return false
+        }
+    }
+
+    /// Removes the layer a `LayerRemovalDraft` names — the confirm's action.
+    ///
+    /// The base layer is refused here, before the wire, because no keyboard
+    /// removes its first layer: `REMOVE_LAYER_ERR_INVALID_INDEX` is the answer it
+    /// would give, and offering the click only to be refused is not an offer.
+    @discardableResult
+    func removeLayer(_ draft: LayerRemovalDraft, using client: StudioClient) async -> Bool {
+        guard !isWriting, case .ready(let document) = state else { return false }
+        guard draft.canRemove else {
+            layerFailure = .baseLayer
+            return false
+        }
+        // The draft quoted a position; if the keymap moved underneath it the
+        // position means a different layer now, so nothing is written.
+        guard document.index(ofLayer: draft.layerID) == draft.index else {
+            layerFailure = .removeLayerInvalidIndex
+            return false
+        }
+
+        layerFailure = nil
+        isWriting = true
+        defer { isWriting = false }
+
+        do {
+            let response = try await client.removeLayer(at: UInt32(draft.index))
+            switch response.result {
+            case .ok:
+                let updated = document.removingLayer(id: draft.layerID)
+                state = .ready(updated)
+                // The layer on screen went with it: fall back to the first layer,
+                // which is the base layer every keymap has.
+                if activeLayerID == draft.layerID
+                    || activeLayerID.flatMap({ updated.layer(id: $0) }) == nil {
+                    activeLayerID = updated.layers.first?.id
+                }
+                return true
+            case .err(.removeLayerErrInvalidIndex):
+                layerFailure = .removeLayerInvalidIndex
+            case .err(.removeLayerErrGeneric), .err(.removeLayerErrOk):
+                layerFailure = .removeLayerGeneric
+            case .err(.UNRECOGNIZED(let code)):
+                layerFailure = .unrecognised(code: code)
+            case nil:
+                layerFailure = .unrecognised(code: 0)
+            }
+            return false
+        } catch {
+            fail(error)
+            return false
+        }
+    }
+
+    /// Names the layer, within the limit the keyboard reported.
+    ///
+    /// The draft cannot hold a name the keyboard would refuse: it is clamped at
+    /// construction and on every edit (`LayerRenameDraft.limited(_:to:)`), because
+    /// the firmware answers `SET_LAYER_PROPS_RESP_ERR_GENERIC` for an over-long name
+    /// and the client owns that validation (AGENTS.md: *validate before writing*).
+    @discardableResult
+    func renameLayer(_ draft: LayerRenameDraft, using client: StudioClient) async -> Bool {
+        guard !isWriting, case .ready(let document) = state, draft.canCommit else { return false }
+        let name = draft.wireName
+        // Already its name: nothing is written, and the strip has nothing to redraw.
+        guard document.layer(id: draft.layerID)?.name != name else { return true }
+
+        layerFailure = nil
+        isWriting = true
+        defer { isWriting = false }
+
+        do {
+            let response = try await client.setLayerProps(id: draft.layerID, name: name)
+            switch response {
+            case .setLayerPropsRespOk:
+                state = .ready(document.renaming(layerID: draft.layerID, to: name))
+                return true
+            case .setLayerPropsRespErrGeneric:
+                layerFailure = .setLayerPropsGeneric
+            case .setLayerPropsRespErrInvalidID:
+                layerFailure = .setLayerPropsInvalidID
+            case .UNRECOGNIZED(let code):
+                layerFailure = .unrecognised(code: code)
+            }
+            return false
+        } catch {
+            fail(error)
+            return false
+        }
+    }
+
+    /// Forgets the last layer refusal — the notice's Dismiss.
+    func dismissLayerFailure() {
+        layerFailure = nil
+    }
+
     /// The session is over: there is no client to write back through, and a later
     /// session is a different keyboard state, so the history is forgotten.
     func sessionEnded() {
@@ -381,6 +560,19 @@ final class KeymapModel {
                 sessionEnded()
             }
             return false
+        }
+    }
+
+    /// A layer request that never got a clean answer, as a typed notice.
+    ///
+    /// Kept apart from `writeFailure` (a binding write's sentence) because the
+    /// protocol's own code is the point here: `ADD_LAYER_ERR_NO_SPACE` and
+    /// `REMOVE_LAYER_ERR_INVALID_INDEX` say different things and are reported
+    /// differently, rather than collapsed into "the operation failed".
+    private func fail(_ error: any Error) {
+        layerFailure = .refused(error as? StudioError ?? .unexpectedResponse)
+        if case .transportClosed? = error as? StudioError {
+            sessionEnded()
         }
     }
 

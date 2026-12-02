@@ -10,9 +10,9 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/19
 **Tracker state:** in_progress
-**Status:** in_progress
+**Status:** done
 
-- [ ] A layer can be created while the device reports room; creation is refused with an explanation at the limit
-- [ ] Removing a layer sits behind a confirm naming what it drops
-- [ ] A newly created layer becomes selected and editable; bindings write to it
-- [ ] The synthetic device's reserved-layer capacity bounds the UI exactly — no offer the device must refuse
+- [x] A layer can be created while the device reports room; creation is refused with an explanation at the limit
+- [x] Removing a layer sits behind a confirm naming what it drops
+- [x] A newly created layer becomes selected and editable; bindings write to it
+- [x] The synthetic device's reserved-layer capacity bounds the UI exactly — no offer the device must refuse

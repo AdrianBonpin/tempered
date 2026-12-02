@@ -236,6 +236,7 @@ final class KeymapCanvasLoadTests: XCTestCase {
                 )
             ],
             availableLayers: 0,
+            maxLayerNameLength: 32,
             layoutName: "Default Layout",
             geometry: KeymapGeometry(keys: []),
             behaviours: [:]

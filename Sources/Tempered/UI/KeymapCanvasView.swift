@@ -13,6 +13,15 @@ struct KeymapRouteView: View {
     let session: EditorSession
 
     @State private var model = KeymapModel()
+
+    /// The removal confirm's subject, or `nil` when it is closed. A draft rather
+    /// than a flag: the confirm has to name the layer and count what goes with it
+    /// before the user says yes, and the draft is that naming.
+    @State private var removalDraft: LayerRemovalDraft?
+
+    /// The layer being renamed, or `nil` when the sheet is closed.
+    @State private var renameDraft: LayerRenameDraft?
+
     @Environment(\.temperTheme) private var theme
 
     var body: some View {
@@ -42,6 +51,39 @@ struct KeymapRouteView: View {
             guard let client = session.studioClient else { return }
             await model.load(using: client)
         }
+        // Removing a layer is a destructive verb, so it is behind a confirm that
+        // names what it drops: which layer, and how many of its keys carry a
+        // binding. The draft builds the sentence; this only shows it.
+        .confirmationDialog(
+            removalDraft?.title ?? "Remove this layer?",
+            isPresented: removeConfirmation,
+            titleVisibility: .visible
+        ) {
+            if let draft = removalDraft {
+                Button(draft.confirmLabel, role: .destructive) {
+                    guard let client = session.studioClient else { return }
+                    Task { await model.removeLayer(draft, using: client) }
+                }
+                .accessibilityIdentifier("keymap.layers.remove.confirm")
+            }
+            Button("Cancel", role: .cancel) { removalDraft = nil }
+        } message: {
+            Text(removalDraft?.detail ?? "")
+        }
+        .sheet(item: $renameDraft) { draft in
+            LayerRenameSheet(draft: draft) { renamed in
+                guard let client = session.studioClient else { return }
+                Task { await model.renameLayer(renamed, using: client) }
+            }
+        }
+    }
+
+    /// Whether the removal confirm is showing.
+    private var removeConfirmation: Binding<Bool> {
+        Binding(
+            get: { removalDraft != nil },
+            set: { isShowing in if !isShowing { removalDraft = nil } }
+        )
     }
 
     // MARK: - States
@@ -97,10 +139,26 @@ struct KeymapRouteView: View {
             KeymapLayerStrip(
                 document: document,
                 activeLayerID: layer.id,
-                onSelect: { model.select(layerID: $0) }
+                offer: model.creationOffer,
+                isBusy: model.isWriting,
+                onSelect: { model.select(layerID: $0) },
+                onCreate: {
+                    guard let client = session.studioClient else { return }
+                    Task { await model.createLayer(using: client) }
+                },
+                onRemove: { removalDraft = model.removalDraft(for: layer.id) },
+                onRename: { renameDraft = model.renameDraft(for: layer.id) }
             )
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
+
+            // A layer operation the keyboard refused, in its own words: the code
+            // it answered with, then what that means. Shown where the offer was
+            // made rather than in an alert, because it explains the control.
+            if let failure = model.layerFailure {
+                TemperRule()
+                layerNotice(failure)
+            }
 
             TemperRule()
 
@@ -132,8 +190,36 @@ struct KeymapRouteView: View {
         }
     }
 
-    private func footer(document: KeymapDocument, layer: KeymapLayer) -> some View {
+    /// A layer operation's refusal, with the protocol's own code in front of it.
+    private func layerNotice(_ failure: LayerFailure) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: TemperTypeScale.micro))
+                .foregroundStyle(theme.color(.accentMuted))
+                .accessibilityHidden(true)
+
+            Text(failure.protocolCode)
+                .temperTechnical(size: TemperTypeScale.micro, weight: .medium)
+                .accessibilityIdentifier("keymap.layers.notice.code")
+
+            Text(failure.sentence)
+                .temperCaption()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("keymap.layers.notice")
+
+            Spacer(minLength: 8)
+
+            Button("Dismiss") { model.dismissLayerFailure() }
+                .buttonStyle(.plain)
+                .font(theme.font(.interface, size: TemperTypeScale.micro, weight: .medium))
+                .foregroundStyle(theme.color(.textMuted))
+                .accessibilityIdentifier("keymap.layers.notice.dismiss")
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 6)
+    }
+
+    private func footer(document: KeymapDocument, layer: KeymapLayer) -> some View {        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(document.layoutName)
                 .temperTechnical(size: TemperTypeScale.micro)
                 .foregroundStyle(theme.color(.textMuted))
@@ -241,12 +327,35 @@ struct KeymapRouteView: View {
 /// keymap can be reordered, and an index would then mean a different layer. The
 /// chips are mono type, because layer indices and names are one of the three
 /// places the design language gives the technical face.
+///
+/// Ticket 12 extends it rather than replacing it: the chips still list and select
+/// by `layer_id`, and the strip gains the three controls that manage layers within
+/// the keyboard's reported bounds — create, remove and rename. What it may offer is
+/// not decided here: `LayerCreationOffer` derives the create control's availability
+/// from the headroom the keyboard reported, and `LayerRemovalDraft` says what a
+/// removal would drop. The strip only shows those values.
 private struct KeymapLayerStrip: View {
     @Environment(\.temperTheme) private var theme
 
     let document: KeymapDocument
     let activeLayerID: UInt32?
+    let offer: LayerCreationOffer
+    let isBusy: Bool
     let onSelect: (UInt32) -> Void
+    let onCreate: () -> Void
+    let onRemove: () -> Void
+    let onRename: () -> Void
+
+    /// Whether the layer on screen is one the keyboard will let go.
+    ///
+    /// The first layer is the base layer: every keymap has one and
+    /// `keymap.remove_layer` refuses index 0, so no remove is offered for it.
+    private var canRemoveActiveLayer: Bool {
+        guard let activeLayerID, let index = document.index(ofLayer: activeLayerID) else { return false }
+        return index > 0
+    }
+
+    private var activeLayerName: String? { activeLayerID.flatMap(document.layer(id:))?.displayName }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -262,13 +371,105 @@ private struct KeymapLayerStrip: View {
             Spacer(minLength: 8)
 
             // The keyboard's layer headroom, in the keyboard's own number: the
-            // Reserved Layers it can still claim. Read-only here — ticket 12 is
-            // what offers creation.
+            // Reserved Layers it can still claim.
             Text("\(document.availableLayers) free")
                 .temperMicro()
-                .help("This keyboard can still create \(document.availableLayers) layers: its Reserved Layers.")
+                .help(reservedLayerHelp)
                 .accessibilityIdentifier("keymap.layers.available")
+
+            createControl
+            removeControl
+            renameControl
         }
+    }
+
+    /// The mechanism behind the headroom, in plain words — the tooltip that says
+    /// why a keyboard can grow layers at all.
+    private var reservedLayerHelp: String {
+        let reserved = document.layers.isEmpty ? 0 : max(0, document.availableLayers)
+        guard reserved > 0 else {
+            return "Every Reserved Layer this keyboard declares is in use, so no further layer can be created. Removing a layer frees its slot."
+        }
+        return "\(reserved) of this keyboard's Reserved Layers are still free. A Reserved Layer is an empty layer its keymap declares so that layers can be created at runtime; creating one claims the lowest free slot."
+    }
+
+    // MARK: - Create
+
+    /// "+ Layer": offered only while the keyboard reports room.
+    ///
+    /// Disabled rather than hidden at zero headroom, with the reason in its
+    /// tooltip: a control that vanished would leave the user guessing whether
+    /// Tempered can create layers at all. The help text is where the Reserved Layer
+    /// mechanism is explained.
+    private var createControl: some View {
+        Button(action: onCreate) {
+            HStack(spacing: 4) {
+                Image(systemName: "plus")
+                    .font(.system(size: TemperTypeScale.micro, weight: .semibold))
+                Text("Layer")
+                    .font(theme.font(.interface, size: TemperTypeScale.micro, weight: .medium))
+            }
+            .foregroundStyle(theme.color(offer.isOffered ? .text : .textMuted))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background {
+                Capsule().fill(theme.color(.surface))
+            }
+            .overlay {
+                Capsule().strokeBorder(theme.color(.border), lineWidth: TemperBorder.width)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!offer.isOffered || isBusy)
+        .help(offer.help)
+        .accessibilityIdentifier("keymap.layers.create")
+        .accessibilityLabel(Text("Add a layer"))
+    }
+
+    // MARK: - Remove
+
+    /// The remove affordance for the layer on screen. It opens the confirm; this
+    /// control never removes anything itself.
+    private var removeControl: some View {
+        Button(action: onRemove) {
+            Image(systemName: "trash")
+                .font(.system(size: TemperTypeScale.micro, weight: .medium))
+                .foregroundStyle(theme.color(canRemoveActiveLayer ? .text : .textMuted))
+                .frame(width: 18, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canRemoveActiveLayer || isBusy)
+        .help(removeHelp)
+        .accessibilityIdentifier("keymap.layers.remove")
+        .accessibilityLabel(Text("Remove the \(activeLayerName ?? "selected") layer"))
+    }
+
+    private var removeHelp: String {
+        guard let activeLayerName else { return "Remove the layer on screen" }
+        guard canRemoveActiveLayer else {
+            return "The base layer cannot be removed: it is the keymap's first layer, and the keyboard will not let it go."
+        }
+        return "Remove the \(activeLayerName) layer, and the bindings on it. You will be asked to confirm."
+    }
+
+    // MARK: - Rename
+
+    private var renameControl: some View {
+        Button(action: onRename) {
+            Image(systemName: "pencil")
+                .font(.system(size: TemperTypeScale.micro, weight: .medium))
+                .foregroundStyle(theme.color(activeLayerID == nil ? .textMuted : .text))
+                .frame(width: 18, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(activeLayerID == nil || isBusy)
+        .help(
+            "Rename the \(activeLayerName ?? "selected") layer. This keyboard accepts up to \(document.maxLayerNameLength) characters."
+        )
+        .accessibilityIdentifier("keymap.layers.rename")
+        .accessibilityLabel(Text("Rename the \(activeLayerName ?? "selected") layer"))
     }
 
     private func chip(for layer: KeymapLayer) -> some View {
@@ -539,6 +740,89 @@ private struct KeymapZoomControls: View {
         .accessibilityLabel(Text(help))
         .help(help)
     }
+}
+
+/// The rename sheet: one field, the keyboard's limit, and the two buttons.
+///
+/// The field is bound through `LayerRenameDraft.limited(_:to:)`, so the name cannot
+/// exceed what `keymap.set_layer_props` accepts — typing more simply keeps nothing.
+/// That is the client's validation, not the firmware's: the keyboard answers
+/// `SET_LAYER_PROPS_RESP_ERR_GENERIC` for an over-long name, and AGENTS.md is clear
+/// that nothing invalid reaches the wire.
+private struct LayerRenameSheet: View {
+    @Environment(\.temperTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+
+    let draft: LayerRenameDraft
+    let onCommit: (LayerRenameDraft) -> Void
+
+    @State private var text: String
+
+    init(draft: LayerRenameDraft, onCommit: @escaping (LayerRenameDraft) -> Void) {
+        self.draft = draft
+        self.onCommit = onCommit
+        _text = State(initialValue: draft.text)
+    }
+
+    /// The field's text, clamped on every keystroke.
+    private var limited: Binding<String> {
+        Binding(
+            get: { text },
+            set: { text = LayerRenameDraft.limited($0, to: draft.maxNameLength) }
+        )
+    }
+
+    private var characterCount: Int { text.unicodeScalars.count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Rename layer")
+                .temperBody()
+
+            TextField("Layer name", text: limited)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 260)
+                .accessibilityIdentifier("keymap.layers.rename.text")
+
+            HStack(spacing: 8) {
+                Text("\(characterCount)/\(draft.maxNameLength)")
+                    .temperTechnical(size: TemperTypeScale.micro)
+                    .foregroundStyle(theme.color(.textMuted))
+                    .accessibilityIdentifier("keymap.layers.rename.count")
+
+                Text(draft.limitNote)
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .accessibilityIdentifier("keymap.layers.rename.limit")
+            }
+
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("keymap.layers.rename.cancel")
+
+                Button("Rename") {
+                    var committed = draft
+                    committed.setText(text)
+                    onCommit(committed)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(text.isEmpty)
+                .accessibilityIdentifier("keymap.layers.rename.commit")
+            }
+        }
+        .padding(18)
+        .frame(width: 340, alignment: .leading)
+    }
+}
+
+/// The removal sheet's draft is its own identity, for `.sheet(item:)`.
+extension LayerRenameDraft: Identifiable {
+    /// The layer being renamed. Two drafts for one layer are the same sheet.
+    public var id: UInt32 { layerID }
 }
 
 #Preview {

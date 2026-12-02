@@ -64,8 +64,8 @@ done < <(grep -rnE "$TEST_READ_PATTERNS" "$REPO_ROOT/Tests" \
 # ---------------------------------------------------------------------------
 # 3. The critical flows are still there, under the names and numbers they are documented by.
 #    (Five when the gate was written; v2's join them as their tickets land — the
-#    exit editor under ticket 06, settings under ticket 08, Profiles under ticket 13 —
-#    and the map is the count.)
+#    exit editor under ticket 06, the Key Selector under ticket 09, settings under
+#    ticket 08, Profiles under ticket 13 — and the map is the count.)
 # ---------------------------------------------------------------------------
 # `Tests/TemperedUITests/CriticalFlows.swift` is the definition of done in code:
 # every flow, each naming the one XCUITest that proves it. A map that can rot is

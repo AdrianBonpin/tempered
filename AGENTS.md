@@ -76,7 +76,8 @@ Notes:
   The lint stage is not a style pass: it runs **six source guards**, each a grep
   or awk over source that a test bundle could not make. In order: the Frame codec
   imports nothing; no file under `Tests/` reads the checkout; every
-  `CriticalFlows` entry resolves to a test method that exists; the Key Selector's
+  `CriticalFlows` entry resolves to a test method that exists, and no two entries
+  claim the same number; the Key Selector's
   drawn keyboard records its provenance and reads no firmware layout; no test
   class declares the same `func test…` name twice; and the Keyboard Test never
   names `kIOHIDOptionsTypeSeizeDevice` and its decision files import no IOKit.

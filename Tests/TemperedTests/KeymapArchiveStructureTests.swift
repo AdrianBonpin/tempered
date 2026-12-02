@@ -9,8 +9,9 @@ import XCTest
 /// - **Apply** (ticket 13) runs it before the whole-document check against the connected
 ///   keyboard. The order is the point: a document that is not self-consistent is not worth a
 ///   read, and a refusal here costs no frame at all.
-/// - **Import** (ticket 14) runs it alone, because a settings file is imported with no
-///   keyboard connected.
+/// - **Import** (ticket 14) runs it alone, because the file it reads is checked against
+///   itself and nothing else ([ADR 0003](../../docs/adr/0003-profiles-stored-app-side.md)):
+///   the keyboard's own answers are not asked for on that path, whatever else is connected.
 ///
 /// Every test is a two-value question (a document, a list of issues), which is why the seam
 /// is a pure function and why nothing here needs a session.

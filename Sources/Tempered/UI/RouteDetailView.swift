@@ -33,10 +33,10 @@ struct RouteDetailView: View {
 
             // The Keyboard Test is not a protocol surface at all (ADR 0004): it reads this
             // Mac's HID devices, so it has no capability gate and no closed card of its
-            // own. It is either offered by the session, or it is not drawn at all
-            // (`KeyboardTestOffer`).
+            // own. It is either offered by the session, or it is not drawn at all; whether
+            // it is offered is `RouteAvailability.draws`, the one place that decides it.
             case .keyboardTest:
-                if session.keyboardTestOffer.isOffered {
+                if session.availability.draws(.keyboardTest) {
                     KeyboardTestView(session: session)
                 } else {
                     // Unreachable through the sidebar, which does not draw the row; said

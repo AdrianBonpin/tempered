@@ -253,13 +253,21 @@ extension BehaviourParameterEditor {
     /// drawn from — projected onto what this keyboard will actually take. Empty for a
     /// range, which is a stepper rather than a list.
     ///
+    /// `modifierDisplay` is the convention an option is **labelled** in
+    /// (`ModifierDisplay`), taken from the same document the keycaps read. It is a
+    /// labelling concern and never an identity one: the guard below says which
+    /// catalogue row a value decodes to and therefore compares in `.text`, while the
+    /// label the user reads follows this. An option list that spelled `LGUI` while the
+    /// keycap beside it drew ⌘ would be two surfaces disagreeing about one key.
+    ///
     /// ## Why a usage's list is the catalogue
     ///
     /// A row is offered when the value this device's spelling would write is the row
     /// itself — the domain admits it unchanged (`clamped(value) == value`), the page
     /// is one the keyboard's own binding validation accepts (`admits(_:)`), and it
-    /// reads back under its own name (`HIDUsageName.label(value) == entry.short`).
-    /// Together they are what keep the list honest:
+    /// reads back under its own name
+    /// (`HIDUsageName.label(value, display: .text) == entry.short`). Together they are
+    /// what keep the list honest:
     ///
     /// - **The keyboard page is not bounded by `keyboard_max`.** That number is the
     ///   key *report's* range, and the firmware's validation accepts a keyboard usage
@@ -276,7 +284,8 @@ extension BehaviourParameterEditor {
     func options(
         layerIDs: [UInt32],
         layerNames: [UInt32: String],
-        usageEncoding: HIDUsageEncoding = .bare
+        usageEncoding: HIDUsageEncoding = .bare,
+        modifierDisplay: ModifierDisplay = .appDefault
     ) -> [BehaviourParameterOption] {
         switch self {
         case .hidden, .range:
@@ -298,10 +307,13 @@ extension BehaviourParameterEditor {
                     }
                     guard domain.clamped(value) == value,
                           domain.admits(entry, as: usageEncoding),
-                          HIDUsageName.label(value) == entry.short,
+                          HIDUsageName.label(value, display: .text) == entry.short,
                           seen.insert(value).inserted
                     else { return nil }
-                    return BehaviourParameterOption(value: value, label: entry.short)
+                    return BehaviourParameterOption(
+                        value: value,
+                        label: HIDUsageName.label(value, display: modifierDisplay)
+                    )
                 }
                 .sorted { $0.value < $1.value }
         }

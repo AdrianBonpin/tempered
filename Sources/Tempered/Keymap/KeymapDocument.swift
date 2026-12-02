@@ -48,6 +48,17 @@ struct KeymapDocument: Equatable, Sendable {
     /// missing here is one the device never answered for, and its keycap says so.
     let behaviours: [UInt32: BehaviourDescriptor]
 
+    /// Which spelling a **modifier** takes on everything derived from this
+    /// document — every keycap label, every spoken form, and the sentences the
+    /// routes compose beside them (`ModifierDisplay`).
+    ///
+    /// Carried with the document on purpose: the value comes from the Settings
+    /// pane, and a document that carried it would let a surface label a key by
+    /// asking the document — so no surface can hold a second opinion. It is a
+    /// rendering choice and nothing else: `usageEncoding` is the device's fact,
+    /// this is the user's.
+    let modifierDisplay: ModifierDisplay
+
     /// Layer display names by id — the same table a keycap uses to name a layer
     /// parameter, and the one the layer strip lists.
     var layerNames: [UInt32: String] {
@@ -132,7 +143,8 @@ struct KeymapDocument: Equatable, Sendable {
             for: layer.bindings[position],
             position: position,
             behaviours: behaviours,
-            layerNames: layerNames
+            layerNames: layerNames,
+            display: modifierDisplay
         )
     }
 
@@ -146,7 +158,8 @@ struct KeymapDocument: Equatable, Sendable {
             layoutName: layoutName,
             geometry: geometry,
             layoutChoice: layoutChoice,
-            behaviours: behaviours
+            behaviours: behaviours,
+            modifierDisplay: modifierDisplay
         )
     }
 
@@ -176,7 +189,8 @@ struct KeymapDocument: Equatable, Sendable {
             maxLayerNameLength: maxLayerNameLength,
             layoutName: layoutName,
             geometry: geometry,
-            behaviours: behaviours
+            behaviours: behaviours,
+            modifierDisplay: modifierDisplay
         )
     }
 
@@ -200,7 +214,8 @@ struct KeymapDocument: Equatable, Sendable {
             maxLayerNameLength: maxLayerNameLength,
             layoutName: layoutName,
             geometry: geometry,
-            behaviours: behaviours
+            behaviours: behaviours,
+            modifierDisplay: modifierDisplay
         )
     }
 
@@ -219,7 +234,27 @@ struct KeymapDocument: Equatable, Sendable {
             maxLayerNameLength: maxLayerNameLength,
             layoutName: layoutName,
             geometry: geometry,
-            behaviours: behaviours
+            behaviours: behaviours,
+            modifierDisplay: modifierDisplay
+        )
+    }
+
+    /// The same document rendered in another modifier convention — what the
+    /// Settings pane's change does to a canvas that is already on screen.
+    ///
+    /// A copy, not a reload: the device said nothing new, and re-reading a keymap
+    /// to rename a modifier would be a request the user did not ask for.
+    func withModifierDisplay(_ display: ModifierDisplay) -> KeymapDocument {
+        guard display != modifierDisplay else { return self }
+        return KeymapDocument(
+            layers: layers,
+            availableLayers: availableLayers,
+            maxLayerNameLength: maxLayerNameLength,
+            layoutName: layoutName,
+            geometry: geometry,
+            layoutChoice: layoutChoice,
+            behaviours: behaviours,
+            modifierDisplay: display
         )
     }
 
@@ -238,7 +273,8 @@ struct KeymapDocument: Equatable, Sendable {
             layoutName: layoutName,
             geometry: geometry,
             layoutChoice: layoutChoice,
-            behaviours: behaviours
+            behaviours: behaviours,
+            modifierDisplay: modifierDisplay
         )
     }
 }
@@ -372,11 +408,19 @@ enum KeymapLoader {
     /// `KeymapModel` calls the two halves itself so the canvas can appear before
     /// the metadata round finishes; this is the same sequence in one call, for
     /// tests and for anything that wants the finished document.
+    /// `modifierDisplay` is the Settings pane's convention (`ModifierDisplay`),
+    /// carried into the document so every label derived from it agrees; it defaults
+    /// to the app's own, which is what a surface that has no opinion should show.
     static func load(
         using client: StudioClient,
-        profile: DeviceProfile? = nil
+        profile: DeviceProfile? = nil,
+        modifierDisplay: ModifierDisplay = .appDefault
     ) async throws -> KeymapDocument {
-        let document = try await loadKeymap(using: client, profile: profile)
+        let document = try await loadKeymap(
+            using: client,
+            profile: profile,
+            modifierDisplay: modifierDisplay
+        )
         return document.replacingBehaviours(await describeBehaviours(using: client))
     }
 
@@ -393,7 +437,8 @@ enum KeymapLoader {
     /// what the keyboard reports and what Tempered bundles.
     static func loadKeymap(
         using client: StudioClient,
-        profile: DeviceProfile? = nil
+        profile: DeviceProfile? = nil,
+        modifierDisplay: ModifierDisplay = .appDefault
     ) async throws -> KeymapDocument {
         let layouts = try await client.getPhysicalLayouts()
         let keymap = try await client.getKeymap()
@@ -414,7 +459,8 @@ enum KeymapLoader {
             layoutName: layout.name,
             geometry: geometry,
             layoutChoice: choice,
-            behaviours: [:]
+            behaviours: [:],
+            modifierDisplay: modifierDisplay
         )
     }
 

@@ -14,6 +14,13 @@ import XCTest
 /// keys are pinned in `KeySelectorKeyboardTests`, where they cost milliseconds. This
 /// file proves the *view* is wired to it.
 ///
+/// The rows are drawn in the document's **modifier convention** (ticket 08), so the
+/// pinned strings here are the default convention's — ⌘ for the GUI key — and
+/// `testTheSelectorDrawsTheConventionTheDocumentCarries` proves the other one reaches
+/// the same list and the same pick. The searches stay in the catalogue's own words
+/// (`cmd`, `play`) under every convention, which is why they are unchanged: what a key
+/// *is* is not a preference, only what it is drawn as.
+///
 /// Requires a GUI login session (Aqua); there is no headless substitute for XCUITest
 /// on macOS. Launches straight into Demo Mode against the Temper, so the session under
 /// the modal is the same handshake every other editor test uses.
@@ -92,8 +99,8 @@ final class KeySelectorUITests: XCTestCase {
         XCTAssertTrue(waitUntilGone(app.staticTexts["keyselector.group.Letters"], timeout: 10), "and drops an empty heading")
         XCTAssertEqual(
             app.buttons["keyselector.option.0xE3"].label,
-            "LGUI, Left GUI",
-            "a row is announced by its keycap spelling and its plain one"
+            "⌘",
+            "a row is drawn and announced in the document's convention — macOS glyphs by default"
         )
 
         // Criterion 4 and 6: Return in the search field picks the first match — the
@@ -106,12 +113,12 @@ final class KeySelectorUITests: XCTestCase {
             "a pick closes the modal and leaves the picker on the key"
         )
         XCTAssertTrue(
-            waitUntilValue(app.buttons["keymap.key.0"], is: "LGUI, KP, Key Press"),
-            "the keycap reads the keycode that was picked"
+            waitUntilValue(app.buttons["keymap.key.0"], is: "⌘, KP, Key Press"),
+            "the keycap reads the keycode that was picked, in the convention the row was drawn in"
         )
-        XCTAssertEqual(app.buttons["picker.parameter.0"].value as? String, "LGUI", "and so does the control")
+        XCTAssertEqual(app.buttons["picker.parameter.0"].value as? String, "⌘", "and so does the control")
         XCTAssertTrue(
-            waitUntilValue(app.staticTexts["keymap.selection"], beginsWith: "Key 0, LGUI", timeout: 10),
+            waitUntilValue(app.staticTexts["keymap.selection"], beginsWith: "Key 0, ⌘", timeout: 10),
             "the selection is still key 0: a keycode pick tunes the key, it does not advance like a behaviour assign"
         )
 
@@ -119,7 +126,7 @@ final class KeySelectorUITests: XCTestCase {
         // back. Clicking the keycap first takes focus out of the search field, so ⌘Z is
         // the editor's undo rather than the text field's.
         app.buttons["keymap.key.0"].click()
-        XCTAssertTrue(waitUntilValue(app.staticTexts["picker.current"], is: "LGUI"))
+        XCTAssertTrue(waitUntilValue(app.staticTexts["picker.current"], is: "⌘"))
         app.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(waitUntilValue(app.buttons["keymap.key.0"], is: "Q, KP, Key Press"))
 
@@ -183,5 +190,60 @@ final class KeySelectorUITests: XCTestCase {
             waitUntilGone(app.staticTexts["keyselector.title"], timeout: 10),
             "and the pick closes the modal, exactly as the list's did"
         )
+    }
+
+    /// The convention reaches the selector, and the search does not follow it.
+    ///
+    /// Ticket 08 makes one preference decide how every surface spells a modifier; the
+    /// Key Selector is a surface, so a list drawing `LGUI` under Text where the keycap
+    /// behind it drew ⌘ — or the other way round — is the disagreement the setting exists
+    /// to prevent. Switching the pane to Text therefore repaints the rows, while `cmd`
+    /// still finds the GUI key by the word a keymap uses rather than by the glyph it now
+    /// draws.
+    @MainActor
+    func testTheSelectorDrawsTheConventionTheDocumentCarries() throws {
+        let app = startOnThePicker()
+        let control = app.buttons["picker.parameter.0"]
+        XCTAssertTrue(waitUntilExists(control, timeout: 10))
+
+        /// Opens the selector and narrows it to the GUI keys — the first heading is what a
+        /// fresh list shows, and the modifiers are reached by the search.
+        func openSelectorAndFindTheGUIKey() -> XCUIElement {
+            control.click()
+            XCTAssertTrue(waitUntilExists(app.staticTexts["keyselector.title"], timeout: 10))
+            let search = app.textFields["keyselector.search"]
+            search.click()
+            search.typeText("cmd")
+            let row = app.buttons["keyselector.option.0xE3"]
+            XCTAssertTrue(waitUntilExists(row, timeout: 10), "`cmd` finds LGUI under this convention too")
+            return row
+        }
+
+        // The default: macOS glyphs, on a launch with no settings action at all.
+        XCTAssertEqual(openSelectorAndFindTheGUIKey().label, "⌘")
+        app.buttons["keyselector.close"].click()
+        XCTAssertTrue(waitUntilGone(app.staticTexts["keyselector.title"], timeout: 10))
+
+        // Ticket 08's pane, like a person opens it, and one click on Text.
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(
+            waitUntilExists(app.radioButtons["Text"], timeout: 10),
+            "⌘, opened the Settings scene"
+        )
+        app.radioButtons["Text"].click()
+
+        // Back to the editor. ⌘W closes the Settings window, which is a window of its own.
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(waitUntilGone(app.radioButtons["Text"], timeout: 10), "⌘W closed the Settings window")
+
+        // And the same list draws the catalogue's own spelling, so the row and the keycap
+        // beside it agree again. The search is still `cmd`: the words to type did not move.
+        XCTAssertEqual(openSelectorAndFindTheGUIKey().label, "LGUI, Left GUI", "Text draws v1's spellings")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(
+            waitUntilValue(app.buttons["keymap.key.0"], is: "LGUI, KP, Key Press"),
+            "and the pick lands in the same convention the row was drawn in"
+        )
+        XCTAssertEqual(app.buttons["picker.parameter.0"].value as? String, "LGUI", "as does the control")
     }
 }

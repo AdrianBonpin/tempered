@@ -147,7 +147,8 @@ final class KeymapModel {
         return BindingPhrase.phrase(
             for: binding,
             behaviours: catalog?.metadata ?? [:],
-            layerNames: document.layerNames
+            layerNames: document.layerNames,
+            display: document.modifierDisplay
         )
     }
 
@@ -171,7 +172,8 @@ final class KeymapModel {
     func load(
         using client: StudioClient,
         profile: DeviceProfile? = nil,
-        behaviours: BehaviourCatalog? = nil
+        behaviours: BehaviourCatalog? = nil,
+        modifierDisplay: ModifierDisplay = .appDefault
     ) async {
         self.deviceProfile = profile
         state = .loading
@@ -186,7 +188,11 @@ final class KeymapModel {
         disconnectObserver = nil
 
         do {
-            let document = try await KeymapLoader.loadKeymap(using: client, profile: profile)
+            let document = try await KeymapLoader.loadKeymap(
+                using: client,
+                profile: profile,
+                modifierDisplay: modifierDisplay
+            )
             adopt(document)
 
             // The keycap labels and the Behaviour Picker are the session's catalogue,
@@ -210,6 +216,18 @@ final class KeymapModel {
         } catch {
             state = .failed(EditorSession.describe(error))
         }
+    }
+
+    /// Renders the document in another modifier convention — what the Settings
+    /// pane's change does to a canvas that is already on screen.
+    ///
+    /// A copy of the document, not a load: the device said nothing new, so this
+    /// costs no request at all (`KeymapDisplayTests` counts the Frames to keep it
+    /// that way). Every label the canvas derives comes from the document, so one
+    /// assignment relabels every keycap and every sentence together.
+    func applyModifierDisplay(_ display: ModifierDisplay) {
+        guard case .ready(let document) = state else { return }
+        state = .ready(document.withModifierDisplay(display))
     }
 
     /// Applies the session's behaviour metadata to the document in hand — the late

@@ -100,6 +100,15 @@ inference.
 _Avoid_: "test matrix" (VIA's firmware-RPC feature, deliberately not
 built); "key tester" for anything that is not this surface.
 
+**Modifier display**:
+The Settings pane's one preference, and the label layer's selection: which
+spelling the eight modifier keys take on every surface — macOS glyphs
+(`⌘ ⌥ ⌃ ⇧`, the default), the Windows convention (`⊞` plus Ctrl / Alt /
+Shift), or v1's literal text (`LGUI`, `Left GUI`).
+_Avoid_: "keyboard layout" (that is the **Physical Layout**); "modifier keys"
+(a setting is not a set of keys); "glyph mode" / "text mode" (the retired
+two-way framing — there are three conventions).
+
 Carried from the firmware repo (`temper-case-and-config/GLOSSARY.md`),
 same meanings:
 
@@ -133,6 +142,8 @@ Keymap so Studio can create layers at runtime. _Avoid_: "empty layer",
 - A **Profile** stores the same full editable snapshot an exported document
   holds, records its origin keyboard, and is applied through the same
   validated path as **Import**.
+- **Modifier display** chooses the words the label layer uses; a keycap, the
+  sentence beside it and the pickers' option lists all read that one choice.
 
 ## Flagged ambiguities
 
@@ -146,3 +157,6 @@ Keymap so Studio can create layers at runtime. _Avoid_: "empty layer",
 - "Native" — resolved in the firmware repo's glossary: say "native macOS"
   when platform-UI is meant. The existing Tauri client also builds a real
   Mach-O bundle, so "native" alone claims nothing.
+- "Settings" — resolved at the v2 spec: **Settings** is the macOS scene (⌘,)
+  and its one v2 preference is **Modifier display**; a keyboard's stored
+  settings are **Stock Settings** only in the Reset verb's sense.

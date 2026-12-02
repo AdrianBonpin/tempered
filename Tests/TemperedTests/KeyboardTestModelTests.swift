@@ -58,7 +58,8 @@ final class KeyboardTestModelTests: XCTestCase {
             maxLayerNameLength: 32,
             layoutName: "Test Layout",
             geometry: KeymapGeometry(keys: []),
-            behaviours: Self.behaviours
+            behaviours: Self.behaviours,
+            modifierDisplay: .appDefault
         )
     }
 

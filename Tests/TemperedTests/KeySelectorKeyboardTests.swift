@@ -244,8 +244,21 @@ final class KeySelectorKeyboardTests: XCTestCase {
     /// pickable and everything else becomes an explicit "hidden by the search" rather
     /// than a quiet absence — so typing `cmd` on the drawn keyboard leaves two live
     /// keys and a reason for the rest.
+    ///
+    /// The rows it leaves live are asserted in the **catalogue's** spelling, so the
+    /// model here is asked for `.text` (ticket 08). What this test is about is which
+    /// rows the search keeps, and that answer must not move with a preference: the
+    /// search matches the catalogue's own words under every convention. The *drawn*
+    /// spelling is a different question, pinned in
+    /// `KeySelectorTests.testTheRowsAreDrawnInTheDocumentsConvention` — and it has to
+    /// be pinned there, because the default convention draws one `⌘` for both GUI
+    /// keys, so a set of drawn labels could not tell two live rows from one.
     func testTheSearchDisablesTheKeysItExcludes() {
-        var model = temper()
+        var model = KeySelectorModel(
+            editor: Self.temperKeycode,
+            usageEncoding: .bare,
+            modifierDisplay: .text
+        )
         model.setQuery("cmd")
 
         let gui = Set(["LGUI", "RGUI"])

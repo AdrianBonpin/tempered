@@ -35,9 +35,20 @@ struct TemperedApp: App {
     /// model for a keyboard link — two windows cannot hold two different keyboards.
     @State private var session = EditorSession()
 
+    /// The app's preferences, held once: the window and the Settings scene both
+    /// read this object, which is what makes the pane's choice the labels'.
+    ///
+    /// Owned by the scene for the same reason the session is — the `Settings` scene
+    /// below is not inside the window, so a store held by `RootView` would be a second
+    /// copy of one preference and the pane would write to something no keycap reads.
+    ///
+    /// `forLaunch` picks the store: the bundle's own preferences for an ordinary
+    /// launch, a cleared test domain for a UI-test launch (`TemperedSettings`).
+    @State private var settings = TemperedSettings.forLaunch()
+
     var body: some Scene {
         WindowGroup(AppInfo.displayName) {
-            RootView(session: session)
+            RootView(session: session, settings: settings)
         }
 
         .commands {
@@ -47,6 +58,14 @@ struct TemperedApp: App {
                 }
             }
             SessionCommands(session: session)
+        }
+
+        // The standard macOS Settings scene: the App menu supplies "Settings…"
+        // (⌘,), and this declares what it opens. One pane, one preference —
+        // modifier display — because v2 adds exactly one (`SettingsPane`).
+        Settings {
+            SettingsPane(settings: settings)
+                .temperTheme()
         }
     }
 }

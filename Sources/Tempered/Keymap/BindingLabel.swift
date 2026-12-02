@@ -37,11 +37,15 @@ enum BindingLabel {
     ///     label says so instead of guessing.
     ///   - layerNames: layer display names by id, for a binding whose parameter
     ///     is a layer.
+    ///   - display: the modifier convention a usage parameter renders in
+    ///     (`ModifierDisplay`) — the Settings pane's one choice, so a keycap and
+    ///     the sentence beside it cannot disagree.
     static func keycap(
         for binding: BindingValue,
         position: Int,
         behaviours: [UInt32: BehaviourDescriptor],
-        layerNames: [UInt32: String]
+        layerNames: [UInt32: String],
+        display: ModifierDisplay = .appDefault
     ) -> KeycapLabel {
         guard binding.behaviorID >= 0,
               let descriptor = behaviours[UInt32(binding.behaviorID)]
@@ -59,8 +63,8 @@ enum BindingLabel {
         let kinds = descriptor.parameterKinds
         let firstKind = kinds.count > 0 ? kinds[0] : BindingParameterKind.none
         let secondKind = kinds.count > 1 ? kinds[1] : BindingParameterKind.none
-        let first = render(binding.param1, kind: firstKind, layerNames: layerNames)
-        let second = render(binding.param2, kind: secondKind, layerNames: layerNames)
+        let first = render(binding.param1, kind: firstKind, layerNames: layerNames, display: display)
+        let second = render(binding.param2, kind: secondKind, layerNames: layerNames, display: display)
         let abbreviation = abbreviate(descriptor.displayName)
 
         // A usage the catalogue cannot name is "Unknown usage" on the big line and
@@ -130,13 +134,14 @@ enum BindingLabel {
     private static func render(
         _ value: UInt32,
         kind: BindingParameterKind,
-        layerNames: [UInt32: String]
+        layerNames: [UInt32: String],
+        display: ModifierDisplay
     ) -> String? {
         switch kind {
         case .none:
             return nil
         case .usage:
-            return value == 0 ? nil : HIDUsageName.label(value)
+            return value == 0 ? nil : HIDUsageName.label(value, display: display)
         case .layer:
             return layerNames[value] ?? "L\(value)"
         case .number:
@@ -296,6 +301,13 @@ struct BehaviourDescriptor: Equatable, Sendable {
 /// table*, not a second decoder: page, id and the fallback all stay here, so a
 /// page-prefixed `0x7002C`, a bare `0x2C` and a wrapped `0x0207002C` read
 /// identically in both spellings.
+///
+/// **The eight modifier keys are the one row the reader chooses for.** Their
+/// spellings come from `ModifierDisplay` — macOS glyphs by default, the Windows
+/// convention, or v1's literal text — and the choice is a `display` argument on
+/// every reader, so one Settings preference decides what a keycap *and* the
+/// sentence beside it say. Everything else about the usage (its page, its group,
+/// whether it is named at all) is this table's answer, not the convention's.
 enum HIDUsageName {
     /// One usage's two names.
     ///
@@ -320,9 +332,13 @@ enum HIDUsageName {
     /// shown as the number it is — the whole value, page prefix included, because
     /// that is what the device sent.
     ///
-    /// This is the **technical** spelling. A label draws `primary(_:)` instead.
-    static func short(_ usage: UInt32) -> String {
-        if let spelling = spelling(of: usage) {
+    /// This is the **technical** spelling. A label draws `label(_:display:)`
+    /// instead.
+    ///
+    /// `display` is `ModifierDisplay`: a modifier key reads as the convention the
+    /// user chose (⌘, ⊞ or `LGUI`), and nothing else about the name changes.
+    static func short(_ usage: UInt32, display: ModifierDisplay = .appDefault) -> String {
+        if let spelling = spelling(of: usage, display: display) {
             return spelling.short
         }
         return hex(usage)
@@ -331,67 +347,82 @@ enum HIDUsageName {
     /// The plain-English name for a usage, with the same page decoding and the
     /// same honest fallback as `short`: an unknown usage is its hex value, never
     /// an empty string and never a guess.
-    static func plain(_ usage: UInt32) -> String {
-        spelling(of: usage)?.plain ?? hex(usage)
+    static func plain(_ usage: UInt32, display: ModifierDisplay = .appDefault) -> String {
+        spelling(of: usage, display: display)?.plain ?? hex(usage)
     }
 
     /// What a **keycap** calls this usage: its short name, or `unknownUsage` when
     /// the catalogue cannot name it. Never hex — a keycap reading `0x700E8` is
     /// the defect this catalogue exists to end.
-    static func label(_ usage: UInt32) -> String {
-        spelling(of: usage)?.short ?? unknownUsage
+    static func label(_ usage: UInt32, display: ModifierDisplay = .appDefault) -> String {
+        spelling(of: usage, display: display)?.short ?? unknownUsage
     }
 
     /// What a **sentence** calls this usage: its plain name, or `unknownUsage`
     /// when the catalogue cannot name it. Never hex, for the same reason.
-    static func sentence(_ usage: UInt32) -> String {
-        spelling(of: usage)?.plain ?? unknownUsage
+    static func sentence(_ usage: UInt32, display: ModifierDisplay = .appDefault) -> String {
+        spelling(of: usage, display: display)?.plain ?? unknownUsage
     }
 
     /// The value the device sent, when the catalogue cannot name it, and `nil`
     /// when it can — the technical micro copy that rides beside `label(_:)` and
     /// never replaces it.
     static func technical(_ usage: UInt32) -> String? {
-        spelling(of: usage) == nil ? hex(usage) : nil
+        spelling(of: usage, display: .appDefault) == nil ? hex(usage) : nil
     }
 
     /// Whether the catalogue names this usage at all — for tests, and for
     /// anything that wants to distinguish "named" from "shown as hex".
     static func isNamed(_ usage: UInt32) -> Bool {
-        spelling(of: usage) != nil
+        spelling(of: usage, display: .appDefault) != nil
     }
 
     /// The catalogue row for `usage`, in whichever spelling the device sent it:
-    /// page-prefixed, bare, or modifier-wrapped.
+    /// page-prefixed, bare, or modifier-wrapped, rendered in `display`'s
+    /// convention.
     ///
     /// A page this client has no names for yields nothing rather than a masked
     /// guess: naming `0x10009` from the keyboard page's tables would name a key
     /// the device never sent.
-    private static func spelling(of usage: UInt32) -> Spelling? {
+    private static func spelling(of usage: UInt32, display: ModifierDisplay) -> Spelling? {
         let modifiers = HIDUsage.modifiers(of: usage)
         let base = HIDUsage.strippingModifiers(usage)
 
         guard modifiers != 0 else {
-            return KeycodeCatalogue.entry(for: base)?.spelling
+            guard let entry = KeycodeCatalogue.entry(for: base) else { return nil }
+            // A modifier key is the one row the convention renames. Everything
+            // else — its page, its group, its aliases — stays the catalogue's.
+            if let modifier = modifierKey(of: entry) {
+                return display.spelling(of: modifier)
+            }
+            return entry.spelling
         }
 
         // Shift plus a key ZMK publishes a shifted alias for *is* that alias:
         // `LS(NUMBER_1)` and `EXCLAMATION` are one keycode in ZMK's own headers,
-        // so it reads as `!` rather than as `LS(1)`.
+        // so it reads as `!` rather than as `LS(1)` — in every convention, because
+        // the character it types is not a modifier's spelling.
         if modifiers == HIDModifier.leftShift.rawValue,
            let alias = KeycodeCatalogue.shifted[HIDUsage.id(of: base)] {
             return alias
         }
 
-        // Any other wrapping reads as the wrapping plus the key it wraps.
+        // Any other wrapping reads as the wrapping plus the key it wraps, in the
+        // convention's own composition (`LC(A)`, `⌃A`, `Ctrl+A`).
         guard let wrapped = KeycodeCatalogue.entry(for: base)?.spelling else {
             return nil
         }
-        let names = HIDModifier.spellings(of: modifiers)
-        return Spelling(
-            short: "\(names.short)(\(wrapped.short))",
-            plain: "\(names.plain) + \(wrapped.plain)"
-        )
+        return display.composed(modifiers: modifiers, key: wrapped)
+    }
+
+    /// The modifier key a catalogue row is, when it is one of the eight: only an
+    /// unwrapped keyboard-page row names a modifier, so a page-prefixed `0x0C00E2`
+    /// (Mute) is never renamed.
+    private static func modifierKey(of entry: KeycodeCatalogue.Entry) -> HIDModifier? {
+        guard entry.page == HIDUsage.keyboardPage, HIDUsage.modifiers(of: entry.usage) == 0 else {
+            return nil
+        }
+        return HIDModifier.keyboardPageKey(id: entry.id)
     }
 
     /// The whole value as the device sent it, upper-case and page prefix

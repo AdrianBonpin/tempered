@@ -85,6 +85,11 @@ The web client is not replaced. It remains the fallback, untouched.
   state as versioned, diff-stable JSON; Import validates a document against the
   connected keyboard before applying anything; Reset restores Stock Settings
   behind a strong confirmation that offers Export first.
+- **Settings** (⌘,) with one v2 preference — **Modifier display**: macOS glyphs
+  (the default), the Windows convention, or v1's literal spellings. One choice
+  drives every keycap and every plain-English sentence, so the two cannot
+  disagree. It persists under `modifierDisplay` in the app's own preferences
+  (`UserDefaults`), while Profiles and exported documents stay files on disk.
 - **Degrade gracefully**: on a stock ZMK keyboard, fork-only routes are absent or
   visibly disabled rather than broken. Transport drops are surfaced with
   reconnect offered; protocol errors become visible errors, never a hang.
@@ -362,6 +367,11 @@ Writes land in RAM immediately and are live on the next keypress; NVS only on
 `save_changes`, and `discard_changes` reloads RAM from NVS. The unsaved-changes
 indicator is therefore driven by firmware truth, not by the client's own
 bookkeeping.
+
+Tempered's own state is kept apart from the keyboard's: Profiles and exported
+documents are versioned JSON files in app data, and the Settings pane's one
+preference is a single `UserDefaults` key (`modifierDisplay`) — a preference, not
+a document.
 
 ### Validation the client owes
 

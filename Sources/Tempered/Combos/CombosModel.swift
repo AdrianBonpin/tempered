@@ -142,6 +142,7 @@ final class CombosModel {
     var rows: [Row] {
         let metadata = catalog?.metadata ?? [:]
         let layerNames = document?.layerNames ?? [:]
+        let display = document?.modifierDisplay ?? .appDefault
         return pool.slots.map { slot in
             Row(
                 index: slot.index,
@@ -149,7 +150,8 @@ final class CombosModel {
                 binding: BindingPhrase.phrase(
                     for: slot.combo.binding,
                     behaviours: metadata,
-                    layerNames: layerNames
+                    layerNames: layerNames,
+                    display: display
                 ),
                 settings: Self.settingsSummary(slot.combo, layerNames: layerNames)
             )
@@ -205,7 +207,8 @@ final class CombosModel {
         return BindingPhrase.phrase(
             for: binding.binding,
             behaviours: catalog.metadata,
-            layerNames: document.layerNames
+            layerNames: document.layerNames,
+            display: document.modifierDisplay
         )
     }
 
@@ -260,7 +263,11 @@ final class CombosModel {
     /// read once for every route by the handshake; `nil` when it has not landed yet, in
     /// which case the picker fills in when `applyBehaviours(_:)` is called for the
     /// session's `behaviourGeneration`.
-    func load(using client: StudioClient, behaviours: BehaviourCatalog? = nil) async {
+    func load(
+        using client: StudioClient,
+        behaviours: BehaviourCatalog? = nil,
+        modifierDisplay: ModifierDisplay = .appDefault
+    ) async {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
@@ -277,7 +284,10 @@ final class CombosModel {
         notice = nil
 
         do {
-            let document = try await KeymapLoader.loadKeymap(using: client)
+            let document = try await KeymapLoader.loadKeymap(
+                using: client,
+                modifierDisplay: modifierDisplay
+            )
             // The pool immediately after the geometry: both are what the route
             // draws, and both are refused together on a locked keyboard.
             let combos = try await client.getCombos()
@@ -294,6 +304,14 @@ final class CombosModel {
         } catch {
             state = .failed(EditorSession.describe(error))
         }
+    }
+
+    /// Renders the document in another modifier convention. The rows' sentences
+    /// and the open form's binding read it from the document, so one assignment
+    /// relabels them all — and costs no request.
+    func applyModifierDisplay(_ display: ModifierDisplay) {
+        guard let document else { return }
+        self.document = document.withModifierDisplay(display)
     }
 
     /// Re-reads the pool alone — what an accepted write does, so the list and the

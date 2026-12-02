@@ -68,7 +68,15 @@ final class KeySelectorTests: XCTestCase {
     /// other page with "Unsupported HID usage page". Offering those three would be a
     /// row whose every click the keyboard refuses.
     func testTheListIsTheCataloguesEveryKeycodeTheKeyboardAccepts() {
-        let model = KeySelectorModel(editor: Self.everything, usageEncoding: .pagePrefixed)
+        // The rows are drawn in whichever convention the document carries; this test is
+        // about **which rows there are**, so it asks for the text one, where a row's
+        // label and the catalogue's spelling are the same string. Drawing is pinned by
+        // `testTheRowsAreDrawnInTheDocumentsConvention`.
+        let model = KeySelectorModel(
+            editor: Self.everything,
+            usageEncoding: .pagePrefixed,
+            modifierDisplay: .text
+        )
 
         let refusedPage: Set<UInt32> = [0x10081, 0x10082, 0x10083]
         let expected = KeycodeCatalogue.entries.filter { !refusedPage.contains($0.usage) }
@@ -141,12 +149,19 @@ final class KeySelectorTests: XCTestCase {
     /// not offered there, and the generic-desktop power keys have no bare spelling
     /// at all.
     func testTheTemperIsOfferedNothingItsSpellingWouldRename() {
-        let model = KeySelectorModel(editor: Self.temperKeycode, usageEncoding: .bare)
+        let model = KeySelectorModel(
+            editor: Self.temperKeycode,
+            usageEncoding: .bare,
+            modifierDisplay: .text
+        )
 
         XCTAssertFalse(model.options.isEmpty)
         for option in model.options {
+            // Read back in the catalogue's own spelling: this is the identity guard, and
+            // it must say the same thing under every convention (see
+            // `testReadingBackIsTheCataloguesQuestionWhateverTheRowsDraw`).
             XCTAssertEqual(
-                HIDUsageName.label(option.value), option.short,
+                HIDUsageName.label(option.value, display: .text), option.entry.short,
                 "\(option.short) (0x\(String(option.value, radix: 16, uppercase: true))) reads back as itself"
             )
         }
@@ -163,13 +178,139 @@ final class KeySelectorTests: XCTestCase {
         )
     }
 
+    // MARK: - The modifier convention, and what it does and does not change
+
+    /// The list **draws** the document's convention: the same row reads `⌘`, `⊞` or
+    /// `LGUI` depending on the setting, and the sheet says `⌘` for the key the parameter
+    /// currently holds, exactly as the keycap behind it does.
+    ///
+    /// This is the disagreement ticket 08 exists to prevent. A list that spelled `LGUI`
+    /// beside a keycap drawing ⌘ would be two surfaces, one key, two names.
+    func testTheRowsAreDrawnInTheDocumentsConvention() {
+        let lgui = { (display: ModifierDisplay) -> KeySelectorOption? in
+            KeySelectorModel(
+                editor: Self.temperKeycode,
+                usageEncoding: .bare,
+                modifierDisplay: display
+            ).option(for: 0xE3)
+        }
+
+        // Bare 0xE3 is `&kp LGUI` — the modifier row every convention renames.
+        XCTAssertEqual(lgui(.macOS)?.short, "⌘", "the default draws macOS ligatures")
+        XCTAssertEqual(lgui(.macOS)?.plain, "⌘", "and the icon convention spells both columns as the glyph")
+        XCTAssertEqual(lgui(.macOS)?.voiceOverName, "⌘", "so the row is announced as the keycap reads")
+
+        XCTAssertEqual(lgui(.windows)?.short, "⊞", "the Windows convention draws ⊞")
+        XCTAssertEqual(lgui(.windows)?.voiceOverName, "⊞")
+
+        XCTAssertEqual(lgui(.text)?.short, "LGUI", "text keeps v1's literal spelling")
+        XCTAssertEqual(lgui(.text)?.plain, "Left GUI")
+        XCTAssertEqual(lgui(.text)?.voiceOverName, "LGUI, Left GUI", "and says both of them")
+
+        // The convention renames modifiers and nothing else: under macOS the rows whose
+        // drawn spelling differs from the catalogue's are exactly the eight keycodes of
+        // ⌃⌥⇧⌘, so no ordinary key is renamed by a preference.
+        let model = KeySelectorModel(
+            editor: Self.temperKeycode,
+            usageEncoding: .bare,
+            modifierDisplay: .macOS
+        )
+        let renamed = model.options.filter { $0.short != $0.entry.short }
+        XCTAssertEqual(
+            Set(renamed.map(\.value)), [0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7],
+            "only the modifier rows are drawn in the glyph convention"
+        )
+        XCTAssertEqual(
+            model.options.first { $0.usage == 0x700E8 }?.short, "Play/Pause",
+            "an ordinary key keeps its catalogue spelling under every convention"
+        )
+    }
+
+    /// **The bug this reconciliation fixes.** Which rows are offered is a question about
+    /// the catalogue, so it must not move when the user changes a convention.
+    ///
+    /// Before the fix the offering asked the parameter path for options *labelled in the
+    /// user's convention* and compared each label against the catalogue's spelling, so
+    /// under the default (macOS) `"LGUI" == "⌘"` was false and all eight modifier
+    /// keycodes — the ⌘⌥⌃⇧ an owner picks more than anything else — were filtered out of
+    /// the list. Nothing about the offering may depend on the preference.
+    func testTheOfferingIsTheSameUnderEveryConvention() {
+        let models = ModifierDisplay.allCases.map {
+            KeySelectorModel(
+                editor: Self.temperKeycode,
+                usageEncoding: .bare,
+                modifierDisplay: $0
+            )
+        }
+        // The rows' *identity* — which catalogue row, written as which value — is what
+        // must not move; the drawn spelling is the whole difference between the models.
+        let expected = models[0]
+        for model in models.dropFirst() {
+            XCTAssertEqual(
+                model.options.map(\.usage), expected.options.map(\.usage),
+                "the convention changes no row"
+            )
+            XCTAssertEqual(
+                model.options.map(\.value), expected.options.map(\.value),
+                "and no value — a pick writes the same keycode whatever the row is drawn as"
+            )
+            XCTAssertEqual(
+                model.options.map(\.entry.short), expected.options.map(\.entry.short),
+                "and each row still decodes to the same catalogue row"
+            )
+        }
+        XCTAssertEqual(
+            Set(models.map(\.modifierDisplay)), Set(ModifierDisplay.allCases),
+            "and the three models really do differ in convention"
+        )
+
+        // The eight modifier keycodes, bare: `&kp LCTRL` is 0xE0 … `&kp RGUI` is 0xE7.
+        let modifiers = Set(models[0].options.map(\.value).filter { (0xE0...0xE7).contains($0) })
+        XCTAssertEqual(
+            modifiers, [0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7],
+            "the selector offers ⌃⌥⇧⌘ and their right-hand twins under every convention"
+        )
+    }
+
+    /// The search matches the **catalogue's** words whatever the rows are drawn as, so
+    /// the words to type do not change with a setting: `cmd` and `left gui` go on
+    /// finding `LGUI` while the row above them reads `⌘`.
+    ///
+    /// `⌘` is not a thing a keymap owner types, and it is not what ZMK calls the key, so
+    /// a search that followed the convention would make the key unfindable by either of
+    /// its real names.
+    func testSearchFindsTheCatalogueWordsWhateverTheRowsDraw() {
+        var model = KeySelectorModel(
+            editor: Self.temperKeycode,
+            usageEncoding: .bare,
+            modifierDisplay: .macOS
+        )
+
+        model.setQuery("cmd")
+        XCTAssertEqual(model.sections.flatMap(\.options).map(\.value), [0xE3, 0xE7], "`cmd` still finds the GUI keys")
+        XCTAssertEqual(
+            model.sections.flatMap(\.options).map(\.short), ["⌘", "⌘"],
+            "and the rows it found are drawn in the document's convention"
+        )
+
+        model.setQuery("left gui")
+        XCTAssertEqual(model.sections.flatMap(\.options).map(\.value), [0xE3], "`left gui` finds the row too")
+
+        model.setQuery("lgui")
+        XCTAssertEqual(model.sections.flatMap(\.options).map(\.value), [0xE3], "and so does the catalogue's own short spelling")
+    }
+
     // MARK: - Criterion 3: search speaks the words a keymap owner knows
 
     /// `cmd` finds LGUI, `play` finds the transport keys, `volume up` finds VOL+ —
     /// the modal searches the way a keymap does, in short spellings, plain
     /// spellings and every alias the catalogue carries.
     func testSearchFindsAKeycodeByShortNamePlainNameAndAlias() {
-        var model = KeySelectorModel(editor: Self.temperKeycode, usageEncoding: .bare)
+        var model = KeySelectorModel(
+            editor: Self.temperKeycode,
+            usageEncoding: .bare,
+            modifierDisplay: .text
+        )
 
         // An alias, in the word the owner's keymap uses.
         model.setQuery("cmd")
@@ -246,7 +387,11 @@ final class KeySelectorTests: XCTestCase {
     /// second rendering of one catalogue and one write path rather than a second
     /// piece of view state. A search does not reset it.
     func testTheViewModeIsTheModelsAndSurvivesASearch() {
-        var model = KeySelectorModel(editor: Self.temperKeycode, usageEncoding: .bare)
+        var model = KeySelectorModel(
+            editor: Self.temperKeycode,
+            usageEncoding: .bare,
+            modifierDisplay: .text
+        )
 
         XCTAssertEqual(KeySelectorViewMode.allCases, [.list, .keyboard])
         XCTAssertEqual(model.mode, .list, "the list is the mode the modal opens in")
@@ -286,7 +431,9 @@ final class KeySelectorTests: XCTestCase {
         let draft = try XCTUnwrap(model.selectedDraft)
         let parameter = try XCTUnwrap(draft.visibleParameters.first)
         let selector = KeySelectorModel(editor: parameter.editor, usageEncoding: draft.usageEncoding)
-        let lgui = try XCTUnwrap(selector.options.first { $0.short == "LGUI" })
+        // Looked up by the **catalogue's** name: which row a value is must not depend on
+        // the convention the sheet draws it in (the document's, macOS glyphs here).
+        let lgui = try XCTUnwrap(selector.options.first { $0.entry.short == "LGUI" })
         XCTAssertEqual(lgui.value, 0xE3, "the bare spelling of `LGUI`")
 
         await model.setParameter(at: parameter.index, to: lgui.value, using: client)
@@ -296,7 +443,9 @@ final class KeySelectorTests: XCTestCase {
         XCTAssertEqual(written.param1, 0xE3, "the write reached the keyboard")
         XCTAssertEqual(written.behaviorID, 0, "and it kept the behaviour the key carried")
 
-        XCTAssertEqual(model.document?.label(forKey: 0, in: try XCTUnwrap(model.activeLayer)).primary, "LGUI")
+        // The canvas reads the key back in the document's convention — the app's
+        // default (macOS glyphs), because this model was loaded without a preference.
+        XCTAssertEqual(model.document?.label(forKey: 0, in: try XCTUnwrap(model.activeLayer)).primary, "⌘")
         XCTAssertEqual(model.selectedKey, 0, "tuning a keycode is not a reason to move on")
         XCTAssertTrue(model.canUndo, "a keycode picked in the modal is undoable like any other parameter write")
 

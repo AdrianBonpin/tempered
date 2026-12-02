@@ -49,7 +49,8 @@ final class KeyTestLayerInferenceTests: XCTestCase {
             maxLayerNameLength: 32,
             layoutName: "Test Layout",
             geometry: KeymapGeometry(keys: []),
-            behaviours: Self.behaviours
+            behaviours: Self.behaviours,
+            modifierDisplay: .appDefault
         ).keyTestBindings
     }
 
@@ -133,7 +134,8 @@ final class KeyTestLayerInferenceTests: XCTestCase {
             maxLayerNameLength: 32,
             layoutName: "Test Layout",
             geometry: KeymapGeometry(keys: []),
-            behaviours: Self.behaviours
+            behaviours: Self.behaviours,
+            modifierDisplay: .appDefault
         )
         document = document.replacingBehaviours(Self.behaviours)
 

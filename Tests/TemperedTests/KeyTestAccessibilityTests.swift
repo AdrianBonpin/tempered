@@ -88,7 +88,8 @@ final class KeyTestAccessibilityTests: XCTestCase {
             maxLayerNameLength: 32,
             layoutName: "Test Layout",
             geometry: KeymapGeometry(keys: []),
-            behaviours: Self.behaviours
+            behaviours: Self.behaviours,
+            modifierDisplay: .appDefault
         )
         var state = KeyTestState(offer: .offered(.usb(name: "RanTemper", identity: .keyboard())))
         state.apply(.access(.granted))

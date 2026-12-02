@@ -64,11 +64,11 @@ done < <(grep -rnE "$TEST_READ_PATTERNS" "$REPO_ROOT/Tests" \
 # ---------------------------------------------------------------------------
 # 3. The critical flows are still there, under the names they are documented by.
 #    (Five when the gate was written; v2's join them as their tickets land — the
-#    exit editor under ticket 06, Profiles under ticket 13 — and the map is the
-#    count.)
+#    exit editor under ticket 06, settings under ticket 08, Profiles under ticket 13 —
+#    and the map is the count.)
 # ---------------------------------------------------------------------------
 # `Tests/TemperedUITests/CriticalFlows.swift` is the definition of done in code:
-# one entry per flow, each naming the one XCUITest that proves it. A map that can rot is
+# every flow, each naming the one XCUITest that proves it. A map that can rot is
 # worse than no map, so every entry is resolved here against the test file it names —
 # a renamed or deleted test fails the gate instead of leaving a green suite that no
 # longer covers the flow. It is a grep for the same reason as the rules above: no

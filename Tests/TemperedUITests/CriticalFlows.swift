@@ -1,7 +1,8 @@
 /// The definition of done, in one place: the critical flows, each mapped onto the one
-/// XCUITest that proves it against Demo Mode. It was ticket 23's five; v2's flows join
-/// them — the exit editor (ticket 06) and Profiles (ticket 13) so far — and a flow added
-/// later belongs here too rather than beside the suite.
+/// XCUITest that proves it against Demo Mode. It was ticket 23's five; v2's four join
+/// them — the exit editor (ticket 06), the Key Selector (ticket 09), settings (ticket
+/// 08) and Profiles (ticket 13) — and a flow added later belongs here too rather than
+/// beside the suite.
 ///
 /// One map, not a second map beside the first: the point of the file is that a reader can
 /// see every flow the project promises in one place, and the lint stage resolves each
@@ -19,9 +20,9 @@
 /// retire a flow.
 ///
 /// The v2 flows join the same way — seam 7 lists four more Demo-Mode flows, of which the
-/// exit editor's is here (ticket 06), the Key Selector's (ticket 09) and Profiles'
-/// (ticket 13), with settings (ticket 08) still to arrive — so the list is one list
-/// rather than a v1 set and a v2 set that can drift apart.
+/// exit editor's is here (ticket 06), the Key Selector's (ticket 09), settings' (ticket
+/// 08) and Profiles' (ticket 13) — so the list is one list rather than a v1 set and a v2
+/// set that can drift apart.
 ///
 /// So the map lives here, it is the ticket's checklist in code, and `scripts/lint.sh`
 /// resolves every entry against the test file it names: a flow whose test is renamed
@@ -69,7 +70,8 @@ enum CriticalFlows {
     /// fixed slot each holds in the spec's seam 7 list — 6 exit-editor (ticket 06), 7 the
     /// Key Selector (ticket 09), 8 settings (ticket 08), 9 Profiles (ticket 13). A slot is
     /// reserved before its ticket lands, so an arriving flow takes its own number and no
-    /// other flow is renumbered. Slot 8 is still waiting for ticket 08.
+    /// other flow is renumbered — which is why settings is 8 and comes before Profiles'
+    /// 9 even though ticket 13 landed first.
     static let all: [Flow] = [
         Flow(
             number: 1,
@@ -112,6 +114,14 @@ enum CriticalFlows {
             number: 7,
             name: "the Key Selector (open, search, pick)",
             test: "KeySelectorUITests/testTheKeycodeControlOpensTheSelectorSearchNarrowsItAndAPickLands"
+        ),
+        // Ticket 08 is the settings scene: the preference is only worth having if it
+        // reaches a canvas that is already on screen, which is the one thing a unit
+        // test cannot show. Slot 8, the seam's third v2 flow.
+        Flow(
+            number: 8,
+            name: "the settings scene — switching the modifier convention relabels the keycaps",
+            test: "SettingsUITests/testSwitchingTheModifierConventionRelabelsTheKeycapLive"
         ),
         // v2's flow (ticket 13): a Profile created from a live session, applied in one click
         // through the Unsaved Changes flow, and refused with named reasons by a keyboard that

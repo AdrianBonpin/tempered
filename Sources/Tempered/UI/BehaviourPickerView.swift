@@ -392,7 +392,8 @@ struct BehaviourPickerPanel: View {
             let options = editor.options(
                 layerIDs: document.layers.map(\.id),
                 layerNames: document.layerNames,
-                usageEncoding: usageEncoding
+                usageEncoding: usageEncoding,
+                modifierDisplay: document.modifierDisplay
             )
             HStack(spacing: 8) {
                 Text(name)
@@ -426,7 +427,8 @@ struct BehaviourPickerPanel: View {
                 identifier: "picker.parameter.\(index)",
                 value: value,
                 editor: editor,
-                usageEncoding: usageEncoding
+                usageEncoding: usageEncoding,
+                modifierDisplay: document.modifierDisplay
             ) { picked in
                 writeParameter(index: index, value: picked)
             }

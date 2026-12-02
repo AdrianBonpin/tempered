@@ -2,11 +2,12 @@
 # E2E: run the XCUITest bundle (TemperedUITests).
 #
 # macOS has no headless XCUITest, so this needs an Aqua GUI login session —
-# over SSH, a console login must exist for the user. Ticket 23 owns the critical-flow
-# suite: the five flows it must prove are listed, with the one test that proves each,
-# in Tests/TemperedUITests/CriticalFlows.swift (scripts/lint.sh resolves every entry,
-# so the list cannot drift from the code). Hosted-runner viability is recorded in
-# AGENTS.md and the attempt is .github/workflows/ui-tests.yml, which is manual-only.
+# over SSH, a console login must exist for the user. The critical-flow suite lives in
+# Tests/TemperedUITests/CriticalFlows.swift: ticket 23's five flows, plus the v2 flows as
+# tickets add them (the exit editor under ticket 06, Profiles under ticket 13), each
+# listed with the one test that proves it (scripts/lint.sh resolves every entry, so the
+# list cannot drift from the code). Hosted-runner viability is recorded in AGENTS.md and
+# the attempt is .github/workflows/ui-tests.yml, which is manual-only.
 #
 # If a run fails waiting for an element that is plainly on screen, check the
 # window frame before suspecting the code: macOS restores the frame Tempered

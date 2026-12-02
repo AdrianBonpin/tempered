@@ -15,7 +15,10 @@ import SwiftUI
 /// Accessibility identifiers stay on the individual elements: an identifier on a
 /// SwiftUI container is inherited by its children and clobbers theirs.
 struct RootView: View {
-    @State private var session = EditorSession()
+    /// The session, owned by the scene (`TemperedApp`) so the app menu can act on it.
+    /// This view renders it and is the one place that registers it with the delegate
+    /// and honours the UI-test launch argument.
+    let session: EditorSession
     @State private var route: AppRoute = .keymap
 
     /// The app's stored Profiles. Created once, at the root, because a Profile outlives a
@@ -87,5 +90,5 @@ private struct RootContent: View {
 }
 
 #Preview {
-    RootView()
+    RootView(session: EditorSession())
 }

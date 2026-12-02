@@ -1,6 +1,11 @@
-/// Ticket 23's definition of done, in one place: the critical flows, each mapped onto the
-/// one XCUITest that proves it against Demo Mode. It was five; v2's Profiles flow (ticket
-/// 13) joined them, and a flow added later belongs here too rather than beside the suite.
+/// The definition of done, in one place: the critical flows, each mapped onto the one
+/// XCUITest that proves it against Demo Mode. It was ticket 23's five; v2's flows join
+/// them — the exit editor (ticket 06) and Profiles (ticket 13) so far — and a flow added
+/// later belongs here too rather than beside the suite.
+///
+/// One map, not a second map beside the first: the point of the file is that a reader can
+/// see every flow the project promises in one place, and the lint stage resolves each
+/// entry the same way whatever ticket added it.
 ///
 /// ## Why this is a file and not a pile of new tests
 ///
@@ -13,9 +18,10 @@
 /// the ticket", so a reader had to reconstruct the mapping and a rename could quietly
 /// retire a flow.
 ///
-/// The v2 flows join the same way — seam 7 lists four more Demo-Mode flows, of which
-/// the Key Selector's is here (ticket 09) and the rest arrive with their tickets — so
-/// the list is one list rather than a v1 set and a v2 set that can drift apart.
+/// The v2 flows join the same way — seam 7 lists four more Demo-Mode flows, of which the
+/// exit editor's is here (ticket 06), the Key Selector's (ticket 09) and Profiles'
+/// (ticket 13), with settings (ticket 08) still to arrive — so the list is one list
+/// rather than a v1 set and a v2 set that can drift apart.
 ///
 /// So the map lives here, it is the ticket's checklist in code, and `scripts/lint.sh`
 /// resolves every entry against the test file it names: a flow whose test is renamed
@@ -39,6 +45,11 @@
 /// - Flow 5 needs its own launch argument (`--ui-test-document-directory`), because a
 ///   native save panel cannot be clicked from XCUITest; that is the one place in this
 ///   suite where a seam replaces a panel rather than driving one.
+/// - Flow 6 must be driven by the **toolbar control** (and its app-menu item asserted
+///   beside it), not by a session method: what only a running app can prove is that the
+///   click reaches the pending-ending machinery. It runs in Demo Mode, where the verb is
+///   *Leave* — the keyboard's spelling, *Disconnect*, and the three answers' semantics
+///   are pinned against a real session in `DisconnectTests`.
 enum CriticalFlows {
     /// One flow, and the test method that proves it.
     struct Flow {
@@ -58,7 +69,7 @@ enum CriticalFlows {
     /// fixed slot each holds in the spec's seam 7 list — 6 exit-editor (ticket 06), 7 the
     /// Key Selector (ticket 09), 8 settings (ticket 08), 9 Profiles (ticket 13). A slot is
     /// reserved before its ticket lands, so an arriving flow takes its own number and no
-    /// other flow is renumbered.
+    /// other flow is renumbered. Slot 8 is still waiting for ticket 08.
     static let all: [Flow] = [
         Flow(
             number: 1,
@@ -84,6 +95,15 @@ enum CriticalFlows {
             number: 5,
             name: "the export/import round trip",
             test: "DocumentRoundTripUITests/testExportThenImportRoundTripsThroughTheRailsOwnButtons"
+        ),
+        // v2's first flow (ticket 06): the way out of the editor — the toolbar control,
+        // the confirm it raises over RAM-only edits, Cancel keeping the session, and the
+        // return to the connect screen. Slot 6, the first of the seam's four, so it takes
+        // 6 whether or not the flows after it have landed.
+        Flow(
+            number: 6,
+            name: "exit the editor (disconnect with unsaved changes)",
+            test: "DisconnectUITests/testDisconnectingWithUnsavedChangesAsksThenLeavesTheEditor"
         ),
         // Ticket 09: the spec's seam 7 asks the Key Selector flow to cover the modal
         // ("open, search, pick"), and ticket 10 extends the same flow to both view

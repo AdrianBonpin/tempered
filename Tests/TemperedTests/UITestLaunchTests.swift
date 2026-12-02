@@ -1,14 +1,15 @@
 import XCTest
 @testable import Tempered
 
-/// Pins the one launch argument the UI suite uses, and — more importantly — that
-/// it is inert without it.
+/// Pins the two launch arguments the UI suite uses, and — more importantly — that
+/// they are inert without them.
 ///
-/// The argument is a UI test affordance (`UITestLaunch`), so the property worth
+/// The arguments are UI test affordances (`UITestLaunch`), so the property worth
 /// testing is not "it works" but "nothing happens without it": an ordinary launch
 /// must still be the connect screen first, which is what
 /// `AppShellUITests.testFirstLaunchShowsTheConnectScreenWithDemoModeAndTransportSections`
-/// asserts against the running app.
+/// asserts against the running app — and must still Export and Import through the
+/// native panels, which is what the last section here pins.
 final class UITestLaunchTests: XCTestCase {
     private let demoFlag = UITestLaunch.demoArgument
 
@@ -58,5 +59,75 @@ final class UITestLaunchTests: XCTestCase {
             UITestLaunch.demoOption(arguments: ["-SomeArg", demoFlag, option.id, "-AnotherArg", "x"]),
             option
         )
+    }
+
+    // MARK: - The document-directory affordance
+
+    /// The argument the round-trip UI test passes (`DocumentRoundTripUITests`), so the
+    /// panel can be replaced by a directory. Its two properties are the ones every
+    /// affordance in this file needs: it does nothing unless it is asked for, and it
+    /// cannot be reached from a launch that did not also ask for Demo Mode.
+
+    private let directoryFlag = UITestLaunch.documentDirectoryArgument
+
+    func testAnOrdinaryLaunchNamesNoDocumentDirectory() {
+        XCTAssertNil(UITestLaunch.documentDirectory(arguments: []))
+        XCTAssertNil(UITestLaunch.documentDirectory(arguments: ["/path/to/Tempered.app/Contents/MacOS/Tempered"]))
+        XCTAssertNil(
+            UITestLaunch.documentDirectory(arguments: ["--uitest-document-directory", "/tmp/x"]),
+            "the flag is spelled exactly"
+        )
+    }
+
+    func testTheDirectoryFlagWithoutADirectoryNamesNothing() {
+        XCTAssertNil(UITestLaunch.documentDirectory(arguments: [directoryFlag]))
+        XCTAssertNil(UITestLaunch.documentDirectory(arguments: [directoryFlag, ""]), "an empty path is not a path")
+    }
+
+    func testTheDirectoryIsReadFromItsPositionNotAnywhereInTheArguments() {
+        XCTAssertEqual(
+            UITestLaunch.documentDirectory(arguments: ["-SomeArg", directoryFlag, "/tmp/documents", "-x", "y"]),
+            "/tmp/documents"
+        )
+    }
+
+    /// The inertness that matters: an ordinary launch keeps the native panels, which is
+    /// the only thing a person ever sees. `ArchiveFilePanels` is the real one, so this
+    /// asserts identity of the type the rail would use.
+    @MainActor
+    func testAnOrdinaryLaunchUsesTheNativePanels() {
+        XCTAssertTrue(KeymapArchiveFiles.resolved(arguments: []) is ArchiveFilePanels)
+        XCTAssertTrue(
+            KeymapArchiveFiles.resolved(arguments: ["-NSDocumentRevisionsDebugMode", "YES"]) is ArchiveFilePanels
+        )
+    }
+
+    /// Half an argument is not enough. A directory on its own — a stray flag in a
+    /// shell alias, a developer's experiment — must not point a real session's Export
+    /// at a folder.
+    @MainActor
+    func testTheDocumentDirectoryAloneDoesNotRedirectTheRail() {
+        XCTAssertTrue(
+            KeymapArchiveFiles.resolved(arguments: [directoryFlag, "/tmp/documents"]) is ArchiveFilePanels,
+            "the directory only applies to a launch that also asked for Demo Mode"
+        )
+        XCTAssertTrue(
+            KeymapArchiveFiles.resolved(arguments: [demoFlag, "no-such-persona", directoryFlag, "/tmp/documents"]) is ArchiveFilePanels,
+            "a persona the app does not have is not Demo Mode, so the rail keeps its panels"
+        )
+    }
+
+    /// Both halves, and the path is the one the launch named — not a default the app
+    /// invented.
+    @MainActor
+    func testBothArgumentsTogetherPointTheRailAtThatDirectory() {
+        let resolved = KeymapArchiveFiles.resolved(
+            arguments: [demoFlag, DemoDeviceOption.temper.id, directoryFlag, "/tmp/documents"]
+        )
+
+        guard let files = resolved as? UITestDocumentFiles else {
+            return XCTFail("a launch asking for both should use the directory, got \(type(of: resolved))")
+        }
+        XCTAssertEqual(files.directory.path, "/tmp/documents")
     }
 }

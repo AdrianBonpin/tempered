@@ -205,6 +205,15 @@ final class BehaviourParameterEditorTests: XCTestCase {
     /// `min(0x70014, 0x29C)` = `0x29C` was the whole of the spurious-refusal bug:
     /// a number that is not a usage on any page, written back to a keyboard that
     /// refuses page 0.
+    ///
+    /// The keyboard page is **not** bounded by `keyboard_max`: that number is the key
+    /// report's range, and the firmware's own binding validation
+    /// (`validate_hid_usage` in ZMK's `app/src/behavior.c`, which the Temper's pin at
+    /// `danielsvane/zmk@504adc5` runs) accepts a keyboard usage by page and id and
+    /// refuses only id 0. Clamping to it turned a pick of `K_PP` into Right GUI and
+    /// stripped the wrapping off `&kp EXCL` (0x0207001E → `&kp NUMBER_1`). The
+    /// consumer page keeps its bound, because there the number *is* the firmware's:
+    /// a consumer id above the report's range is refused.
     func testAPagePrefixedUsageIsClampedInsideItsOwnPage() {
         let keyboard = BehaviourParameterEditor.hidUsage(keyboardMax: 0xE7, consumerMax: 0x29C)
 
@@ -212,12 +221,22 @@ final class BehaviourParameterEditorTests: XCTestCase {
         XCTAssertEqual(
             keyboard.clamped(0x700E7),
             0x700E7,
-            "the keyboard page's own maximum is inside the bound"
+            "the keyboard page's own maximum is kept"
         )
         XCTAssertEqual(
             keyboard.clamped(0x700F0),
-            0x700E7,
-            "an over-large keyboard id is pulled down to the keyboard bound, and the page survives"
+            0x700F0,
+            "ZMK's keyboard-page extensions sit above the report range and are writable: `K_WWW` is not Right GUI"
+        )
+        XCTAssertEqual(
+            keyboard.clamped(0x700E8),
+            0x700E8,
+            "`K_PP` is a keycode the device accepts, so a pick of it is written as Play/Pause"
+        )
+        XCTAssertEqual(
+            keyboard.clamped(0x0207001E),
+            0x0207001E,
+            "a modifier-wrapped keycode keeps its wrapping — `&kp EXCL` is not `&kp NUMBER_1`"
         )
         XCTAssertEqual(
             keyboard.clamped(0x0C00E9),
@@ -227,7 +246,7 @@ final class BehaviourParameterEditorTests: XCTestCase {
         XCTAssertEqual(
             keyboard.clamped(0x0C0FFF),
             0x0C029C,
-            "and clamped against the consumer page's own maximum"
+            "and clamped against the consumer page's own maximum, which the firmware does enforce"
         )
         XCTAssertEqual(
             keyboard.clamped(0x010009),

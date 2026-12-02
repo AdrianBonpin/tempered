@@ -93,4 +93,4 @@ if (( failures > 0 )); then
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the five critical flows resolve"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve"

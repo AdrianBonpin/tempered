@@ -920,7 +920,7 @@ private struct ComboBindingPicker: View {
                     .foregroundStyle(theme.color(.textMuted))
             }
 
-        case .enumeration, .layer, .hidUsage:
+        case .enumeration, .layer:
             let options = parameter.editor.options(
                 layerIDs: model.document?.layers.map(\.id) ?? [],
                 layerNames: model.document?.layerNames ?? [:],
@@ -945,6 +945,22 @@ private struct ComboBindingPicker: View {
                 .accessibilityLabel(Text(name))
 
                 Spacer(minLength: 0)
+            }
+
+        case .hidUsage:
+            // The combo's keycode is chosen in the same Key Selector the editor's is:
+            // one catalogue, one modal, one write path — here the draft's
+            // `setParameter`, so the pick joins the form's Save rather than
+            // bypassing it.
+            KeycodeParameterControl(
+                name: name,
+                identifier: "combos.draft.parameter.\(parameter.index)",
+                value: parameter.value,
+                editor: parameter.editor,
+                usageEncoding: usageEncoding,
+                labelWidth: 80
+            ) { picked in
+                model.setParameter(at: parameter.index, to: picked)
             }
         }
     }

@@ -9,12 +9,12 @@
 **Seams:** Profile store + document — catches metadata updates, duplication, and deletion through the store; misses popover interaction, covered by the app-shell UI tests.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/45
-**Tracker state:** in_progress
-**Status:** in_progress
+**Tracker state:** done
+**Status:** done
 
-- [ ] A popover from a Profile row offers rename, icon, color, duplicate, and delete.
-- [ ] Icon choices draw from the curated symbol set and colors from the design-token palette only.
-- [ ] Deleting asks first, names what it drops, and removes exactly that Profile.
-- [ ] Duplicating creates an independent copy with "Copy" in its title; editing the copy never touches the original.
-- [ ] All changes persist across relaunch.
-- [ ] The popover is keyboard-navigable and labeled for VoiceOver.
+- [x] A popover from a Profile row offers rename, icon, color, duplicate, and delete.
+- [x] Icon choices draw from the curated symbol set and colors from the design-token palette only.
+- [x] Deleting asks first, names what it drops, and removes exactly that Profile.
+- [x] Duplicating creates an independent copy with "Copy" in its title; editing the copy never touches the original.
+- [x] All changes persist across relaunch.
+- [x] The popover is keyboard-navigable and labeled for VoiceOver.

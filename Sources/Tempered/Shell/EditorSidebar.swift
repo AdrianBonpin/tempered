@@ -10,8 +10,8 @@ import Foundation
 /// **Session** (the keyboard in front of you), **Editor** (what you change on it),
 /// **Profiles** (what you kept from it). v1 had Session last, under the routes.
 enum EditorSidebarSection: String, CaseIterable, Identifiable, Sendable {
-    /// What this session is connected to: the device, its kind, and its lock.
-    /// Ticket 15 adds the battery here.
+    /// What this session is connected to: the device, its kind, its lock, and — over
+    /// Bluetooth — its battery (`BatterySessionView`, ticket 15).
     case session
 
     /// What can be edited: every `AppRoute`. "Routes" is retired from user-facing

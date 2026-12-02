@@ -38,7 +38,7 @@ final class BLETransport: NSObject, Transport, @unchecked Sendable {
     private let peripheral: CBPeripheral
 
     /// The Studio characteristic: writes out, indications in.
-    private let characteristic: CBCharacteristic
+    let characteristic: CBCharacteristic
 
     /// The keyboard's advertised name, for typed errors and their copy.
     let keyboardName: String
@@ -52,6 +52,17 @@ final class BLETransport: NSObject, Transport, @unchecked Sendable {
     private var pendingWrite: CheckedContinuation<Void, any Error>?
     private var isClosed = false
 
+    /// The link's one ATT transaction slot: every chunk write takes it, and a battery
+    /// read holds it for its whole sequence, so the two can never interleave
+    /// (`ATTTransactionGate`).
+    private let attGate: ATTTransactionGate
+
+    /// The link's Battery Service channel — enumeration, descriptor and level reads.
+    /// It performs no decision of its own: what a level or a presentation format means
+    /// is `BatteryService`/`BatteryEnumeration`/`BatteryReport`
+    /// (`BLETransport+Battery.swift`).
+    let batteryChannel: BatteryChannelReader
+
     init(
         peripheral: CBPeripheral,
         characteristic: CBCharacteristic,
@@ -62,6 +73,9 @@ final class BLETransport: NSObject, Transport, @unchecked Sendable {
         self.characteristic = characteristic
         self.keyboardName = keyboardName
         self.onFailure = onFailure
+        let gate = ATTTransactionGate()
+        attGate = gate
+        batteryChannel = BatteryChannelReader(peripheral: peripheral, gate: gate)
         (events, inbox) = AsyncStream.makeStream(of: TransportEvent.self)
         super.init()
     }
@@ -97,7 +111,7 @@ final class BLETransport: NSObject, Transport, @unchecked Sendable {
             throw BLELinkError.writeRefused(name: keyboardName, code: .other)
         }
         for chunk in chunks {
-            try await write(chunk: chunk)
+            try await attGate.withExclusive { try await writeChunk(chunk) }
         }
     }
 
@@ -113,7 +127,7 @@ final class BLETransport: NSObject, Transport, @unchecked Sendable {
 
     // MARK: - Writes
 
-    private func write(chunk: [UInt8]) async throws {
+    private func writeChunk(_ chunk: [UInt8]) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             lock.lock()
             if isClosed {
@@ -153,6 +167,10 @@ final class BLETransport: NSObject, Transport, @unchecked Sendable {
         sequencer.reset()
         lock.unlock()
 
+        // A battery read parked on a callback gets no answer from a link that is gone;
+        // releasing it here is what keeps the read-out from waiting forever.
+        batteryChannel.close()
+
         if reason != .closed {
             onFailure(failure ?? .linkLost(name: keyboardName))
         }
@@ -186,11 +204,23 @@ extension BLETransport: CBPeripheralDelegate {
 
     /// One indication. Applied here, synchronously, so the ATT confirmation
     /// CoreBluetooth sends when this returns is exactly what releases the next one.
+    ///
+    /// A value for any **other** characteristic is not a Studio indication and never
+    /// reaches the sequencer: a Battery Level read (or the proxy's per-half
+    /// notification) goes to the battery channel instead, matched by identity. That
+    /// single branch is what makes it safe for one delegate to serve both channels —
+    /// and the invariant it rests on (a Battery Level is not the Studio
+    /// characteristic) is pinned in `BatteryServiceTests`.
     func peripheral(
         _ peripheral: CBPeripheral,
         didUpdateValueFor characteristic: CBCharacteristic,
         error: (any Error)?
     ) {
+        guard characteristic === self.characteristic else {
+            batteryChannel.didUpdateValue(of: characteristic, error: error)
+            return
+        }
+
         if let error {
             finish(
                 reason: .transportFailure,
@@ -241,6 +271,36 @@ extension BLETransport: CBPeripheralDelegate {
                 code: CoreBluetoothFailure.code(of: error)
             )
         )
+    }
+
+    /// Characteristic discovery on a Battery Service: the battery channel's answer, not
+    /// the connect's. The Studio characteristic was discovered by the driver before
+    /// this transport took the delegate, so nothing about the session depends on this
+    /// callback — and the reader ignores any service it did not park on.
+    func peripheral(
+        _ peripheral: CBPeripheral,
+        didDiscoverCharacteristicsFor service: CBService,
+        error: (any Error)?
+    ) {
+        batteryChannel.didDiscoverCharacteristics(of: service, error: error)
+    }
+
+    /// Descriptor discovery and descriptor values are the battery channel's alone: the
+    /// Studio characteristic carries no descriptor this app reads.
+    func peripheral(
+        _ peripheral: CBPeripheral,
+        didDiscoverDescriptorsFor characteristic: CBCharacteristic,
+        error: (any Error)?
+    ) {
+        batteryChannel.didDiscoverDescriptors(of: characteristic, error: error)
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral,
+        didUpdateValueFor descriptor: CBDescriptor,
+        error: (any Error)?
+    ) {
+        batteryChannel.didUpdateValue(of: descriptor, error: error)
     }
 }
 

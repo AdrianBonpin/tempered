@@ -10,7 +10,7 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/49
 **Tracker state:** blocked
-**Status:** ready
+**Status:** in_progress
 
 - [ ] The README describes every v2 surface listed above, in the glossary's vocabulary, with no retired terms ("Routes", "preset", "offline mode").
 - [ ] The battery section names the firmware prerequisite and points at the firmware repo's recorded rationale rather than restating it.

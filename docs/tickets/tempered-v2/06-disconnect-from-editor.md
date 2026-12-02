@@ -10,7 +10,7 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/38
 **Tracker state:** blocked
-**Status:** ready
+**Status:** in_progress
 
 - [ ] A Disconnect control is reachable in the toolbar and the app menu during a connected session.
 - [ ] With no Unsaved Changes, disconnecting returns to the connect screen immediately; the session tears down cleanly (device name, lock state, capabilities cleared).

@@ -10,7 +10,7 @@
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/42
 **Tracker state:** blocked
-**Status:** ready
+**Status:** in_progress
 
 - [ ] During a BLE session the Session section shows the keyboard's battery level, read on demand, with the read sequenced so the Studio channel is provably undisturbed.
 - [ ] Multiple Battery Service instances are enumerated and rendered distinctly (the keyboard's own level and each proxy half), never "first characteristic wins".

@@ -16,7 +16,7 @@
 - [x] The peripheral build's `.config` shows none of the three symbols and no additional HID interface count — the right-half image is unchanged in content.
 - [x] The rewritten conf comments record the accepted wake rationale (hardware battery switch) where the old comment stood, so the firmware repository continues to describe itself truthfully.
 - [x] The change lands through the firmware repo's own flow (branch off its `prod`, PR, squash-merge), with both halves flashed from the same build.
-- [ ] On hardware, macOS shows the keyboard's battery in its Bluetooth UI without any Tempered involvement — the service is back and OS-visible.
+- [x] On hardware, macOS shows the keyboard's battery in its Bluetooth UI without any Tempered involvement — the service is back and OS-visible.
 
 ## Evidence
 
@@ -40,9 +40,16 @@ Delivered in `temper-case-and-config` (not this repository): branch
 - Runs: dispatch `46907406460` (readback), PR `46908563684`, post-merge push
   `46909258478` — all success.
 
-**Not verified (hardware-only, recorded deliberately):** the final criterion —
-macOS showing the keyboard's battery in its Bluetooth UI — needs both halves
-flashed and a host pairing, and was not performed this run.
+**Verified on hardware after flashing the LEFT half from the post-merge run
+`46909258478`** (`system_profiler SPBluetoothDataType`, 2026-12-02)::
+
+    RanTemper: Connected
+        Battery Level: 100%
+        Services: 0x400020 < HID BLE >
+        Minor Type: Keyboard
+
+macOS reads the keyboard's battery with no Tempered involvement — the Battery
+Service is back and OS-visible, which is the whole point of the flip.
 
 Flagged, not touched (outside this ticket's scope, both in
 `temper-case-and-config`): `boards/shields/temper/temper_right.conf:14-16`

@@ -221,10 +221,12 @@ final class BatteryChannelReader: @unchecked Sendable {
         continuation.resume(returning: error == nil)
     }
 
-    /// A value arrived for a characteristic that is not the Studio one: a Battery Level
-    /// read, or a notification the firmware sends when a half's level changes (the
-    /// proxy publishes one per peripheral). Both are the same answer to this reader —
-    /// the characteristic's value — and neither ever reaches the indication sequencer.
+    /// A value arrived for a characteristic that is not the Studio one: in practice the
+    /// answer to a Battery Level read. (The proxy can notify a half's level, but this
+    /// app never subscribes to the battery characteristic's notifications — a level is
+    /// read when asked for, never pushed — so anything arriving here other than a read's
+    /// answer finds no parked step and is ignored.) Either way it never reaches the
+    /// indication sequencer.
     func didUpdateValue(of characteristic: CBCharacteristic, error: (any Error)?) {
         let id = ObjectIdentifier(characteristic)
         lock.lock()

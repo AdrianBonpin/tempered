@@ -9,7 +9,9 @@ produced from the committed masters.
 - Values: [`Sources/Tempered/Design/TemperTokens.swift`](../Sources/Tempered/Design/TemperTokens.swift)
   (Foundation only — no window, no colour scheme, no font, so a unit test pins them).
 - SwiftUI mapping: [`Sources/Tempered/Design/TemperTheme.swift`](../Sources/Tempered/Design/TemperTheme.swift).
-- Pinned by `TemperTokensTests`, `TemperFontResolutionTests` and `AppIconTests`.
+- Pinned by `TemperTokensTests` (which also recomputes and asserts every WCAG
+  contrast pair in the table below), `TemperFontResolutionTests` and
+  `AppIconTests`.
 
 The source of every colour, radius, type size and motion value below is
 `gridline/desktop/src/index.css` (`@theme`, `:root`, `:root.light`,
@@ -31,15 +33,83 @@ does it (`:root` then `:root.light`). The accent is one blue in both.
 | `border` | `#27272A` | `#E4E4E7` | `--color-border` |
 | `borderHover` | `#3F3F46` | `#D4D4D8` | `--color-border-hover` |
 | `text` | `#FAFAFA` | `#18181B` | `--color-text` |
-| `textMuted` | `#A1A1AA` | `#71717A` | `--color-text-muted` |
+| `textMuted` | `#A1A1AA` | `#52525B` ⚠ | `--color-text-muted` — **light diverges**, see Contrast |
 | `accent` | `#2563EB` | `#2563EB` | `--color-accent` |
 | `accentHover` | `#1D4ED8` | `#1D4ED8` | `--color-accent-hover` (accent 88% + black) |
-| `accentMuted` | `#60A5FA` | `#60A5FA` | `--color-accent-muted` (accent 70% + white) |
+| `accentMuted` | `#60A5FA` | `#2563EB` ⚠ | `--color-accent-muted` (accent 70% + white) — **light diverges**, see Contrast |
+| `onAccent` | `#FAFAFA` | `#FAFAFA` | *none* — Tempered's own token, see Contrast |
 
 Resolution: `TemperPalette.forAppearance(.dark | .light)`. The theme is injected
 once at the window root from the system `colorScheme` (`.temperTheme()`), and no
 view uses `Color.primary`/`.secondary`/adaptive AppKit colours for its own
 text — mixing two palettes is how a light appearance ends up half right.
+
+## Contrast
+
+WCAG 2.1 relative luminance and ratio, computed from the token table above (and
+recomputed by `TemperTokensTests`, which fails if any pair drops below its
+threshold). The tiny type scale is 10 pt (`micro`), 11 pt (`caption`) and 12 pt
+(`small`) — **all normal text**, so WCAG 1.4.3 AA asks for **4.5:1**; nothing in
+the app is large text. The three surfaces are the three a text token is drawn on.
+
+| appearance | token | on `canvas` | on `surface` | on `surfaceRaised` | |
+| --- | --- | --- | --- | --- | --- |
+| dark | `text` `#FAFAFA` | 18.96 | 16.97 | 14.27 | pass |
+| dark | `textMuted` `#A1A1AA` | 7.72 | 6.91 | 5.81 | pass |
+| dark | `accentMuted` `#60A5FA` | 7.78 | 6.97 | 5.86 | pass |
+| light | `text` `#18181B` | 16.97 | 17.72 | 16.12 | pass |
+| light | `textMuted` `#52525B` | 7.41 | 7.73 | 7.03 | pass |
+| light | `accentMuted` `#2563EB` | 4.95 | 5.17 | 4.70 | pass |
+
+Component boundaries, which WCAG 1.4.11 puts at **3:1**:
+
+| pair | ratio | |
+| --- | --- | --- |
+| dark, selected keycap ring `accentMuted` `#60A5FA` on `surfaceRaised` | 5.86 | pass (was `accent`: **2.88**) |
+| light, selected keycap ring `accentMuted` `#2563EB` on `surfaceRaised` | 4.70 | pass, unchanged — light's `accentMuted` is its `accent` |
+| both, primary button label `onAccent` `#FAFAFA` on `accent` | 4.95 idle / 6.42 pressed | pass (light was `text` `#18181B`: **3.43** / **2.64**) |
+
+### The two light divergences, and why
+
+**These two light values are not gridline's, on purpose.** gridline's
+`:root.light` keeps `--color-text-muted` at `#71717A` and
+`--color-accent-muted` at `#60A5FA`. Both are used at 10–12 pt in this app, and
+measured against the light surfaces they fail AA:
+
+| token | gridline's light value | canvas | surface | surfaceRaised | AA |
+| --- | --- | --- | --- | --- | --- |
+| `textMuted` | `#71717A` | 4.63 | 4.83 | **4.40** | 4.5 — fails on the raised banner / Unsaved Changes bar |
+| `accentMuted` | `#60A5FA` | **2.44** | **2.54** | **2.31** | 4.5 — fails everywhere; it is the eyebrow type (`DEMO MODE`, `SLOTS`, `BINDING`) |
+
+The replacements stay inside the palette and on the ramps gridline already
+draws from:
+
+- `textMuted` **`#71717A` → `#52525B`** — the next step of the same zinc ramp
+  (zinc-500 → zinc-600), 7.03:1 at its worst.
+- `accentMuted` **`#60A5FA` → `#2563EB`** — the palette's own `accent`, which
+  keeps the design language's "one blue, both appearances" and reads 4.70:1 at
+  its worst. (`accentHover` `#1D4ED8` would give 6.10:1 but is a second, darker
+  blue; the accent is the smaller change.)
+
+The dark appearance is untouched: it passed every pair as inherited.
+
+`onAccent` is the one token gridline has no equivalent for: a primary button's
+label is drawn on the **accent fill**, not on a surface, and the surface table
+above says nothing about it. In dark the fill already carried `#FAFAFA` text
+(4.95:1); in light it carried `#18181B` — 3.43:1 idle, 2.64:1 pressed — which is
+the same AA failure in the same appearance. The label is `#FAFAFA` in both, so
+**dark does not change** and light goes from near-black to white on blue. It is
+marked as Tempered's own rather than presented as a gridline value.
+
+Measured but deliberately not changed, because they are not text pairs and
+changing them would change a component's look without a decision:
+`border`/`borderHover` as a 1 px boundary are 1.19–1.70:1 (a hairline is used for
+*separation*, never as the sole carrier of a state), and the layer strip's
+active chip ring is `accent` on `surfaceRaised` — the same 2.88:1 dark pair the
+keycap ring had. The chip also carries its state in the fill, the label weight,
+`.isSelected` and the accessibility value, so it does not rest on the ring
+alone; if selection should read one way across the app, ring the chip in
+`accentMuted` too.
 
 ## Shape by role
 

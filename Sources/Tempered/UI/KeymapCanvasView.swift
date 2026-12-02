@@ -809,7 +809,18 @@ private struct KeycapView: View {
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius(rect), style: .continuous)
                     .strokeBorder(
-                        theme.color(isSelected ? .accent : .border),
+                        // Selection is a component boundary, so WCAG 1.4.11 asks for
+                        // 3:1 against what the ring sits on. The ring is on the
+                        // *selected* fill (`surfaceRaised`), where `accent` is 2.88:1
+                        // in dark and `accentMuted` is 5.86:1 (7.78:1 on the canvas
+                        // outside it). In light the two are the same value — the
+                        // light palette's `accentMuted` *is* `accent` — so this
+                        // changes the dark ring alone and the light ring not at all
+                        // (4.70:1 either way). A thicker stroke would not have
+                        // helped: 2 px of 2.88:1 blue is still 2.88:1 blue, and the
+                        // selected keycap already doubles the hairline. See
+                        // docs/tickets/tempered-native-client/22-accessibility-deep-pass.md.
+                        theme.color(isSelected ? .accentMuted : .border),
                         lineWidth: isSelected ? 2 : TemperBorder.width
                     )
             }

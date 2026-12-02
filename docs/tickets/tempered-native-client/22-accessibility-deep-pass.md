@@ -32,17 +32,16 @@
       route is a `Button`, a `TextField`, a `Toggle` or a `Picker` (Full Keyboard Access focuses all four); the
       gesture on the canvas and the pinch on the zoom are the only pointer-only *shortcuts*, and each has a named
       control beside it.
-- [ ] The anti-catalog audit passes: no mouse-only controls, no label whose only overflow strategy is truncation,
-      contrast within the design tokens — **two of the three hold; the contrast clause does not.** The catalog audit
-      is clean (one disposition per item below) and the 8 of 11 truncation-only labels are fixed, verified in the
-      table. The contrast clause **fails as merged**, in the light appearance: the merger recomputed WCAG 2.1
-      relative luminance from `TemperTokens.swift` and reproduced every number below — `accentMuted` #60A5FA is
-      **2.44:1 on canvas**, 2.54:1 on surface and 2.31:1 on surfaceRaised against the 4.5:1 AA target for the 10–12 pt
-      scale, and `textMuted` #71717A is **4.40:1 on surfaceRaised** (marginal fail; 4.63 / 4.83 elsewhere). The dark
-      appearance passes every text pair; its selected-keycap ring is `accent` on `surfaceRaised` at **2.88:1**, under
-      the 3:1 WCAG asks of a component boundary. The two minimal in-palette token changes are named in the section
-      below and are **not applied**, because a palette change is the owner's appearance decision. This box stays
-      open pending that decision — it is not an implementation gap.
+- [x] The anti-catalog audit passes: no mouse-only controls, no label whose only overflow strategy is truncation,
+      contrast within the design tokens — the catalog audit is clean (one disposition per item below), the 8 of 11
+      truncation-only labels are fixed, verified in the table, and the contrast clause now **passes in both
+      appearances**. It did not pass as first merged: the light appearance's `accentMuted` and `textMuted` were under
+      AA on the 10–12 pt scale, and the dark selected-keycap ring was under the 3:1 a component boundary needs. Those
+      were an appearance decision, so they were measured and reported rather than changed; the owner then approved the
+      fix, which is in the *Contrast, in both appearances* section with the post-fix table recomputed from
+      `TemperTokens.swift`. The same pass found one pair the ticket had not measured — the primary button's label on
+      the accent fill, 3.43:1 in light — which is fixed with the same change. `TemperTokensTests` now recomputes every
+      pair, so a future palette edit that reintroduces one fails a test rather than a review.
 - [x] XCUITest accessibility assertions cover the canvas element structure
       — `KeymapCanvasUITests.testTheCanvasDrawsTheDeviceLayoutAndItsLayerStrip` (extended in place, no new method):
       all 36 keycaps publish an identity label and a non-empty binding value; the labels of three keys are asserted
@@ -135,7 +134,36 @@ does this; **fixed** means this ticket changed it; **accepted** means it is here
 
 WCAG 2.1 relative luminance and ratio, computed from the token table in `TemperTokens.swift`. The tiny type scale is
 10 pt (`micro`), 11 pt (`caption`) and 12 pt (`small`), all *normal* text, so the threshold is **4.5:1** (WCAG 1.4.3
-AA). The surfaces are the three a text token is ever drawn on.
+AA); nothing in this app is large text, so no pair passes on size. The surfaces are the three a text token is ever
+drawn on.
+
+### Fixed, not merely measured
+
+The merger measured this section first and found three failures; a palette value is the owner's appearance decision,
+so the fixes were named and left unapplied. The owner approved them, and they are now in `TemperTokens.swift`:
+
+| # | pair | as inherited | now | the change |
+| --- | --- | --- | --- | --- |
+| 1 | light `accentMuted` on the light surfaces | 2.44 / 2.54 / 2.31 | 4.95 / 5.17 / 4.70 | `#60A5FA` → **`#2563EB`**, the palette's own accent — one blue, both appearances, and the smallest step that clears AA |
+| 2 | light `textMuted` on the light surfaces | 4.63 / 4.83 / **4.40** | 7.41 / 7.73 / 7.03 | `#71717A` → **`#52525B`**, the next step of the same zinc ramp |
+| 3 | dark selected-keycap ring on `surfaceRaised` | **2.88** (needs 3.0) | 5.86 | the ring is drawn in `accentMuted` instead of `accent` — see below |
+| 4 | light primary-button label on the accent fill | **3.43** idle / **2.64** pressed | 4.95 / 6.42 | found by this pass, not by the first: `onAccent` `#FAFAFA` in both appearances |
+
+The two light values **diverge from gridline's `:root.light`**, which keeps `#71717A` and `#60A5FA` in light. They are
+kept as a divergence, and pinned as one: `TemperTokensTests` states the numbers and `docs/design-tokens.md` names them
+as deliberate. Restoring either without re-measuring fails `testEveryTextPairClearsWCAGAAOnEverySurface`.
+
+**Why the ring, not a thicker stroke.** A 2 px stroke of a 2.88:1 blue is still 2.88:1 blue — width does not change
+luminance, so the only way to reach 3:1 is a different value. `accentMuted` `#60A5FA` is the palette's own brighter
+blue ("the accent as text or iconography, bright enough on a dark canvas"), it is 5.86:1 on `surfaceRaised` and 7.78:1
+on the canvas the ring's outer edge meets, and the light appearance is **pixel-identical** under the change because
+the light `accentMuted` is now the light `accent` (4.70:1 either way). Selection is otherwise unchanged: the same
+`surfaceRaised` fill, the same 2 pt width, the same size and position, and the same `.isSelected` trait.
+
+The dark text pairs and every shape, motion and type token are untouched; the 1 px hairline stays the only separation
+device.
+
+### The table, after the fix
 
 | appearance | text | on canvas | on surface | on surfaceRaised | verdict |
 | --- | --- | --- | --- | --- | --- |
@@ -143,23 +171,22 @@ AA). The surfaces are the three a text token is ever drawn on.
 | dark | `textMuted` #A1A1AA | 7.72 | 6.91 | 5.81 | pass |
 | dark | `accentMuted` #60A5FA | 7.78 | 6.97 | 5.86 | pass |
 | light | `text` #18181B | 16.97 | 17.72 | 16.12 | pass |
-| light | `textMuted` #71717A | 4.63 | 4.83 | **4.40** | **fail on `surfaceRaised`** |
-| light | `accentMuted` #60A5FA | **2.44** | **2.54** | **2.31** | **fail on all three** |
+| light | `textMuted` #52525B | 7.41 | 7.73 | 7.03 | pass |
+| light | `accentMuted` #2563EB | 4.95 | 5.17 | 4.70 | pass |
 
-Two pairs fail, both in the light appearance, and both are *used*: `accentMuted` is the eyebrow type (`DEMO MODE`,
-`SLOTS`, `BINDING`, `BEHAVIOUR PICKER`) and `textMuted` is every explanatory sentence, including the ones on the
-`surfaceRaised` demo banner and Unsaved Changes bar. The minimal fix stays inside the palette — no invented colours:
+Component boundaries (WCAG 1.4.11, 3:1): dark selected-keycap ring `accentMuted` on `surfaceRaised` **5.86**; the
+same ring in light **4.70**; the primary-button label `onAccent` on `accent` **4.95** idle and **6.42** on
+`accentHover` in both appearances.
 
-1. light `accentMuted` **#60A5FA → #2563EB**, the palette's own `accent` → 5.17 / 4.95 / 4.70. (The alternative is
-   `accentHover` #1D4ED8: 6.70 / 6.42 / 6.10, more headroom, darker than the accent it stands beside.)
-2. light `textMuted` **#71717A → #52525B**, the next step of the same zinc ramp gridline draws from → 7.73 / 7.41 /
-   7.03.
+Both failing pairs of type were *used*, not theoretical — `accentMuted` is the eyebrow type (`DEMO MODE`, `SLOTS`,
+`BINDING`, `BEHAVIOUR PICKER`) and `textMuted` is every explanatory sentence, including the ones on the
+`surfaceRaised` demo banner and Unsaved Changes bar — so the light appearance is screenshotted before and after in
+this change's report, not just tabulated.
 
-Both are one line each in `TemperPalette.light`, plus the matching line in `TemperTokensTests` and the table in
-`docs/design-tokens.md` — a reviewed decision about the app's appearance, which is why this ticket reports the
-numbers and the change rather than making it. Note also, outside the type-only question: in the dark appearance the
-selected keycap's ring is `accent` on `surfaceRaised` at **2.88:1**, under the 3:1 WCAG asks of a component boundary;
-drawing that ring in `accentMuted` (5.86:1) is the minimal fix if the owner wants it.
+Measured and left alone: the 1 px `border`/`borderHover` boundary (1.19–1.70:1 — a hairline separates, it never
+carries a state by itself) and the layer strip's active chip, whose `accent` ring is the same 2.88:1 dark pair but
+whose state is also in the fill, the label weight, `.isSelected` and the accessibility value. Ringing the chip in
+`accentMuted` too is the change to make if selection should read one way across the app; it is not part of this fix.
 
 ## What was touched
 
@@ -177,3 +204,8 @@ drawing that ring in `accentMuted` (5.86:1) is the minimal fix if the owner want
 - `Tests/TemperedTests/KeymapAccessibilityTests.swift` (new), `QuickAssignTests.swift` (+2 methods),
   `Tests/TemperedUITests/KeymapCanvasUITests.swift`, `LayerManagementUITests.swift`, `QuickAssignUITests.swift` —
   where the binding moved from `.label` to `.value`, the assertions moved with it.
+- Contrast fix (the owner-approved follow-up, in its own commit): `Sources/Tempered/Design/TemperTokens.swift` — the two
+  light overrides and the new `onAccent` role; `Sources/Tempered/Design/TemperTheme.swift` — the primary button's label;
+  `Sources/Tempered/UI/KeymapCanvasView.swift` — the selected keycap's ring; `Tests/TemperedTests/TemperTokensTests.swift`
+  — the changed literals plus the WCAG pairs computed rather than eyeballed; `docs/design-tokens.md` — the divergence
+  from gridline's `:root.light`, stated as a divergence.

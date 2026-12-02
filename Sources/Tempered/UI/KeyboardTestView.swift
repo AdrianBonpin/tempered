@@ -30,31 +30,43 @@ struct KeyboardTestView: View {
 
     @State private var model = KeyboardTestModel()
 
+    /// The narrowest this route is measured at. Below it the card's and the footer's
+    /// sentences wrap so hard that the column's *minimum* height runs into thousands of
+    /// points — and `NavigationSplitView` takes its detail column's minimum height as gospel,
+    /// so a measurement at a hundred points wide inflates the window exactly as an unbounded
+    /// height does. 360 is where the copy still reads a phrase to a line, and a keyboard
+    /// canvas narrower than that is not worth drawing.
+    private static let minimumWidth: Double = 360
+
     var body: some View {
         let presentation = model.presentation
 
-        return VStack(alignment: .leading, spacing: 0) {
-            statusCard(presentation)
-
-            TemperRule()
-
-            if let document = model.loadedDocument,
-               let observation = presentation.observation,
-               let layer = document.layer(id: observation.layer.layerID) {
-                layerStrip(observation: observation)
+        // The pane's height is the split view's to give, and `BoundedHeight` is the box that
+        // says so: nothing in the column below has to know that an unbounded proposal exists.
+        return BoundedHeight(minimumWidth: Self.minimumWidth) {
+            VStack(alignment: .leading, spacing: 0) {
+                statusCard(presentation)
 
                 TemperRule()
 
-                canvas(document: document, layer: layer, observation: observation)
-            } else {
-                Spacer(minLength: 0)
+                if let document = model.loadedDocument,
+                   let observation = presentation.observation,
+                   let layer = document.layer(id: observation.layer.layerID) {
+                    layerStrip(observation: observation)
+
+                    TemperRule()
+
+                    canvas(document: document, layer: layer, observation: observation)
+                } else {
+                    Spacer(minLength: 0)
+                }
+
+                TemperRule()
+
+                footer(observation: presentation.observation)
             }
-
-            TemperRule()
-
-            footer(observation: presentation.observation)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.color(.canvas))
         // Opening the surface is the one thing that may ask for Input Monitoring — not
         // the app's launch, not the session's start (spec: consent-first HID).

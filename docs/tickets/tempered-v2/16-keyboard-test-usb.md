@@ -9,7 +9,7 @@
 **Seams:** Key-test decisions — pure logic behind the injectable HID observer: the glow mapping, inferred layers, unobservable bindings, consent and scoping states are all unit-tested with IOKit absent; misses real capture behavior, confirmed manually on hardware.
 
 **Tracker:** https://github.com/AdrianBonpin/tempered/issues/43
-**Tracker state:** blocked
+**Tracker state:** in_progress
 **Status:** in_progress
 
 - [ ] The Editor section offers Keyboard Test during a connected USB-serial session; it is absent in Demo Mode.

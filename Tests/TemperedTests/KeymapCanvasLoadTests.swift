@@ -151,7 +151,7 @@ final class KeymapCanvasLoadTests: XCTestCase {
         let fixture = try await makeFixture()
 
         let model = KeymapModel()
-        await model.load(using: fixture.client)
+        await model.load(using: fixture.client, behaviours: try await fixture.client.sessionBehaviourCatalog())
 
         let requestsAfterLoad = fixture.counting.writeCount
         XCTAssertEqual(
@@ -181,7 +181,7 @@ final class KeymapCanvasLoadTests: XCTestCase {
     func testSelectionsOutsideTheDocumentAreIgnored() async throws {
         let fixture = try await makeFixture()
         let model = KeymapModel()
-        await model.load(using: fixture.client)
+        await model.load(using: fixture.client, behaviours: try await fixture.client.sessionBehaviourCatalog())
 
         model.select(layerID: 99)
         XCTAssertEqual(model.activeLayerID, 0)
@@ -198,7 +198,7 @@ final class KeymapCanvasLoadTests: XCTestCase {
 
         XCTAssertEqual(model.state, .loading, "a fresh canvas has nothing to draw yet")
 
-        await model.load(using: fixture.client)
+        await model.load(using: fixture.client, behaviours: try await fixture.client.sessionBehaviourCatalog())
 
         guard case .ready(let document) = model.state else {
             return XCTFail("expected a ready document, got \(model.state)")

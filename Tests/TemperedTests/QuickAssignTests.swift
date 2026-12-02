@@ -33,7 +33,7 @@ final class QuickAssignTests: XCTestCase {
         _ = try await client.probeCapabilities()
 
         let model = KeymapModel()
-        await model.load(using: client)
+        await model.load(using: client, behaviours: try await client.sessionBehaviourCatalog())
 
         guard case .ready = model.state else {
             throw XCTSkip("the canvas did not load: \(model.state)")
@@ -332,7 +332,7 @@ final class QuickAssignTests: XCTestCase {
         await fixture.model.assign(behaviourID: 3, using: fixture.client)
         XCTAssertTrue(fixture.model.canUndo)
 
-        await fixture.model.load(using: fixture.client)
+        await fixture.model.load(using: fixture.client, behaviours: try await fixture.client.sessionBehaviourCatalog())
 
         XCTAssertFalse(fixture.model.canUndo)
         XCTAssertNil(fixture.model.selectedKey)

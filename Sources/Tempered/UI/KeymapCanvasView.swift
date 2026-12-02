@@ -61,7 +61,20 @@ struct KeymapRouteView: View {
             // step: it decides which Physical Layout is drawn and what a freshly
             // chosen behaviour starts with, and both belong to the one document the
             // canvas is a function of.
-            await model.load(using: client, profile: session.deviceProfile)
+            await model.load(
+                using: client,
+                profile: session.deviceProfile,
+                behaviours: session.behaviourCatalog
+            )
+        }
+        // The behaviour metadata is the handshake's last read, and it lands after the
+        // keymap above (`EditorSession.behaviourGeneration`): the canvas is already
+        // drawn from the document, and this only puts the keyboard's own names on it.
+        // A separate task, not a re-run of the load, because re-reading the keymap for a
+        // catalogue would be a request the user did not ask for.
+        .task(id: session.behaviourGeneration) {
+            guard let catalog = session.behaviourCatalog else { return }
+            model.applyBehaviours(catalog)
         }
         // **Discard Unsaved Changes** put the keyboard's RAM back to what its NVS
         // holds: the edits the undo history would replay no longer exist, so the
@@ -183,6 +196,16 @@ struct KeymapRouteView: View {
                 layerNotice(failure)
             }
 
+            // The handshake's behaviour-metadata read, when it did not land: the
+            // keycaps are saying `#id` and this is the sentence that says why. Session
+            // state, not this model's — the read is one per session, and the Combos
+            // route draws the same labels — and it clears by itself when an unlock lets
+            // the re-read through.
+            if let failure = session.behaviourCatalogFailure {
+                TemperRule()
+                catalogueNotice(failure)
+            }
+
             TemperRule()
 
             KeymapCanvasView(
@@ -218,6 +241,31 @@ struct KeymapRouteView: View {
     }
 
     /// A layer operation's refusal, with the protocol's own code in front of it.
+    /// Why the keycaps are saying raw ids: the protocol's code, then what the missing
+    /// metadata costs the screen. No Dismiss: the condition is the session's, and it
+    /// ends when a read succeeds rather than when the user stops looking at it.
+    private func catalogueNotice(_ failure: StudioError) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: TemperTypeScale.micro))
+                .foregroundStyle(theme.color(.accentMuted))
+                .accessibilityHidden(true)
+
+            Text(failure.protocolCode ?? failure.refusalCode)
+                .temperTechnical(size: TemperTypeScale.micro, weight: .medium)
+                .accessibilityIdentifier("keymap.catalogue.notice.code")
+
+            Text(failure.userFacing(.behaviourList))
+                .temperCaption()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("keymap.catalogue.notice")
+
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 6)
+    }
+
     private func layerNotice(_ failure: LayerFailure) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.triangle")
@@ -430,7 +478,7 @@ private struct KeymapLayerStrip: View {
         guard reserved > 0 else {
             return "Every Reserved Layer this keyboard declares is in use, so no further layer can be created. Removing a layer frees its slot."
         }
-        return "\(reserved) of this keyboard's Reserved Layers are still free. A Reserved Layer is an empty layer its keymap declares so that layers can be created at runtime; creating one claims the lowest free slot."
+        return "\(reserved) of this keyboard's Reserved Layers are still free. A Reserved Layer is a layer its keymap declares, holding no bindings, so that layers can be created at runtime; creating one claims the lowest free slot."
     }
 
     // MARK: - Create

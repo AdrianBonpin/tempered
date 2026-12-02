@@ -20,7 +20,12 @@ import XCTest
 ///    into an empty catalogue, and the next successful read clears it;
 /// 3. a catalogue that lands **while a route's load is awaiting the keymap** survives
 ///    the load that had captured `nil` (`5a18ce9`). It was a race, and a green suite
-///    was luck, so the losing order is constructed here rather than hoped for.
+///    was luck, so the losing order is constructed here rather than hoped for;
+/// 4. a list whose **every** description was refused is the signature of a locked
+///    keyboard — the list is unsecured, the descriptions are not — and is published as
+///    that refusal rather than as an empty catalogue. A *partial* catalogue is still
+///    applied: some answers prove the keyboard describes itself, and the ids that
+///    answered are worth drawing. The boundary is pinned either side (section 2b).
 ///
 /// The device is the Synthetic Temper and the failures are scripted at the transport,
 /// which is the seam the app ships (spec seam 2): `InterceptingTransport` answers the
@@ -203,10 +208,11 @@ final class BehaviourHandshakeTests: XCTestCase {
     ///
     /// The refusal is scripted rather than taken from a persona because it has to be.
     /// `list_all_behaviors` is one of the three **unsecured** tags, so even the
-    /// faithful locked persona answers it; only `get_behavior_details` is secured, and
-    /// a refused description is deliberately not a session failure (the list is proof
-    /// the keyboard describes itself). So a keyboard that refuses the *list* is a
-    /// device shape no preset models, and the honest fixture is the transport.
+    /// faithful locked persona answers it; only `get_behavior_details` is secured. So a
+    /// keyboard that refuses the *list* is a device shape no preset models, and the
+    /// honest fixture is the transport. (A refused description is a failure only when
+    /// **every** description is refused — the lock's signature, pinned in section 2b
+    /// below; one of them is a per-behaviour gap and deliberately tolerated.)
     func testARefusedBehaviourListIsPublishedAndClearedByTheNextRead() async throws {
         let refusing = RefusalSwitch(refusing: true)
         let linked = await connect(persona: .lockedTemper) { transport in
@@ -282,6 +288,230 @@ final class BehaviourHandshakeTests: XCTestCase {
         let named = try XCTUnwrap(canvas.document, "the reload: \(canvas.state)")
         let namedBase = try XCTUnwrap(named.layer(id: 0))
         XCTAssertEqual(named.label(forKey: 0, in: namedBase).primary, "Q")
+    }
+
+    // MARK: - 2b. The all-refused catalogue: the locked keyboard's signature
+    //
+    // The two behaviours tags are gated **differently** on real firmware, and that
+    // asymmetry is what made this defect invisible: `list_all_behaviors` is one of
+    // exactly three unsecured tags, so a locked keyboard answers it, and
+    // `get_behavior_details` is secured, so it refuses every description. A loader that
+    // tolerated each refusal on its own therefore returned `0` descriptions as a
+    // **success**, the session published "nothing went wrong", and the canvas said
+    // `#id` for the whole session with no sentence beside it.
+    //
+    // The boundary the four tests below pin: a list that named behaviours **and** not one
+    // description is a failure (it is the lock); anything else — every description, or
+    // some of them — is a catalogue.
+
+    /// The regression test, on the persona that models the real handler table: a locked
+    /// Temper answers the list and refuses all fifteen descriptions. The session must
+    /// **say so**, because that typed failure is both the notice on screen and the
+    /// condition the post-unlock re-read is gated on.
+    func testALockedTemperReportsAnAllRefusedCatalogueAsTheLockItIs() async throws {
+        let linked = await connect(persona: .faithfulLockedTemper)
+        let session = linked.session
+        XCTAssertEqual(session.phase, .connected, "a refused catalogue is not a refused session")
+
+        XCTAssertEqual(
+            session.behaviourCatalogFailure,
+            .unlockRequired,
+            "a list with no descriptions is the keyboard's own refusal, not an empty catalogue"
+        )
+        XCTAssertEqual(session.behaviourCatalogFailure?.protocolCode, "UNLOCK_REQUIRED")
+        XCTAssertEqual(
+            session.behaviourCatalogFailure?.userFacing(.behaviourList),
+            "The keyboard is locked, so it would not describe its behaviours. They are described once it is unlocked."
+        )
+        XCTAssertNil(
+            session.behaviourCatalog,
+            "an all-refused catalogue is published as nothing, never as an empty success the picker draws"
+        )
+        XCTAssertEqual(
+            session.behaviourGeneration,
+            1,
+            "the counter still moves, so a route applies the state the read actually produced"
+        )
+
+        // The device is the witness of *why* this is the lock: the unsecured tag answered,
+        // every secured one did not, and the request count is the same either way.
+        let reads = await behaviourReads(linked)
+        XCTAssertEqual(
+            reads.lists, 1,
+            "list_all_behaviors is one of the three unsecured tags, so a locked keyboard answers it"
+        )
+        XCTAssertEqual(
+            reads.details, 15,
+            "get_behavior_details is secured, so all fifteen were asked for and all fifteen were refused"
+        )
+    }
+
+    /// The same defect at the transport seam, where the test can also see the canvas:
+    /// a keyboard that lists its behaviours and describes **none** of them. That is the
+    /// device shape above — with a readable keymap, which a locked Temper does not have
+    /// (its keymap reads are secured too), and which the canvas needs in order to draw
+    /// anything at all.
+    func testACatalogueWithNoDescriptionsIsAFailureAndItsCanvasKeepsRawIDs() async throws {
+        let linked = await connect(persona: .temper) { transport in
+            InterceptingTransport(wrapping: transport) { request in
+                guard case .behaviors(let behaviors) = request.subsystem,
+                      case .getBehaviorDetails? = behaviors.requestType
+                else { return nil }
+                return StudioReply.error(.unlockRequired, requestID: request.requestID)
+            }
+        }
+        let session = linked.session
+
+        XCTAssertEqual(session.behaviourCatalogFailure, .unlockRequired)
+        XCTAssertNil(session.behaviourCatalog)
+
+        // The canvas as the route draws it while the notice stands: the ids the device
+        // sent, its keymap, and no names — because the catalogue is nothing, not empty.
+        let client = try XCTUnwrap(session.studioClient)
+        let canvas = KeymapModel()
+        await canvas.load(
+            using: client,
+            profile: session.deviceProfile,
+            behaviours: session.behaviourCatalog
+        )
+        let document = try XCTUnwrap(canvas.document, "the keymap itself was read: \(canvas.state)")
+        XCTAssertEqual(document.behaviours.count, 0, "nothing was described, so the picker lists nothing")
+        let base = try XCTUnwrap(document.layer(id: 0))
+        XCTAssertEqual(document.label(forKey: 0, in: base).primary, "#0", "a plain key, unnamed")
+        XCTAssertEqual(document.label(forKey: 30, in: base).primary, "#6", "a layer-tap, unnamed")
+    }
+
+    /// The unlock is the retry — there is no poll and no retry loop — and this is the
+    /// persona that proves it: the keyboard changes its lock state and **announces
+    /// nothing**, so the only thing that can notice is the session's own re-read of
+    /// `core.get_lock_state`, one interval later. The re-read of the catalogue hangs off
+    /// that transition, and only when the first read failed.
+    func testTheAllRefusedCatalogueIsRereadAfterAnUnannouncedUnlockAndNamesTheKeycaps() async throws {
+        let linked = await connect(persona: .silentLockTemper)
+        let session = linked.session
+
+        // Locked at connect: the precondition, and the refusal the notice is made of.
+        XCTAssertEqual(session.behaviourCatalogFailure, .unlockRequired)
+        XCTAssertNil(session.behaviourCatalog)
+        let readsWhileLocked = await behaviourReads(linked)
+        XCTAssertEqual(readsWhileLocked.lists, 1)
+        XCTAssertEqual(readsWhileLocked.details, 15, "asked for, refused, and not one of them described")
+
+        // The user does the `studio_unlock` gesture. This device says nothing, so nothing
+        // has moved yet and nothing has been re-read.
+        await linked.device.simulateUnlockGesture()
+        XCTAssertTrue(session.isLocked, "unannounced: the session has not learned it yet")
+        XCTAssertEqual(
+            session.behaviourGeneration, 1,
+            "a read that could only be refused is not attempted"
+        )
+
+        // One interval later the session asks, and the answer settles the deferred probes
+        // **and** re-reads the catalogue the lock refused — then publishes the readable
+        // generation, which is the order the routes depend on.
+        await linked.clock.fireAll()
+        await expectEventually("the unlock to re-read the catalogue and publish a readable generation") {
+            session.documentGeneration == 2
+        }
+
+        XCTAssertEqual(
+            session.behaviourCatalogFailure, nil,
+            "the next successful read clears the notice"
+        )
+        XCTAssertEqual(session.behaviourGeneration, 2, "one more read, one more move")
+        XCTAssertEqual(session.behaviourCatalog?.metadata.count, 15, "the catalogue the keyboard always had")
+        XCTAssertEqual(session.behaviourCatalog?.metadata[0]?.displayName, "Key Press")
+
+        let readsAfterUnlock = await behaviourReads(linked)
+        XCTAssertEqual(readsAfterUnlock.lists, 2, "the connect-time read, and the one the unlock paid for")
+        XCTAssertEqual(readsAfterUnlock.details, 30, "fifteen refused, then fifteen described")
+
+        // What the route draws now: the canvas the `.task(id: behaviourGeneration)`
+        // reloads, naming its keycaps from the catalogue that landed.
+        let client = try XCTUnwrap(session.studioClient)
+        let canvas = KeymapModel()
+        await canvas.load(
+            using: client,
+            profile: session.deviceProfile,
+            behaviours: session.behaviourCatalog
+        )
+        guard case .ready(let document) = canvas.state else {
+            return XCTFail("the reload after the unlock must read the keymap, got \(canvas.state)")
+        }
+        let base = try XCTUnwrap(document.layer(id: 0))
+        XCTAssertEqual(document.label(forKey: 0, in: base).primary, "Q", "named once the catalogue answered")
+    }
+
+    /// The other side of the boundary: **some** descriptions answering is a usable
+    /// catalogue. The tolerance is kept deliberately — the ids that answered are worth
+    /// drawing, and their ids name their keys — so only "the list named behaviours and not
+    /// one was described" becomes a failure. A keyboard that describes three of fifteen
+    /// is not locked; it has three behaviours this client can show.
+    func testAPartiallyDescribedCatalogueIsAppliedAndIsNotAFailure() async throws {
+        let answered: Set<UInt32> = [0, 1, 7]
+        let linked = await connect(persona: .temper) { transport in
+            InterceptingTransport(wrapping: transport) { request in
+                guard case .behaviors(let behaviors) = request.subsystem,
+                      case .getBehaviorDetails(let details)? = behaviors.requestType,
+                      !answered.contains(details.behaviorID)
+                else { return nil }
+                return StudioReply.error(.rpcNotFound, requestID: request.requestID)
+            }
+        }
+        let session = linked.session
+
+        XCTAssertNil(
+            session.behaviourCatalogFailure,
+            "three descriptions out of fifteen is a partial catalogue, not a refusal"
+        )
+        let catalog = try XCTUnwrap(session.behaviourCatalog)
+        XCTAssertEqual(catalog.metadata.count, 3, "the descriptions that answered, and only those")
+        XCTAssertEqual(catalog.metadata[0]?.displayName, "Key Press")
+        XCTAssertEqual(session.behaviourGeneration, 1)
+
+        // The canvas keeps both halves: the named ones named, the refused ones raw. A
+        // tolerance that dropped the whole catalogue instead would lose the three.
+        let client = try XCTUnwrap(session.studioClient)
+        let canvas = KeymapModel()
+        await canvas.load(using: client, profile: session.deviceProfile, behaviours: catalog)
+        let document = try XCTUnwrap(canvas.document, "the keymap was read: \(canvas.state)")
+        XCTAssertEqual(document.behaviours.count, 3)
+        let base = try XCTUnwrap(document.layer(id: 0))
+        XCTAssertEqual(document.label(forKey: 0, in: base).primary, "Q", "behaviour 0 answered")
+        XCTAssertEqual(document.label(forKey: 10, in: base).secondary, "MT LGUI", "behaviour 7 answered")
+        XCTAssertEqual(document.label(forKey: 30, in: base).primary, "#6", "behaviour 6 was refused, so it stays raw")
+    }
+
+    /// The rule is scoped to its evidence, and these are the two cases it must not touch:
+    /// a keyboard that describes every behaviour gets no failure, and a keyboard with no
+    /// behaviour list at all fails on the **list**, in the list's own words, exactly as it
+    /// did before. Neither is the lock's signature.
+    func testASuppliedCatalogueAndARefusedListAreUnaffectedByTheAllRefusedRule() async throws {
+        // Someone else's keyboard: stock ZMK Studio, upstream behaviours, a name that is
+        // not the Temper's. Every description answers, so nothing about it is a failure.
+        let stock = await connect(persona: .otherKeyboard)
+        XCTAssertEqual(stock.session.phase, .connected)
+        XCTAssertNil(stock.session.behaviourCatalogFailure, "a fully described catalogue is a success")
+        XCTAssertEqual(stock.session.behaviourCatalog?.metadata.count, 15)
+        XCTAssertEqual(stock.session.behaviourGeneration, 1)
+
+        // A keyboard with no behaviours subsystem at all: the list is refused, which is the
+        // `.rpcNotFound` path this client has always had. Nothing was listed, so the
+        // all-refused rule never sees it.
+        let refusing = await connect(persona: .otherKeyboard) { transport in
+            InterceptingTransport(wrapping: transport) { request in
+                guard case .behaviors(let behaviors) = request.subsystem,
+                      case .listAllBehaviors? = behaviors.requestType
+                else { return nil }
+                return StudioReply.error(.rpcNotFound, requestID: request.requestID)
+            }
+        }
+        XCTAssertEqual(refusing.session.behaviourCatalogFailure, .rpcNotFound)
+        XCTAssertEqual(
+            refusing.session.behaviourCatalogFailure?.userFacing(.behaviourList),
+            "This keyboard does not implement the behaviour list, so its keycaps keep raw ids."
+        )
+        XCTAssertNil(refusing.session.behaviourCatalog)
     }
 
     // MARK: - 3. The race: a catalogue that lands during a route's first load

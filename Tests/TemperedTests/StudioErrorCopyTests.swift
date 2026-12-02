@@ -8,10 +8,14 @@ import XCTest
 /// `Sources/Tempered/RPC/StudioError+Copy.swift` gives each **voice** its own
 /// switch — a session that could not start, a route's action, a save, a pool
 /// change, an import's report, a refused behaviour list — and before this file only
-/// `.change(noun:)` was asserted anywhere (`BehavioursModelTests`). The other five
-/// could be rewritten, mistranslated or emptied and the suite stayed green, which is
+/// `.change(noun:)` was asserted anywhere (`BehavioursModelTests`), so the other five
+/// could be rewritten, mistranslated or emptied and the suite stayed green. That is
 /// the wrong way round: these sentences are what a user sees when something went
 /// wrong, and they are quoted in tickets.
+///
+/// All six voices have a table now, and the voices themselves are enumerated through an
+/// exhaustive `switch` (`testEveryPhrasingVoiceIsEnumeratedAndSpeaksInItsOwnWords`), so a
+/// seventh voice cannot be added without one.
 ///
 /// ## Why the strings are written out here
 ///
@@ -313,6 +317,110 @@ final class StudioErrorCopyTests: XCTestCase {
                 "The keyboard answered with something Tempered did not expect, so its keycaps keep raw ids."
             ),
         ])
+    }
+
+    // MARK: - .change(noun:)
+
+    /// A change to a route's **pool** (`CombosModel`, `BehavioursModel`). The noun is the
+    /// pool's name in a sentence, because "does not implement _that_" is the wrong sentence
+    /// for a user who just pressed a Combos control: the failure is about the thing they
+    /// were editing.
+    func testTheChangeVoiceNamesThePoolItCouldNotChange() {
+        assertVoice(.change(noun: "combos"), says: [
+            (
+                .unlockRequired,
+                "The keyboard is locked, so it refused the change. Unlock it and try again."
+            ),
+            (.rpcNotFound, "This keyboard does not implement combos."),
+            (
+                .timedOut(after: .seconds(5)),
+                "The keyboard stopped answering, so the change was not made."
+            ),
+            (
+                .transportClosed,
+                "The link to the keyboard closed before the change was made."
+            ),
+            (
+                .requestTooLarge(bytes: 4096, limit: 512),
+                "The request was larger than this client allows. This is a bug in Tempered, not in your keyboard."
+            ),
+            (
+                .messageDecodeFailed,
+                "The keyboard could not read a request Tempered sent. This is a bug in Tempered."
+            ),
+            (
+                .messageEncodeFailed,
+                "The keyboard could not read a request Tempered sent. This is a bug in Tempered."
+            ),
+            (.generic, "The keyboard failed the request without saying why."),
+            (
+                .unrecognisedErrorCondition(code: 99),
+                "The keyboard reported an error Tempered does not recognise."
+            ),
+            (
+                .unexpectedResponse,
+                "The keyboard answered with something Tempered did not expect, so the change was not made."
+            ),
+        ])
+    }
+
+    /// The other pool's word: the noun is the parameter and lands in the one arm that
+    /// names it. Pinning a single noun could be satisfied by a sentence with "combos"
+    /// hard-coded, which is the mistake this row exists to catch.
+    func testTheChangeVoiceCarriesAnyNounItIsGiven() {
+        XCTAssertEqual(
+            StudioError.rpcNotFound.userFacing(.change(noun: "runtime behaviours")),
+            "This keyboard does not implement runtime behaviours."
+        )
+    }
+
+    // MARK: - The voices themselves
+
+    /// Every voice `Phrasing` has, named through an **exhaustive switch**: adding a case
+    /// to the enum stops this file compiling, so a new voice cannot arrive without a
+    /// table above — the compiler asks the same question a user would, "who is talking
+    /// here?", and refuses to move on until it is answered.
+    ///
+    /// The names are pinned so a voice cannot be renamed or dropped in passing, and the six
+    /// readings of one failure are asserted distinct: a voice added by copying another
+    /// would collapse into it, and the two would then be indistinguishable to a reader.
+    func testEveryPhrasingVoiceIsEnumeratedAndSpeaksInItsOwnWords() {
+        let voices: [StudioError.Phrasing] = [
+            .sessionStart,
+            .action("rename the layer"),
+            .save,
+            .change(noun: "combos"),
+            .archive,
+            .behaviourList,
+        ]
+
+        XCTAssertEqual(
+            voices.map(Self.name(of:)),
+            ["sessionStart", "action", "save", "change(combos)", "archive", "behaviourList"],
+            "one entry per voice, and one table each above"
+        )
+
+        let readings = voices.map { StudioError.rpcNotFound.userFacing($0) }
+        XCTAssertEqual(
+            Set(readings).count,
+            voices.count,
+            "six voices, six readings of the same failure: \(readings)"
+        )
+    }
+
+    /// The exhaustive switch behind `testEveryPhrasingVoiceIsEnumeratedAndSpeaksInItsOwn
+    /// Words`. It is a `switch` and not a `String(describing:)` on purpose: a new case has
+    /// to be named here, which is the only mechanism in Swift that makes "every voice has a
+    /// table" something the compiler checks rather than something a comment promises.
+    private static func name(of voice: StudioError.Phrasing) -> String {
+        switch voice {
+        case .sessionStart: "sessionStart"
+        case .action: "action"
+        case .save: "save"
+        case .change(let noun): "change(\(noun))"
+        case .archive: "archive"
+        case .behaviourList: "behaviourList"
+        }
     }
 
     // MARK: - The protocol's own names

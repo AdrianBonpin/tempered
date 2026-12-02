@@ -194,8 +194,16 @@ final class LockResyncTests: XCTestCase {
         await fixture.clock.fireAll()
         XCTAssertFalse(fixture.session.isLocked)
 
+        // The unlock settles in two rounds, and the poll stops after both: the deferred
+        // probes, then the behaviour metadata the lock refused at connect (one list, one
+        // description per behaviour). Waiting for the second read too, because "the
+        // session has finished with the unlock" is what this test is about — the counter
+        // below must not catch the tail of a round that was still in flight.
         await expectEventually("the deferred probes to settle") {
             fixture.session.capabilities.combos == .supported
+        }
+        await expectEventually("the catalogue the lock refused to be re-read") {
+            fixture.session.behaviourCatalog != nil
         }
         let readsAfterUnlock = await lockReads(fixture)
         XCTAssertEqual(fixture.clock.armedCount, 0, "nothing is armed on an unlocked session")

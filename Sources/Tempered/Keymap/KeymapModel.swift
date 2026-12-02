@@ -81,6 +81,26 @@ final class KeymapModel {
     /// with) come from one decision made once, at connect.
     private(set) var deviceProfile: DeviceProfile?
 
+    // MARK: - Quick-assign's VoiceOver pass (ticket 22)
+
+    /// The last step quick-assign took, for the canvas to announce and to put focus
+    /// back on the canvas at the end of a walk (`KeymapAdvance`).
+    ///
+    /// Kept here rather than in the view because it is a fact about the selection
+    /// this model owns: the write, the selection and the advance are one operation,
+    /// and a view that recomputed the step from two states would announce a step the
+    /// wire never took.
+    private(set) var lastAdvance: KeymapAdvance?
+
+    /// Bumped by every walk step, so the canvas can act once per step.
+    private var advanceToken = 0
+
+    /// Bumped when the canvas's VoiceOver "Assign a behaviour" action asks the
+    /// Behaviour Picker to take focus. A token rather than a flag: a flag has to be
+    /// reset by the reader, and a reader that is not on screen yet would lose the
+    /// request (or, worse, re-take focus later when it reappears).
+    private(set) var pickerFocusRequest = 0
+
     /// The task noticing the link close under the session.
     private var disconnectObserver: Task<Void, Never>?
 
@@ -146,6 +166,7 @@ final class KeymapModel {
         writeFailure = nil
         layerFailure = nil
         isWriting = false
+        lastAdvance = nil
         undoStack.clear()
         disconnectObserver?.cancel()
         disconnectObserver = nil
@@ -188,6 +209,21 @@ final class KeymapModel {
         }
         guard let layer = activeLayer, position >= 0, position < layer.bindings.count else { return }
         selectedKey = position
+    }
+
+    /// The canvas's VoiceOver **"Assign a behaviour"** action, in one place: select
+    /// the key, then ask the Behaviour Picker to take focus so the behaviour rows are
+    /// one gesture away.
+    ///
+    /// The selection and the focus request are one operation on purpose. Selecting
+    /// without asking for focus would leave a screen-reader user on a keycap with a
+    /// picker that appeared somewhere else; asking for focus without selecting would
+    /// put them in a picker for no key. A position the layer does not have does
+    /// neither.
+    func beginAssign(at position: Int) {
+        guard let layer = activeLayer, position >= 0, position < layer.bindings.count else { return }
+        select(key: position)
+        pickerFocusRequest &+= 1
     }
 
     /// Keeps the selection legal after the document is replaced.
@@ -600,9 +636,15 @@ final class KeymapModel {
     }
 
     /// One step along the layout's row order. The walk stops at the end of the
-    /// layout — `nil` clears the selection, which closes the picker.
+    /// layout — `nil` clears the selection, which closes the picker — and the step is
+    /// published (`lastAdvance`) so the canvas can announce it and, at the end, put
+    /// VoiceOver's focus back on the key it wrote instead of letting it fall on the
+    /// window.
     private func advance(from position: Int) {
-        select(key: rowOrder.position(after: position))
+        let next = rowOrder.position(after: position)
+        select(key: next)
+        advanceToken &+= 1
+        lastAdvance = KeymapAdvance(from: position, to: next, token: advanceToken)
     }
 
     /// Puts the selection on the key an undo or redo changed.

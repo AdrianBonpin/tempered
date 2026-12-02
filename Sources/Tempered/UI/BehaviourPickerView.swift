@@ -38,6 +38,19 @@ struct BehaviourPickerPanel: View {
     @State private var query = ""
     @Environment(\.temperTheme) private var theme
 
+    /// VoiceOver's cursor on the search field.
+    ///
+    /// Set when the canvas's **"Assign a behaviour"** action asked for it
+    /// (`KeymapModel.pickerFocusRequest`): the gesture that starts an assign has to
+    /// land the user where the choices are, or it is a gesture that opens a panel
+    /// somewhere else. A plain selection never sets it.
+    @AccessibilityFocusState private var isSearchFocused: Bool
+
+    /// The focus request this panel has already honoured, so a request made while the
+    /// panel was off screen is honoured on the appearance that follows it, and one
+    /// made twice is honoured twice rather than absorbed by a stale `true`.
+    @State private var honouredFocusRequest = 0
+
     /// The panel's height, fixed: an editor whose picker grew with its list would
     /// squeeze the canvas out of the window's minimum height. The list scrolls
     /// inside this, so every behaviour stays reachable.
@@ -65,6 +78,16 @@ struct BehaviourPickerPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("picker")
         .accessibilityLabel(Text("Behaviour Picker"))
+        .onAppear { honourFocusRequest() }
+        .onChange(of: model.pickerFocusRequest) { _, _ in honourFocusRequest() }
+    }
+
+    /// Takes VoiceOver's focus to the search field if, and only if, a request is
+    /// outstanding.
+    private func honourFocusRequest() {
+        guard model.pickerFocusRequest != honouredFocusRequest else { return }
+        honouredFocusRequest = model.pickerFocusRequest
+        isSearchFocused = true
     }
 
     // MARK: - Header
@@ -107,6 +130,7 @@ struct BehaviourPickerPanel: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .accessibilityIdentifier("picker.phrase")
+                    .help(phrase)
             }
 
             Spacer(minLength: 8)
@@ -120,11 +144,16 @@ struct BehaviourPickerPanel: View {
                 }
                 .accessibilityIdentifier("picker.write.inflight")
             } else if let failure = model.writeFailure {
+                // A refusal is the one sentence in this header a user must not lose,
+                // so it wraps to two lines before it truncates, and the tooltip carries
+                // the whole of it.
                 Text(failure)
                     .temperMicro()
                     .foregroundStyle(theme.color(.textMuted))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("picker.write.failure")
+                    .help(failure)
             }
 
             Button("Done") {
@@ -162,6 +191,7 @@ struct BehaviourPickerPanel: View {
                 .tint(theme.color(.accent))
                 .accessibilityIdentifier("picker.search")
                 .accessibilityLabel(Text("Search behaviours by name"))
+                .accessibilityFocused($isSearchFocused)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
@@ -238,7 +268,11 @@ struct BehaviourPickerPanel: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("picker.behaviour.\(entry.id)")
         .accessibilityLabel(Text(entry.displayName))
-        .help("Bind \(entry.displayName) to this key")
+        // What the row needs beyond its name — the parameter cells it will ask for —
+        // rides in the tooltip and the hint: the row is one line tall, and the list
+        // must stay scannable.
+        .accessibilityHint(Text("Binds \(entry.displayName) to the selected key, then moves to the next key."))
+        .help(behaviourTip(entry))
     }
 
     /// How many cells the behaviour takes, in the keyboard's own names, so a row
@@ -248,6 +282,14 @@ struct BehaviourPickerPanel: View {
             .map { $0.name }
             .filter { !$0.isEmpty }
             .joined(separator: " + ")
+    }
+
+    /// The row's tooltip: the whole assignment, including the parameter summary the
+    /// row can only truncate.
+    private func behaviourTip(_ entry: BehaviourCatalog.Entry) -> String {
+        let summary = parameterSummary(entry)
+        guard !summary.isEmpty else { return "Bind \(entry.displayName) to this key" }
+        return "Bind \(entry.displayName) to this key (parameters: \(summary))"
     }
 
     // MARK: - Parameters

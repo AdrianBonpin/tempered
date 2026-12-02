@@ -52,12 +52,16 @@ struct UnsavedChangesBar: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .accessibilityIdentifier("unsaved.summary")
+                // The bar is one strip tall, so the summary truncates on a narrow
+                // window; the tooltip and the element's value both carry it whole.
+                .help(changes.summary)
 
             Text("· in the keyboard's RAM, not its NVS")
                 .temperMicro()
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .accessibilityIdentifier("unsaved.detail")
+                .help("These changes are in the keyboard's RAM, not its NVS, so they will not survive a power cycle until they are saved.")
 
             Spacer(minLength: 8)
 

@@ -47,10 +47,12 @@ enum BindingLabel {
               let descriptor = behaviours[UInt32(binding.behaviorID)]
         else {
             let unknown = "#\(binding.behaviorID)"
+            let spoken = "unknown behaviour \(binding.behaviorID)"
             return KeycapLabel(
                 primary: unknown,
                 secondary: nil,
-                accessibility: "Key \(position), unknown behaviour \(binding.behaviorID)"
+                spokenBinding: spoken,
+                accessibility: "Key \(position), \(spoken)"
             )
         }
 
@@ -93,13 +95,18 @@ enum BindingLabel {
             }
         }
 
-        var spoken = "Key \(position), \(primary)"
+        var spoken = primary
         if let secondary {
             spoken += ", \(secondary)"
         }
         spoken += ", \(descriptor.displayName)"
 
-        return KeycapLabel(primary: primary, secondary: secondary, accessibility: spoken)
+        return KeycapLabel(
+            primary: primary,
+            secondary: secondary,
+            spokenBinding: spoken,
+            accessibility: "Key \(position), \(spoken)"
+        )
     }
 
     /// One parameter, rendered by the kind the device declared for it.
@@ -149,6 +156,15 @@ enum BindingLabel {
 }
 
 /// One keycap's label, ready to draw and to speak.
+///
+/// Two spoken forms, because a screen reader announces a key twice on purpose: the
+/// **identity** and the **binding**. Ticket 22 puts them on the two attributes they
+/// belong on — `spokenBinding` is the keycap element's `accessibilityValue`, and the
+/// identity is its label (`KeycapAccessibility`) — so a write that relabels a key
+/// changes what VoiceOver reads as its state, not what it reads as its name.
+/// `accessibility` keeps both in one sentence for the places that need one line on an
+/// element that is not the keycap: the canvas footer's selection read-out, and the
+/// model's `selectedKeySummary`.
 struct KeycapLabel: Equatable, Sendable {
     /// The big line: what the key does.
     let primary: String
@@ -156,7 +172,10 @@ struct KeycapLabel: Equatable, Sendable {
     /// The small line above it: how it does it, when there is more to say.
     let secondary: String?
 
-    /// The whole label in words, for the keycap's accessibility element.
+    /// The binding in words, without the key's identity: `Q, KP, Key Press`.
+    let spokenBinding: String
+
+    /// The identity and the binding in one sentence: `Key 0, Q, KP, Key Press`.
     let accessibility: String
 }
 

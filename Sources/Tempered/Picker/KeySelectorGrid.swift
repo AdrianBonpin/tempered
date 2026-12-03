@@ -107,19 +107,44 @@ enum KeySelectorGridMetrics {
     /// - **List** is 820 × 620, which is twelve squares of about 60 points across and six
     ///   rows in view: a group like Letters or the keypad reads at a glance instead of being
     ///   scrolled through.
-    /// - **Keyboard** is 900 × 520. The drawn board is a fixed 651 × 210 (its unit is 24
-    ///   points, `KeySelectorKeyboardView`), so a 660-point sheet left a third of itself
-    ///   empty under the board. 900 keeps it a picker rather than a popover, and the board
-    ///   is centred in the width it draws in, so the slack is air rather than a hole on one
-    ///   side.
+    /// - **Keyboard** is `keyboardSheetSize`: a picker's width, and exactly the height the board
+    ///   needs at that width. The board is drawn at whatever scale fills the room it is given
+    ///   (`KeySelectorKeyboardMetrics`), so the sheet follows the drawing instead of a fixed box —
+    ///   a fixed 900 × 520 sheet left a third of itself empty under a 648-point board, which is the
+    ///   owner's note.
     ///
     /// Both fit the smallest supported screen with room for the menu bar and the dock
     /// (`smallestScreen`, `screenMargin`), which a test holds them to.
     static func sheetSize(for mode: KeySelectorViewMode) -> CGSize {
         switch mode {
         case .list: CGSize(width: 820, height: 620)
-        case .keyboard: CGSize(width: 900, height: 520)
+        case .keyboard: keyboardSheetSize
         }
+    }
+
+    /// The Keyboard mode's width: a picker that still fits inside the app's own window, because a
+    /// sheet wider than its window overhangs it. The board is scaled to fill the content width this
+    /// leaves (the width less the sheet's 18-point padding twice).
+    static let keyboardWidth: Double = 1000
+
+    /// Everything in the Keyboard sheet that is not the board or its note: the sheet's 18-point
+    /// padding twice, the four 10-point gaps between its five stacked pieces, the header row, the
+    /// search field, the hairline and the footer line. Measured once, so a change to the sheet's
+    /// chrome shows up as a mismatched board rather than as a sheet that clips its last key — a
+    /// test compares this against the board's own size. Being a couple of points short would only
+    /// make the board a hair smaller than it could be (it fits the room it is given, never more).
+    static let keyboardChromeHeight: Double = 134
+
+    /// The Keyboard sheet: the width above, and the height its board — plus the note under it — 
+    /// actually needs at that width.
+    static var keyboardSheetSize: CGSize {
+        let content = keyboardWidth - 36
+        let scale = KeySelectorKeyboardMetrics.scale(
+            fitting: CGSize(width: content, height: .infinity)
+        )
+        let board = KeySelectorKeyboardMetrics.size(atScale: scale)
+        let height = keyboardChromeHeight + board.height + KeySelectorKeyboardMetrics.noteBand
+        return CGSize(width: keyboardWidth, height: height.rounded(.up))
     }
 
     /// How many squares fit across `width`: as many as fit at the smallest square, and

@@ -31,6 +31,16 @@ import SwiftUI
 /// press Return" finds a key on the board exactly as it does in the list. Nothing on
 /// the screen says the geometry came from the keyboard: it is a reference layout, and
 /// the note under the board says so (`keyselector.keyboard.note`).
+///
+/// ## The board fills the sheet it is in
+///
+/// The board is authored in key units (`KeySelectorKeyboardLayout`) and drawn **at the scale
+/// that fills the room the sheet gives it** (`KeySelectorKeyboardMetrics`): the size it was
+/// drawn at used to be a constant, so a 648-point board sat in a 900-point sheet with a band of
+/// empty panel under it (the owner's note). Now every key, gap and spacing is one scale times
+/// its design value, so the board grows as one drawing and no key changes shape relative to
+/// another, and the sheet's height is derived from the board rather than a box the board had to
+/// live inside (`KeySelectorGridMetrics.sheetSize(for:)`).
 struct KeySelectorKeyboardView: View {
     /// The modal's model: the offering, the search, and the mode.
     let model: KeySelectorModel
@@ -50,62 +60,86 @@ struct KeySelectorKeyboardView: View {
 
     @Environment(\.temperTheme) private var theme
 
-    /// One key unit's width in points. The layout is authored in units, so the whole
-    /// board scales from this one number and nothing but row order and widths is
-    /// geometry. 24 is the size at which the widest row (the main block's 15 units)
-    /// fits the sheet without scrolling at the app's own type scale.
-    private static let unit: Double = 24
-
-    /// The gap between neighbouring keys, and between rows.
-    private static let keyGap: Double = 3
+    /// The gap between the board and the note under it. The note is a caption, so it does not
+    /// scale with the board — which is what `KeySelectorKeyboardMetrics.noteBand` reserves.
+    private static let noteGap: Double = 8
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            row(KeySelectorKeyboardLayout.mediaStrip)
+        GeometryReader { proxy in
+            // The room the board is fitted into is the sheet's less the note's band: the note is
+            // one line of micro copy whatever the board's scale is.
+            let room = CGSize(
+                width: proxy.size.width,
+                height: max(0, proxy.size.height - KeySelectorKeyboardMetrics.noteBand)
+            )
+            let scale = KeySelectorKeyboardMetrics.scale(fitting: room)
+            let size = KeySelectorKeyboardMetrics.size(atScale: scale)
 
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(KeySelectorKeyboardLayout.blocks) { block in
-                    VStack(alignment: .leading, spacing: Self.keyGap) {
-                        ForEach(block.rows) { row($0) }
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(Text("\(block.title) keys"))
-                }
+            VStack(alignment: .leading, spacing: Self.noteGap) {
+                board(atScale: scale)
+                    .frame(width: size.width, height: size.height, alignment: .topLeading)
+
+                note
             }
-
-            note
+            // The block is exactly as wide as the board, so the note's sentence starts at the
+            // board's left edge rather than at the sheet's — and the block is then centred in
+            // whatever room is left, which at the sheet's own size is nothing at all.
+            .frame(width: size.width, height: proxy.size.height, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
-        // Centred as a block in the sheet's width: the board is a fixed 651 points and the
-        // Keyboard sheet is wider than that, so a leading-aligned board would leave the
-        // slack as one wall of empty panel on its right. Its own rows still read from the
-        // left, and the note keeps its sentence against the left edge of the block.
-        .frame(maxWidth: .infinity, alignment: .center)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("keyselector.keyboard")
         .accessibilityLabel(Text("Drawn keyboard"))
     }
 
+    // MARK: - The board
+
+    /// The board at `scale`: every key, gap and spacing is that scale times its design value, so
+    /// the whole drawing grows together and no key changes shape relative to another.
+    ///
+    /// The labels do not scale with it. A keycap's label is type, and the app's type scale is the
+    /// one every other surface is set in; the board is a picture of a keyboard, and its labels
+    /// are the same size as the keycap's beside them in the grid.
+    private func board(atScale scale: Double) -> some View {
+        let unit = KeySelectorKeyboardMetrics.designUnit * scale
+        let gap = KeySelectorKeyboardMetrics.designGap * scale
+
+        return VStack(alignment: .leading, spacing: KeySelectorKeyboardMetrics.rowGap * scale) {
+            row(KeySelectorKeyboardLayout.mediaStrip, unit: unit, gap: gap)
+
+            HStack(alignment: .top, spacing: KeySelectorKeyboardMetrics.blockGap * scale) {
+                ForEach(KeySelectorKeyboardLayout.blocks) { block in
+                    VStack(alignment: .leading, spacing: gap) {
+                        ForEach(block.rows) { row($0, unit: unit, gap: gap) }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Text("\(block.title) keys"))
+                }
+            }
+        }
+    }
+
     // MARK: - Rows and keys
 
-    private func row(_ row: KeySelectorKeyboardLayout.Row) -> some View {
-        HStack(spacing: Self.keyGap) {
+    private func row(_ row: KeySelectorKeyboardLayout.Row, unit: Double, gap: Double) -> some View {
+        HStack(spacing: gap) {
             if row.leadingGap > 0 {
                 Color.clear
-                    .frame(width: row.leadingGap * Self.unit, height: Self.unit)
+                    .frame(width: row.leadingGap * unit, height: unit)
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
             }
             ForEach(row.keys) { key in
-                keycap(key)
+                keycap(key, unit: unit, gap: gap)
             }
         }
     }
 
     /// One key: its catalogue spelling, live or disabled, marked when it is the
     /// binding's current keycode or the arrow cursor's.
-    private func keycap(_ key: KeySelectorKeyboardLayout.Key) -> some View {
+    private func keycap(_ key: KeySelectorKeyboardLayout.Key, unit: Double, gap: Double) -> some View {
         let state = model.drawnKeyState(for: key)
-        let width = max(key.width * Self.unit + (key.width - 1) * Self.keyGap, Self.unit)
+        let width = max(key.width * unit + (key.width - 1) * gap, unit)
         let isFictional: Bool = {
             if case .fictional = state { return true }
             return false
@@ -133,7 +167,7 @@ struct KeySelectorKeyboardView: View {
                 // key at all: a key the app cannot spell is not a key. A test pins
                 // that the shipped layout has none of these.
                 Color.clear
-                    .frame(width: width, height: Self.unit)
+                    .frame(width: width, height: unit)
             } else {
                 Text(title)
                     .temperTechnical(
@@ -143,7 +177,7 @@ struct KeySelectorKeyboardView: View {
                     .foregroundStyle(theme.color(isPickable ? .text : .textMuted))
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .frame(width: width, height: Self.unit)
+                    .frame(width: width, height: unit)
                     .background {
                         RoundedRectangle(cornerRadius: theme.radius(.input), style: .continuous)
                             .fill(theme.color(isPickable ? .surfaceRaised : .surface))

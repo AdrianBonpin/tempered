@@ -71,6 +71,11 @@ struct KeySelectorKeyboardView: View {
 
             note
         }
+        // Centred as a block in the sheet's width: the board is a fixed 651 points and the
+        // Keyboard sheet is wider than that, so a leading-aligned board would leave the
+        // slack as one wall of empty panel on its right. Its own rows still read from the
+        // left, and the note keeps its sentence against the left edge of the block.
+        .frame(maxWidth: .infinity, alignment: .center)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("keyselector.keyboard")
         .accessibilityLabel(Text("Drawn keyboard"))

@@ -31,6 +31,13 @@ final class KeySelectorUITests: XCTestCase {
 
     /// Opens Demo Mode, selects key 0 (`&kp Q`), and returns the app with the
     /// Behaviour Picker on screen.
+    /// A static text's string on macOS: SwiftUI publishes a `Text`'s string as the
+    /// element's accessibility *value*, not its label.
+    @MainActor
+    private func string(_ element: XCUIElement) -> String {
+        (element.value as? String) ?? element.label
+    }
+
     @MainActor
     private func startOnThePicker() -> XCUIApplication {
         let app = XCUIApplication.demo("temper")
@@ -83,6 +90,27 @@ final class KeySelectorUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["keyselector.group.Letters"].exists)
         XCTAssertTrue(app.buttons["keyselector.option.0x04"].exists, "`A` is offered under Letters")
 
+        // The list is a grid of keycap squares now, not a column of rows: `A` and `J` are
+        // twice as far apart horizontally as they are vertically (they are both in the
+        // letters' first row), and one square is as tall as it is wide.
+        let letterA = app.buttons["keyselector.option.0x04"]
+        let letterJ = app.buttons["keyselector.option.0x0D"]
+        XCTAssertTrue(waitUntilExists(letterJ, timeout: 10), "`J` is offered too")
+        XCTAssertEqual(
+            letterA.frame.minY, letterJ.frame.minY, accuracy: 1,
+            "A and J are in one row of the grid"
+        )
+        XCTAssertGreaterThan(
+            letterJ.frame.minX - letterA.frame.minX, 200,
+            "J is nine squares to the right of A, not the next row of a list"
+        )
+        XCTAssertEqual(letterA.frame.width, letterA.frame.height, accuracy: 1, "a keycap is a square")
+
+        // The line under the grid describes the binding until something is pointed at.
+        let detail = app.staticTexts["keyselector.detail"]
+        XCTAssertTrue(waitUntilExists(detail, timeout: 10), "the grid explains what it is showing")
+        XCTAssertEqual(string(detail), "Q · Letters", "at rest the line describes the keycode the key holds")
+
         // Criterion 3: `cmd` is the word a Mac keymap owner knows, and it finds LGUI —
         // while a keycode that is not a match leaves the list. The row is announced in
         // both of its spellings, which is what VoiceOver reads.
@@ -101,6 +129,16 @@ final class KeySelectorUITests: XCTestCase {
             app.buttons["keyselector.option.0xE3"].label,
             "⌘",
             "a row is drawn and announced in the document's convention — macOS glyphs by default"
+        )
+
+        // Hovering a square explains it in the line under the grid — after a search, which is
+        // exactly where it matters: a tooltip is late, and a keyboard user never sees one.
+        // The pointer is tracked by `KeySelectorPointerOverlay` because SwiftUI's own hover
+        // stops delivering once this field has been typed into.
+        app.buttons["keyselector.option.0xE3"].hover()
+        XCTAssertTrue(
+            waitUntilValue(detail, is: "⌘ · Modifiers"),
+            "hovering a square names the key, its spelling and its group: got \(string(detail))"
         )
 
         // Criterion 4 and 6: Return in the search field picks the first match — the
@@ -140,6 +178,11 @@ final class KeySelectorUITests: XCTestCase {
 
         let playPause = app.buttons["keyselector.option.0xE8"]
         XCTAssertTrue(waitUntilExists(playPause, timeout: 10), "`play` finds the Play/Pause keycode")
+        playPause.hover()
+        XCTAssertTrue(
+            waitUntilValue(detail, is: "Play/Pause · Media"),
+            "the square under the pointer is the one the line describes: got \(string(detail))"
+        )
         playPause.click()
 
         XCTAssertTrue(

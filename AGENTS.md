@@ -196,7 +196,7 @@ Consequences worth remembering:
   real keyboard, and note that the Keyboard Test is deliberately outside this list:
   Demo Mode has no HID device, so its coverage — including capture, which never
   installs a real tap in a test — is unit tests behind the injectable HID and
-  event-tap seams. There are **ten critical flows**, named in
+  event-tap seams. There are **eleven critical flows**, named in
   `Tests/TemperedUITests/CriticalFlows.swift`, which resolves each to the one test
   that proves it (`scripts/lint.sh` fails the gate if a named test is renamed or
   deleted, so a flow cannot quietly retire):
@@ -216,7 +216,12 @@ Consequences worth remembering:
   9. profiles: create from a session, apply, refuse on mismatch;
   10. the first-run onboarding — Welcome → the Input Monitoring step → the Accessibility step →
       Ready → Skip → the connect screen, launched with `--ui-test-onboarding` so a test never
-      records a completion on the Mac it runs on.
+      records a completion on the Mac it runs on;
+  11. a behaviour's fixed choices — the grid of squares, the write a pick makes and its ⌘Z, and
+      the profile argument that choosing `BT_SEL` reveals beside it. It runs on the CTL layer,
+      whose keys carry `&bt`, and it is the one flow that depends on the Synthetic Temper
+      describing an **enumeration**: `&bt` reports the two alternative parameter sets the
+      firmware does, so the sheet is reachable in Demo Mode at all.
 - App launch dominates the suite's cost, so a test that needs nothing from the
   connect screen launches with `XCUIApplication.demo("temper")` — the app's
   `--ui-test-demo <persona-id>` argument (`Sources/Tempered/App/UITestLaunch.swift`),

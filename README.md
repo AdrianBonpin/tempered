@@ -497,7 +497,7 @@ The suite is organised around one public interface per significant module:
 | Keycode catalogue | Completeness against ZMK's published keycode list, modifier-wrapped decoding, page-aware bare ids, the unknown-usage fallback, and the search aliases |
 | Battery decisions | Every Battery Service instance kept distinct, the two honest absences, the `0%` ambiguity, and the gate that no read exists outside a live Bluetooth session |
 | Keyboard Test decisions | Consent, scoping, capture, glow, inferred layers and unobservable bindings — every verdict driven with the HID driver absent |
-| XCUITest | The joined-up UI: the ten flows in `Tests/TemperedUITests/CriticalFlows.swift` (see [AGENTS.md](AGENTS.md#xcuitest-needs-a-gui-login-session)) |
+| XCUITest | The joined-up UI: the eleven flows in `Tests/TemperedUITests/CriticalFlows.swift` (see [AGENTS.md](AGENTS.md#xcuitest-needs-a-gui-login-session)) |
 
 Expected values are derived independently — golden frames from the documented
 grammar, persona scripts, round-tripped documents — rather than from mocks of

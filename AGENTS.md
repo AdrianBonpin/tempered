@@ -16,11 +16,13 @@ and a spec disagree, the spec wins.
 | [ADR 0003](docs/adr/0003-profiles-stored-app-side.md) | Profiles are app-stored data, and never the keyboard's live state |
 | [ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md) | Battery and the Keyboard Test read platform channels, under honest-degradation rules |
 | [ADR 0005](docs/adr/0005-offline-import-consequence-retired.md) | ADR 0003's decision stands; its "offline import" consequence is retired, because the file actions live in a session |
+| [ADR 0006](docs/adr/0006-first-run-permission-onboarding.md) | Input Monitoring is offered once at first run, and the Settings pane gains a Permissions section — without becoming a gate, a second preference or a launch-time ask |
 | [Design tokens](docs/design-tokens.md) | The token table with its gridline sources, the font fallbacks, and the generated app icon |
 | [v1 spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md) | Problem, solution, constraints, testing seams, open questions |
 | [v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md) | Profiles, Settings, battery, the Keyboard Test, and the editor's rough edges |
 | [v1 tickets](docs/tickets/tempered-native-client/README.md) | The v1 build order and per-ticket scope |
 | [v2 tickets](docs/tickets/tempered-v2/README.md) | The v2 build order and per-ticket scope |
+| [Onboarding tickets](docs/tickets/onboarding-permissions/README.md) | The first-run flow and the Settings Permissions section |
 
 Naming: the application is **Tempered**. `zmk-studio-native` is a retired working
 title — do not reintroduce it in code, docs, bundles, or commit messages. The
@@ -189,12 +191,13 @@ Consequences worth remembering:
 - XCUITest targets Demo Mode, not hardware. Never add a UI test that requires a
   real keyboard, and note that the Keyboard Test is deliberately outside this list:
   Demo Mode has no HID device, so its coverage is unit tests behind the injectable
-  HID seam. There are **nine critical flows**, named in
+  HID seam. There are **ten critical flows**, named in
   `Tests/TemperedUITests/CriticalFlows.swift`, which resolves each to the one test
   that proves it (`scripts/lint.sh` fails the gate if a named test is renamed or
   deleted, so a flow cannot quietly retire):
-  1. connect to Demo Mode — the connect screen's own button, the one flow that may
-     not use `--ui-test-demo`;
+  1. connect to Demo Mode — the connect screen's own button, pressed on a launch that
+     started no session. Flow 10 also may not use `--ui-test-demo` (the first-run flow
+     covers the connect screen) and launches with `--ui-test-onboarding` instead;
   2. quick-assign and auto-advance;
   3. combo add and edit;
   4. the unsaved-changes flow;
@@ -205,13 +208,18 @@ Consequences worth remembering:
   7. the Key Selector (open, search, pick);
   8. the settings scene — switching the modifier convention relabels the keycaps
      live;
-  9. profiles: create from a session, apply, refuse on mismatch.
+  9. profiles: create from a session, apply, refuse on mismatch;
+  10. the first-run onboarding — Welcome → the Input Monitoring step → Skip → the connect
+      screen, launched with `--ui-test-onboarding` so a test never records a completion on
+      the Mac it runs on.
 - App launch dominates the suite's cost, so a test that needs nothing from the
   connect screen launches with `XCUIApplication.demo("temper")` — the app's
   `--ui-test-demo <persona-id>` argument (`Sources/Tempered/App/UITestLaunch.swift`),
   which starts the same `EditorSession.startDemo` the connect screen's button
   starts. It is inert without the argument, so a test that asserts the connect
-  screen uses a plain `launch()` and no arguments. Waits go through
+  screen launches with `--ui-test-skip-onboarding` and no `--ui-test-demo`: the flag only
+  suppresses the first-run sheet, so the screen and its own controls are the ones a person
+  sees after finishing it. Waits go through
   `UITestSupport`'s poll helpers rather than `waitForExistence`, which costs a
   second even when the element is already there.
 - A run that times out waiting for an element that is plainly on screen is

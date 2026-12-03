@@ -40,6 +40,12 @@ struct KeyTestState: Equatable, Sendable {
     /// How the observation is going.
     var capture: KeyTestCaptureState = .idle
 
+    /// How **capture mode** is going: the optional event tap that holds keys back from the
+    /// app behind the window. Distinct from `capture`, which is the observer reading the
+    /// keyboard's own HID interface (ADR 0007 names the difference: one reads, one holds
+    /// back). It is a value so every transition is a unit test without a tap or a TCC.
+    var captureMode = KeyTestCaptureMachine()
+
     /// The usages currently down, in press order.
     var pressed: [KeyTestUsage] = []
 
@@ -74,6 +80,9 @@ struct KeyTestState: Equatable, Sendable {
                 // test stopped.
                 pressed = []
             }
+            // Capture mode is offered only while a keyboard is watched, and it ends when
+            // the observation does (the test closing, the session ending, a seized device).
+            captureMode.apply(capture.isObserving ? .observationStarted : .observationEnded)
 
         case .pressed(let usages):
             pressed = usages
@@ -92,6 +101,11 @@ struct KeyTestState: Equatable, Sendable {
     /// Records that the request was made. The answer still arrives as `.access`.
     mutating func requestedAccess() {
         hasRequestedAccess = true
+    }
+
+    /// Folds one capture-mode event into the machine beside the observation.
+    mutating func apply(_ event: KeyTestCaptureEvent) {
+        captureMode.apply(event)
     }
 
     /// Pins the layer to look at. `nil` returns to the keymap's own first layer.

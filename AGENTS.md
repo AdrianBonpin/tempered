@@ -76,14 +76,17 @@ Notes:
   there *and* in `.github/workflows/ci.yml`, which runs the individual scripts
   rather than `check.sh` so each stage keeps its own name in the CI log; the two
   are kept stage for stage. Do not weaken a stage to make CI green.
-  The lint stage is not a style pass: it runs **six source guards**, each a grep
+  The lint stage is not a style pass: it runs **seven source guards**, each a grep
   or awk over source that a test bundle could not make. In order: the Frame codec
   imports nothing; no file under `Tests/` reads the checkout; every
   `CriticalFlows` entry resolves to a test method that exists, and no two entries
   claim the same number; the Key Selector's
   drawn keyboard records its provenance and reads no firmware layout; no test
-  class declares the same `func test…` name twice; and the Keyboard Test never
-  names `kIOHIDOptionsTypeSeizeDevice` and its decision files import no IOKit.
+  class declares the same `func test…` name twice; the Keyboard Test never
+  names `kIOHIDOptionsTypeSeizeDevice` and its decision files import no platform
+  framework; and exactly one production file creates the keyboard event tap
+  (`CoreGraphicsEventTap.swift`) — the guard also fails if that file loses the
+  call, so capture cannot be deleted by accident and leave a green rule behind.
   Each rule carries its reason above it in `scripts/lint.sh` — read that before
   changing one.
 - Generated artefacts — `Tempered.xcodeproj`, `build/`, `DerivedData`, `.pb.swift`
@@ -138,9 +141,9 @@ Tests may read the built product through `Bundle.main` (it lives in DerivedData,
 outside any protected folder) and nothing else: no `#filePath`, no
 `FileManager`, no `contentsOf:`. A guard that needs the source text as text
 belongs in `scripts/lint.sh`, where the grep runs as your shell and needs no
-folder consent. `scripts/lint.sh` enforces that rule and five others — the six
+folder consent. `scripts/lint.sh` enforces that rule and six others — the seven
 stages are listed under the gate above — including the Frame codec importing
-nothing at all.
+nothing at all, and the one production file the event tap may live in.
 
 **Test runs are serialised machine-wide.** Every worktree builds an app with the
 same bundle id (`com.adrianbonpin.tempered`), so two `xcodebuild test` runs at
@@ -190,8 +193,9 @@ Consequences worth remembering:
   **That viability is settled below, and it is not "no".**
 - XCUITest targets Demo Mode, not hardware. Never add a UI test that requires a
   real keyboard, and note that the Keyboard Test is deliberately outside this list:
-  Demo Mode has no HID device, so its coverage is unit tests behind the injectable
-  HID seam. There are **ten critical flows**, named in
+  Demo Mode has no HID device, so its coverage — including capture, which never
+  installs a real tap in a test — is unit tests behind the injectable HID and
+  event-tap seams. There are **ten critical flows**, named in
   `Tests/TemperedUITests/CriticalFlows.swift`, which resolves each to the one test
   that proves it (`scripts/lint.sh` fails the gate if a named test is renamed or
   deleted, so a flow cannot quietly retire):
@@ -209,9 +213,9 @@ Consequences worth remembering:
   8. the settings scene — switching the modifier convention relabels the keycaps
      live;
   9. profiles: create from a session, apply, refuse on mismatch;
-  10. the first-run onboarding — Welcome → the Input Monitoring step → Skip → the connect
-      screen, launched with `--ui-test-onboarding` so a test never records a completion on
-      the Mac it runs on.
+  10. the first-run onboarding — Welcome → the Input Monitoring step → the Accessibility step →
+      Ready → Skip → the connect screen, launched with `--ui-test-onboarding` so a test never
+      records a completion on the Mac it runs on.
 - App launch dominates the suite's cost, so a test that needs nothing from the
   connect screen launches with `XCUIApplication.demo("temper")` — the app's
   `--ui-test-demo <persona-id>` argument (`Sources/Tempered/App/UITestLaunch.swift`),
@@ -319,13 +323,25 @@ quibble.
   drift; the protocol messages are regenerated from pinned protos; and the Key
   Selector's drawn keyboard is the opposite case, authored data whose provenance
   note says so — never presented as firmware geometry.
-- **Input Monitoring is a consent asked in context, never an entitlement.** The
-  Keyboard Test asks for `kTCCServiceListenEvent` only when its route opens,
-  pre-flighted, with a path to System Settings — never at launch and never at
-  connect. Tempered keeps no entitlement for it (the entitlement set stays empty,
-  as the Releases section says), and the test observes: it never seizes a device,
-  never captures device-blind, and its decision files import no IOKit — a lint
-  stage, not a convention.
+- **Permissions are consents asked in context, never entitlements.** The
+  Keyboard Test asks for `kTCCServiceListenEvent` (Input Monitoring) when its
+  route opens, and for Accessibility when a person starts capture there —
+  pre-flighted, with a path to System Settings, never at launch and never at
+  connect. Tempered keeps no entitlement for either (the entitlement set stays
+  empty, as the Releases section says), and the test observes: it never seizes a
+  device, and its decision files import no IOKit or Core Graphics — a lint stage,
+  not a convention.
+- **Capture is scoped in time, not by device.** The Keyboard Test's optional
+  capture is a modifying event tap in front of the focused app, and macOS reports
+  no per-device attribution for one, so while it is on it holds keys back from
+  **every** keyboard on the Mac — the surface says so, beside the name of the
+  keyboard being tested. It is off by default, off whenever the test is not open,
+  and never on while another app is frontmost. Every escape releases it: the
+  visible Stop control, window deactivation, the test closing, the session
+  ending, app termination, macOS disabling the tap, and the always-passed chord
+  ⌃⌥⌘⎋. A tap that cannot install leaves the test observer-only and says why; it
+  is never silently re-armed. Only `CoreGraphicsEventTap` may create a tap
+  (`scripts/lint.sh`), and nothing seizes a device ([ADR 0007](docs/adr/0007-keyboard-test-capture.md)).
 - **No secrets in-tree.** The Apple signing and notarization secrets exist only
   as CI variables — never in a file, a test fixture, or a commit message. See
   [SECURITY.md](SECURITY.md) for disclosure, and the spec for release.

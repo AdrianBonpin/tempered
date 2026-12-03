@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The first-run flow: Welcome → Input Monitoring → Ready, over the connect screen.
+/// The first-run flow: Welcome → Input Monitoring → Accessibility → Ready, over the connect screen.
 ///
 /// The shape is deliberate, and it is Vorssaint's because each part earned it:
 ///
@@ -47,11 +47,11 @@ import SwiftUI
 ///
 /// ## Accessibility
 ///
-/// Each step's title carries the heading trait, the dots announce "Step N of 3", the
-/// permission card and the Ready step's two summary rows are one stop each with a label and a
-/// value, and every control is a real `Button` — so the whole flow is completable from the
-/// keyboard: Tab between controls, Space to press, Return for the primary action, Escape to
-/// leave.
+/// Each step's title carries the heading trait, the dots announce "Step N of 4", the
+/// two permission cards and the Ready step's three summary rows are one stop each with a
+/// label and a value, and every control is a real `Button` — so the whole flow is
+/// completable from the keyboard: Tab between controls, Space to press, Return for the
+/// primary action, Escape to leave.
 struct OnboardingFlowView: View {
     let model: OnboardingModel
     let session: EditorSession
@@ -123,7 +123,10 @@ struct OnboardingFlowView: View {
             if model.step == .ready { readyBeat = true }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.refreshAccess() }
+            if phase == .active {
+                model.refreshAccess()
+                model.refreshAccessibility()
+            }
         }
     }
 
@@ -202,6 +205,7 @@ struct OnboardingFlowView: View {
         switch model.step {
         case .welcome: welcomeContent
         case .inputMonitoring: permissionContent
+        case .accessibility: accessibilityContent
         case .ready: readyContent
         }
     }
@@ -258,14 +262,40 @@ struct OnboardingFlowView: View {
         .modifier(StepEntrance(index: index, revealed: revealed))
     }
 
-    /// The one permission: a card with the live state, what it powers, what happens
+    /// The first permission: a card with the live state, what it powers, what happens
     /// without it, and the one action that still does anything in that state.
     private var permissionContent: some View {
-        let consent = model.consent
+        permissionCard(consent: model.consent) {
+            if model.consent.needsSettings {
+                if let url = model.settingsURL { NSWorkspace.shared.open(url) }
+            } else {
+                model.grant()
+            }
+        }
+    }
 
-        return VStack(alignment: .leading, spacing: 10) {
+    /// The second permission, in the same card: capture's consent, its own consequences, and
+    /// its own request. The two steps are separate because the two decisions are (ADR 0007).
+    private var accessibilityContent: some View {
+        permissionCard(consent: model.accessibilityConsent) {
+            if model.accessibilityConsent.needsSettings {
+                if let url = model.accessibilitySettingsURL { NSWorkspace.shared.open(url) }
+            } else {
+                model.grantAccessibility()
+            }
+        }
+    }
+
+    /// One permission card, drawn for either consent. `PermissionConsentCopy` is what makes
+    /// this one card instead of two that drift: the sentences stay in the consent types, and
+    /// the flow only decides where the button leads.
+    private func permissionCard(
+        consent: some PermissionConsentCopy,
+        perform: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
-                Text("INPUT MONITORING")
+                Text(consent.cardTitle.uppercased())
                     .temperMicro()
                     .tracking(0.8)
                     .foregroundStyle(theme.color(.accentMuted))
@@ -286,7 +316,7 @@ struct OnboardingFlowView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if let label = consent.onboardingActionLabel {
-                actionButton(consent: consent, label: label)
+                actionButton(consent: consent, label: label, perform: perform)
                     .padding(.top, 2)
             }
 
@@ -302,12 +332,12 @@ struct OnboardingFlowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: theme.radius(.panel), style: .continuous)
-                .fill(consent.stage == .granted ? theme.color(.accent).opacity(0.10) : theme.color(.surface))
+                .fill(consent.isGranted ? theme.color(.accent).opacity(0.10) : theme.color(.surface))
         }
         .overlay {
             RoundedRectangle(cornerRadius: theme.radius(.panel), style: .continuous)
                 .strokeBorder(
-                    consent.stage == .granted ? theme.color(.accentMuted) : theme.color(.border),
+                    consent.isGranted ? theme.color(.accentMuted) : theme.color(.border),
                     lineWidth: TemperBorder.width
                 )
         }
@@ -315,42 +345,42 @@ struct OnboardingFlowView: View {
         // control (the same shape the Keyboard Test's consent card uses).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.card")
-        .accessibilityLabel(Text("Input Monitoring"))
+        .accessibilityLabel(Text(consent.cardTitle))
         .accessibilityValue(Text(consent.cardAccessibilityValue))
         .modifier(StepEntrance(index: 0, revealed: revealed))
     }
 
     /// The live status pill. It is spoken as well as drawn: a colour alone is never the
     /// only carrier of the state.
-    private func statusPill(_ consent: InputMonitoringConsent) -> some View {
+    private func statusPill(_ consent: some PermissionConsentCopy) -> some View {
         Text(consent.statusLabel)
             .temperMicro()
-            .foregroundStyle(consent.stage == .granted ? theme.color(.onAccent) : theme.color(.textMuted))
+            .foregroundStyle(consent.isGranted ? theme.color(.onAccent) : theme.color(.textMuted))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background {
-                Capsule().fill(consent.stage == .granted ? theme.color(.accent) : theme.color(.surfaceRaised))
+                Capsule().fill(consent.isGranted ? theme.color(.accent) : theme.color(.surfaceRaised))
             }
             .overlay {
                 Capsule().strokeBorder(
-                    consent.stage == .granted ? theme.color(.accent) : theme.color(.border),
+                    consent.isGranted ? theme.color(.accent) : theme.color(.border),
                     lineWidth: TemperBorder.width
                 )
             }
-            .accessibilityLabel(Text("Input Monitoring status"))
+            .accessibilityLabel(Text("\(consent.cardTitle) status"))
             .accessibilityValue(Text(consent.statusLabel))
             .accessibilityIdentifier("onboarding.status")
     }
 
     /// Grant is the request; a recorded denial leaves only System Settings, which is opened
     /// by the pane's URL so the person does not have to hunt for it.
-    private func actionButton(consent: InputMonitoringConsent, label: String) -> some View {
+    private func actionButton(
+        consent: some PermissionConsentCopy,
+        label: String,
+        perform: @escaping () -> Void
+    ) -> some View {
         Button {
-            if consent.needsSettings {
-                if let url = model.settingsURL { NSWorkspace.shared.open(url) }
-            } else {
-                model.grant()
-            }
+            perform()
         } label: {
             Text(label)
         }
@@ -419,21 +449,31 @@ struct OnboardingFlowView: View {
         }
     }
 
-    /// The two facts a person should know before they leave the flow: the permission's live
-    /// state, and whether a keyboard is connected (it usually is not — the connect screen is
-    /// behind this sheet — but the flow is re-openable from Settings, where it may be).
+    /// The three facts a person should know before they leave the flow: both permissions'
+    /// live state, and whether a keyboard is connected (it usually is not — the connect
+    /// screen is behind this sheet — but the flow is re-openable from Settings, where it may
+    /// be).
+    ///
+    /// Both permissions are reported, not just the first: the flow asks two consents, and a
+    /// summary that named one would leave a person unable to tell whether capture is on
+    /// without reopening the test. Each row reads the same consent type its own step drew,
+    /// so the summary cannot flatter a step that was skipped.
     private var readinessSummary: some View {
-        let consent = model.consent
-
-        return VStack(alignment: .leading, spacing: 10) {
-            summaryRow(
-                symbol: consent.stage == .granted ? "checkmark.circle.fill" : "exclamationmark.circle",
-                title: "Input Monitoring",
-                value: consent.statusLabel,
-                detail: consent.stage == .granted
-                    ? "The Keyboard Test can watch the keys you press."
-                    : "The Keyboard Test says so until you allow it, and everything else works without it.",
+        VStack(alignment: .leading, spacing: 10) {
+            permissionSummaryRow(
+                model.consent,
+                grantedDetail: "The Keyboard Test can watch the keys you press.",
+                absentDetail: "The Keyboard Test says so until you allow it, and everything else works without it.",
                 identifier: "onboarding.ready.permission"
+            )
+
+            TemperRule()
+
+            permissionSummaryRow(
+                model.accessibilityConsent,
+                grantedDetail: "Capture can hold keys back from the app behind the test, while the test is open.",
+                absentDetail: "Capture stays off until you allow it, and the test still lights every key you press.",
+                identifier: "onboarding.ready.accessibility"
             )
 
             TemperRule()
@@ -450,6 +490,25 @@ struct OnboardingFlowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .temperPanel()
         .modifier(StepEntrance(index: 0, revealed: revealed))
+    }
+
+    /// One permission's summary row, drawn for either consent: the same tick-or-warning and
+    /// the same live status label its own step showed, with a sentence that says what the
+    /// state means for the Keyboard Test. Two consents, one row — the same reason the two
+    /// steps share `permissionCard`.
+    private func permissionSummaryRow(
+        _ consent: some PermissionConsentCopy,
+        grantedDetail: String,
+        absentDetail: String,
+        identifier: String
+    ) -> some View {
+        summaryRow(
+            symbol: consent.isGranted ? "checkmark.circle.fill" : "exclamationmark.circle",
+            title: consent.cardTitle,
+            value: consent.statusLabel,
+            detail: consent.isGranted ? grantedDetail : absentDetail,
+            identifier: identifier
+        )
     }
 
     private var keyboardValue: String {
@@ -588,7 +647,7 @@ struct OnboardingFlowView: View {
     }
 
     /// Capsule page dots: the current step is a wider capsule in the accent, the rest are
-    /// small and dim, and the row announces itself as "Step N of 3".
+    /// small and dim, and the row announces itself as "Step N of 4".
     private var pageDots: some View {
         HStack(spacing: 6) {
             ForEach(OnboardingStep.allCases) { step in

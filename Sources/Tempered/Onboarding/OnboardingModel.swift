@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 /// The first-run flow's state machine: which step is on screen, whether the flow has
-/// been shown, and the live Input Monitoring consent its permission step shows.
+/// been shown, and the live Input Monitoring and Accessibility consents its two
+/// permission steps show.
 ///
 /// It is a plain `@Observable` model over an injected `PreferenceStore`, for the same
 /// reason `TemperedSettings` is: a test that proves the flow must not touch this Mac's
@@ -20,7 +21,7 @@ import Observation
 /// - it is re-openable from Settings, where the same model starts at Welcome again and the
 ///   completion is neither cleared nor rewritten;
 /// - nothing in the app is blocked by it, and leaving it never grants or denies anything
-///   except by the one button on the permission card.
+///   except by the one button on each permission card.
 ///
 /// ## What it is not
 ///
@@ -29,6 +30,12 @@ import Observation
 /// `InputMonitoringAccessChecking` seam, and starts no observation and seizes no device.
 /// The permission's three states and every sentence live in `InputMonitoringConsent`, so
 /// the flow and the in-context card cannot disagree.
+///
+/// The second consent is the same shape and a separate decision (ADR 0007):
+/// `grantAccessibility()` asks macOS for Accessibility through
+/// `AccessibilityAccessChecking`, starts no capture, and every sentence it shows lives in
+/// `AccessibilityConsent`. Two consents, two steps — watching a keyboard is not the same
+/// as holding its keys back from other apps.
 @MainActor
 @Observable
 final class OnboardingModel {
@@ -48,6 +55,7 @@ final class OnboardingModel {
 
     private let store: any PreferenceStore
     private let accessChecker: any InputMonitoringAccessChecking
+    private let accessibilityChecker: any AccessibilityAccessChecking
 
     /// The step on screen. It starts at Welcome on every presentation and is *not*
     /// persisted: the flow never resumes across launches, so there is no stored index for a
@@ -66,12 +74,18 @@ final class OnboardingModel {
     /// the flow appears, while it is visible, and when the app becomes active again.
     private(set) var access: InputMonitoringAccess = .notDetermined
 
+    /// macOS's last answer about Accessibility — the second consent, and a separate decision
+    /// from Input Monitoring (ADR 0007). Read and refreshed exactly the same way.
+    private(set) var accessibility: AccessibilityAccess = .notDetermined
+
     init(
         store: any PreferenceStore = UserDefaultsPreferenceStore(defaults: .standard),
-        accessChecker: any InputMonitoringAccessChecking = SystemInputMonitoringAccess()
+        accessChecker: any InputMonitoringAccessChecking = SystemInputMonitoringAccess(),
+        accessibilityChecker: any AccessibilityAccessChecking = SystemAccessibilityAccess()
     ) {
         self.store = store
         self.accessChecker = accessChecker
+        self.accessibilityChecker = accessibilityChecker
         step = .welcome
         hasCompleted = store.string(forKey: Self.completedKey) == Self.completedValue
     }
@@ -84,9 +98,19 @@ final class OnboardingModel {
         InputMonitoringConsent(stage: InputMonitoringConsent.Stage(access))
     }
 
-    /// The System Settings pane, for the card's "Open System Settings" action.
+    /// The second consent's card, in the same shape and with its own sentences.
+    var accessibilityConsent: AccessibilityConsent {
+        AccessibilityConsent(stage: AccessibilityConsent.Stage(accessibility))
+    }
+
+    /// The System Settings pane, for the Input Monitoring card's action.
     var settingsURL: URL? {
         URL(string: InputMonitoringConsent.settingsURLString)
+    }
+
+    /// The System Settings pane, for the Accessibility card's action.
+    var accessibilitySettingsURL: URL? {
+        URL(string: AccessibilityConsent.settingsURLString)
     }
 
     /// Re-reads the platform's answer without prompting. Called on appearance, by the poll
@@ -96,14 +120,21 @@ final class OnboardingModel {
         access = accessChecker.currentAccess()
     }
 
+    /// Re-reads Accessibility without prompting, alongside Input Monitoring.
+    func refreshAccessibility() {
+        accessibility = accessibilityChecker.currentAccess()
+    }
+
     /// Polls while the flow is visible, so a change made in System Settings shows up within
     /// about two seconds. Cancelled with the view's `.task` when the flow goes away.
     func watchAccess(interval: Duration = .milliseconds(1500)) async {
         refreshAccess()
+        refreshAccessibility()
         while !Task.isCancelled {
             try? await Task.sleep(for: interval)
             if Task.isCancelled { break }
             refreshAccess()
+            refreshAccessibility()
         }
     }
 
@@ -115,6 +146,13 @@ final class OnboardingModel {
     func grant() {
         guard consent.needsRequest else { return }
         access = accessChecker.requestAccess()
+    }
+
+    /// The Accessibility card's one action: ask macOS, when asking is still the thing that
+    /// works. Guarded for the same reasons as `grant()`; it starts no capture.
+    func grantAccessibility() {
+        guard accessibilityConsent.needsRequest else { return }
+        accessibility = accessibilityChecker.requestAccess()
     }
 
     // MARK: - Moving through the flow

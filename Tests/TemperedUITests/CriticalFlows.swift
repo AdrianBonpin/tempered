@@ -141,7 +141,7 @@ enum CriticalFlows {
         // the connect screen's **own** button starts Demo Mode, which this flow never clicks.
         Flow(
             number: 10,
-            name: "first-run onboarding — welcome, the Input Monitoring step, Skip to the connect screen",
+            name: "first-run onboarding — welcome, both permission steps, Ready, Skip to the connect screen",
             test: "OnboardingUITests/testFirstLaunchDrivesWelcomeThroughThePermissionStepAndSkipToTheConnectScreen"
         ),
     ]

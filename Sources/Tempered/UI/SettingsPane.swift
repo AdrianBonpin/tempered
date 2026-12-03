@@ -9,9 +9,9 @@ import SwiftUI
 /// write.
 ///
 /// The **Permissions** section is not a preference and does not become one: it shows the
-/// live Input Monitoring state, says what the permission is used by, and offers the way
-/// back into the first-run flow. Nothing in it is stored, and the pane still holds exactly
-/// one preference (`testTheSettingsTypeHoldsExactlyOnePreference`).
+/// live state of **both** consents — Input Monitoring and Accessibility — says what each one
+/// is used by, and offers the way back into the first-run flow. Nothing in it is stored, and
+/// the pane still holds exactly one preference (`testTheSettingsTypeHoldsExactlyOnePreference`).
 ///
 /// It looks like a Mac settings pane on purpose: a window opened by ⌘, from the standard
 /// application menu (`TemperedApp` declares the scene, so the platform supplies the item,
@@ -84,9 +84,15 @@ struct SettingsPane: View {
         // The live state, read as the pane opens and again when the person comes back
         // from System Settings. Nothing is polled here: Settings is not the flow's
         // permission step, and a one-shot read plus the activation re-check is enough.
-        .task { permissions.refreshAccess() }
+        .task {
+            permissions.refreshAccess()
+            permissions.refreshAccessibility()
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { permissions.refreshAccess() }
+            if phase == .active {
+                permissions.refreshAccess()
+                permissions.refreshAccessibility()
+            }
         }
         .sheet(isPresented: $permissions.isPresented, onDismiss: { permissions.dismissed() }) {
             OnboardingFlowView(model: permissions, session: session)
@@ -140,42 +146,36 @@ struct SettingsPane: View {
 
     /// Status and action, never a setting: the state is read from macOS, and the button
     /// reopens the same flow the first run showed.
+    ///
+    /// Both consents are here, each with what it powers and what happens without it, because
+    /// they gate different things and one is not the other (ADR 0007): Input Monitoring lights
+    /// the canvas, Accessibility holds keys back from the app behind it. They share one panel
+    /// and one row shape — the sentences stay in the two consent types, so Settings and the
+    /// Keyboard Test cannot say one state two things.
     private var permissionsSection: some View {
-        let consent = permissions.consent
+        let monitoring = permissions.consent
+        let accessibility = permissions.accessibilityConsent
 
         return VStack(alignment: .leading, spacing: 10) {
             sectionHeading(Self.permissionsTitle)
                 .accessibilityIdentifier("settings.permissions.header")
 
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Input Monitoring")
-                            .temperBody()
-                            .foregroundStyle(theme.color(.text))
+            VStack(alignment: .leading, spacing: 14) {
+                permissionRow(
+                    monitoring,
+                    statusIdentifier: "settings.permissions.status",
+                    actionIdentifier: "settings.permissions.open",
+                    help: "Reopen the first-run setup and its Input Monitoring step"
+                )
 
-                        Text(consent.powers)
-                            .temperMicro()
-                            .foregroundStyle(theme.color(.textMuted))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                TemperRule()
 
-                    Spacer(minLength: 8)
-
-                    statusPill(consent)
-
-                    Button("Open Setup") {
-                        permissions.present()
-                    }
-                    .buttonStyle(TemperSecondaryButtonStyle())
-                    .accessibilityIdentifier("settings.permissions.open")
-                    .help("Reopen the first-run setup and its Input Monitoring step")
-                }
-
-                Text(consent.withoutIt)
-                    .temperMicro()
-                    .foregroundStyle(theme.color(.textMuted))
-                    .fixedSize(horizontal: false, vertical: true)
+                permissionRow(
+                    accessibility,
+                    statusIdentifier: "settings.permissions.accessibility.status",
+                    actionIdentifier: "settings.permissions.accessibility.open",
+                    help: "Reopen the first-run setup and its Accessibility step"
+                )
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -185,26 +185,69 @@ struct SettingsPane: View {
         }
     }
 
+    /// One permission's row: what it is, what it powers, what happens without it, the live
+    /// status and the way back into the flow. Drawn for either consent, so the second
+    /// permission is a row rather than a second section that drifts from the first.
+    private func permissionRow(
+        _ consent: some PermissionConsentCopy,
+        statusIdentifier: String,
+        actionIdentifier: String,
+        help: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(consent.cardTitle)
+                        .temperBody()
+                        .foregroundStyle(theme.color(.text))
+
+                    Text(consent.powers)
+                        .temperMicro()
+                        .foregroundStyle(theme.color(.textMuted))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                statusPill(consent, identifier: statusIdentifier)
+
+                Button("Open Setup") {
+                    permissions.present()
+                }
+                .buttonStyle(TemperSecondaryButtonStyle())
+                .accessibilityIdentifier(actionIdentifier)
+                .help(help)
+            }
+
+            Text(consent.withoutIt)
+                .temperMicro()
+                .foregroundStyle(theme.color(.textMuted))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings.permissions.\(consent.cardTitle.lowercased())")
+    }
+
     /// The live state, drawn as a pill and spoken as a value: a colour is never the only
     /// carrier of it.
-    private func statusPill(_ consent: InputMonitoringConsent) -> some View {
+    private func statusPill(_ consent: some PermissionConsentCopy, identifier: String) -> some View {
         Text(consent.statusLabel)
             .temperMicro()
-            .foregroundStyle(consent.stage == .granted ? theme.color(.onAccent) : theme.color(.textMuted))
+            .foregroundStyle(consent.isGranted ? theme.color(.onAccent) : theme.color(.textMuted))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background {
-                Capsule().fill(consent.stage == .granted ? theme.color(.accent) : theme.color(.surfaceRaised))
+                Capsule().fill(consent.isGranted ? theme.color(.accent) : theme.color(.surfaceRaised))
             }
             .overlay {
                 Capsule().strokeBorder(
-                    consent.stage == .granted ? theme.color(.accent) : theme.color(.border),
+                    consent.isGranted ? theme.color(.accent) : theme.color(.border),
                     lineWidth: TemperBorder.width
                 )
             }
-            .accessibilityLabel(Text("Input Monitoring status"))
+            .accessibilityLabel(Text("\(consent.cardTitle) status"))
             .accessibilityValue(Text(consent.statusLabel))
-            .accessibilityIdentifier("settings.permissions.status")
+            .accessibilityIdentifier(identifier)
     }
 
     /// A section's heading: the same weight and size for both, a header for VoiceOver, and

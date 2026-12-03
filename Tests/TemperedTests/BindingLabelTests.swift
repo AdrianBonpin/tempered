@@ -160,6 +160,89 @@ final class BindingLabelTests: XCTestCase {
         XCTAssertEqual(label.secondary, "4 1")
     }
 
+    // MARK: - A behaviour with alternative shapes
+
+    /// `&bt BT_SEL 0/1/2` on the CTL layer: three different bindings that used to read
+    /// alike.
+    ///
+    /// `&bt` reports **two** shapes — four commands, then two commands plus a profile
+    /// index (`BehaviourMetadataFixtures.bluetooth`, the firmware's own answer). A label
+    /// drawn from the behaviour's default shape saw one number cell, so all three keys
+    /// read `BLUETOOTH` over `3`: the command, with the profile the keyboard is holding
+    /// dropped off the keycap.
+    ///
+    /// This suite's hand-written fixtures could not catch it — each declares exactly one
+    /// shape, and with one shape the default *is* the shape a key holds. That is why this
+    /// descriptor is built from the shared fixture through
+    /// `BehaviourDescriptor(_ metadata:)`, the same path a session's metadata takes: the
+    /// defect only exists where a device reports alternatives.
+    func testAProfileCommandSaysWhichProfile() {
+        let bluetooth = BehaviourDescriptor(BehaviourMetadataFixtures.bluetooth)
+        let labels = (0...2).map { profile in
+            BindingLabel.keycap(
+                for: BindingValue(behaviorID: 10, param1: 3, param2: UInt32(profile)),
+                position: 7 + profile,
+                behaviours: [10: bluetooth],
+                layerNames: layerNames
+            )
+        }
+
+        XCTAssertEqual(
+            labels.map(\.primary),
+            ["BLUETOOTH", "BLUETOOTH", "BLUETOOTH"],
+            "every one of them still names the behaviour"
+        )
+        XCTAssertEqual(
+            labels.map(\.secondary),
+            ["3 0", "3 1", "3 2"],
+            "the command and the profile, both drawn — the second alternative admits all three"
+        )
+        XCTAssertEqual(
+            Set(labels.map(\.microCopy)),
+            ["3 0", "3 1", "3 2"],
+            "three bindings, three labels: a keycap that read the same for all three said less than the device"
+        )
+    }
+
+    /// The other half of the same rule: a command that takes **no** profile still says only
+    /// its command.
+    ///
+    /// The fix reads the shape the key holds, so it does not widen every `&bt` keycap to
+    /// every cell the behaviour ever declares — `BT_CLR` is one cell because the shape that
+    /// admits it has one, and the device said as much.
+    func testACommandWithNoProfileStillSaysOnlyItsCommand() {
+        let bluetooth = BehaviourDescriptor(BehaviourMetadataFixtures.bluetooth)
+
+        let label = BindingLabel.keycap(
+            for: BindingValue(behaviorID: 10, param1: 0, param2: 0),
+            position: 6,
+            behaviours: [10: bluetooth],
+            layerNames: layerNames
+        )
+
+        XCTAssertEqual(label.primary, "BLUETOOTH")
+        XCTAssertEqual(label.secondary, "0", "the command alone: no profile cell to draw")
+        XCTAssertEqual(label.spokenBinding, "BLUETOOTH, 0, Bluetooth")
+    }
+
+    /// A value **no** alternative admits — a keyboard holding something it does not describe
+    /// — is drawn by the default shape and by the number the device sent, never read as a
+    /// value one of the alternatives would have admitted.
+    func testAValueNoAlternativeAdmitsIsDrawnAsTheNumberItIs() {
+        let bluetooth = BehaviourDescriptor(BehaviourMetadataFixtures.bluetooth)
+
+        let label = BindingLabel.keycap(
+            // 7 is neither a command of either shape nor a profile cell's value.
+            for: BindingValue(behaviorID: 10, param1: 7, param2: 0),
+            position: 6,
+            behaviours: [10: bluetooth],
+            layerNames: layerNames
+        )
+
+        XCTAssertEqual(label.primary, "BLUETOOTH")
+        XCTAssertEqual(label.secondary, "7")
+    }
+
     // MARK: - The pieces
 
     /// The abbreviation is the initials of a multi-word name, the first three

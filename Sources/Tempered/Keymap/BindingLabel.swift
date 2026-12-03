@@ -27,6 +27,14 @@ import Foundation
 /// `HIDUsageName`'s table renders as its hex value — an honest `0x9F` beats a
 /// confident `?`, and the hex is always the value the device sent (see
 /// `HIDUsageName.short`).
+///
+/// A behaviour may report **alternative** parameter shapes, and the kind of a cell
+/// is then the held binding's own shape — the one that admits it — and not the
+/// behaviour's default. `&bt` reports four commands, and then two commands plus a
+/// profile index; rendering the default shape alone said `BLUETOOTH / 3` for
+/// `BT_SEL 0`, `BT_SEL 1` and `BT_SEL 2` alike, dropping the profile the device was
+/// holding. `BehaviourDescriptor.parameterKinds(matching:)` is that question, asked
+/// exactly as `BehaviourMetadata.shape(matching:)` answers it.
 enum BindingLabel {
     /// The label for one binding.
     ///
@@ -60,7 +68,11 @@ enum BindingLabel {
             )
         }
 
-        let kinds = descriptor.parameterKinds
+        // The shape this binding holds — not the behaviour's default one. A behaviour
+        // that reports alternatives says different things about the same cell in each
+        // (see `parameterKinds(matching:)`), and a keycap drawn from the wrong shape
+        // says less than the device did.
+        let kinds = descriptor.parameterKinds(matching: [binding.param1, binding.param2])
         let firstKind = kinds.count > 0 ? kinds[0] : BindingParameterKind.none
         let secondKind = kinds.count > 1 ? kinds[1] : BindingParameterKind.none
         let first = render(binding.param1, kind: firstKind, layerNames: layerNames, display: display)
@@ -230,14 +242,20 @@ enum BindingParameterKind: Equatable, Sendable {
     case number
 }
 
-/// One behaviour as `behaviors.get_behavior_details` describes it, in the two
-/// facts a keycap label needs.
+/// One behaviour as `behaviors.get_behavior_details` describes it, in the facts a
+/// keycap label needs: which behaviour it is, how it is named, and what its
+/// parameter cells hold.
 ///
 /// The device's own display name and its parameter kinds, both read from the
 /// metadata rather than from a table of ids — the same rule the Behaviour Picker
 /// follows, for the same reason: a keyboard may have behaviours this client has
 /// never heard of, and one that hard-coded `&lt`'s id would label the wrong key
 /// on a device that numbered them differently.
+///
+/// Kinds are not quite enough on their own, because a keyboard may describe **one
+/// behaviour in several shapes** (`&bt` reports four commands, then two commands and a
+/// profile). `parameterKinds` is the default shape's summary; `parameterSets` carries the
+/// alternatives, and `parameterKinds(matching:)` is the question a keycap asks.
 struct BehaviourDescriptor: Equatable, Sendable {
     /// The behaviour's `local_id` on the wire.
     let id: UInt32
@@ -245,9 +263,62 @@ struct BehaviourDescriptor: Equatable, Sendable {
     /// The display name the device reports, e.g. "Mod Tap".
     let displayName: String
 
-    /// The kind of each parameter the behaviour takes, in order. Empty means
-    /// the behaviour takes none; a keycap then shows its name alone.
+    /// The kind of each parameter the behaviour's **default shape** takes, in order:
+    /// the first alternative that declares a cell (`BehaviourMetadata.defaultShape`).
+    /// Empty means the behaviour takes none; a keycap then shows its name alone.
+    ///
+    /// The default shape's, and not simply "the shape a key holds": a behaviour with
+    /// alternatives has several, and `&bt`'s default is the no-argument command set.
+    /// The question about one binding is `parameterKinds(matching:)`.
     let parameterKinds: [BindingParameterKind]
+
+    /// Every alternative shape the device reported, in the order it reported them — the
+    /// same sets `BehaviourMetadata` keeps at full resolution, carried so a keycap can
+    /// ask the keyboard's own question about the binding it is drawing
+    /// (`parameterKinds(matching:)`).
+    ///
+    /// Empty for a descriptor built from a list of kinds alone: a fixture, and any
+    /// device that reported one shape. `parameterKinds` is then the whole answer, which
+    /// is what one shape means anyway.
+    let parameterSets: [BehaviourParameterSet]
+
+    init(
+        id: UInt32,
+        displayName: String,
+        parameterKinds: [BindingParameterKind],
+        parameterSets: [BehaviourParameterSet] = []
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.parameterKinds = parameterKinds
+        self.parameterSets = parameterSets
+    }
+}
+
+extension BehaviourDescriptor {
+    /// The kinds of the shape that **admits** `values` — the firmware's own question
+    /// (`zmk_behavior_check_params_match_metadata`, which ZMK answers as
+    /// `BehaviourMetadata.shape(matching:)`) asked about one binding instead of about
+    /// the behaviour.
+    ///
+    /// The difference is the whole of this method. `&bt` reports four commands and then
+    /// two commands plus a profile index, so its command cell carries four values in one
+    /// shape and two in the other, and the cell beside it carries nothing in the first
+    /// and a profile in the second. Rendering a keycap from the default shape gave
+    /// `BT_SEL 0`, `BT_SEL 1` and `BT_SEL 2` the same label — `BLUETOOTH` over `3` —
+    /// which is the profile the device is holding, dropped. Three different bindings
+    /// that read alike are three bindings a person cannot tell apart.
+    ///
+    /// A value **no** alternative admits answers the default shape, exactly as
+    /// `BehaviourMetadata.shape(matching:)` does: the binding's own value is left as the
+    /// device sent it, and it is drawn by number rather than being read as something the
+    /// keyboard never described.
+    func parameterKinds(matching values: [UInt32]) -> [BindingParameterKind] {
+        guard let shape = parameterSets.first(where: { $0.admits(values) })?.shape else {
+            return parameterKinds
+        }
+        return shape.map(\.kind)
+    }
 }
 
 /// HID usage values, named the way the keymap world names them.

@@ -233,10 +233,17 @@ final class KeyboardTestLayoutTests: XCTestCase {
         )
     }
 
-    /// The same guarantee at the top: the header keeps one height whatever its copy says, so
-    /// a stage change while the test is open cannot move the canvas either — including the
-    /// change the owner makes when a consent is granted and the note line empties.
-    func testTheCanvasKeepsItsFrameAsTheHeaderChanges() throws {
+    /// The header's box depends on **whether the state draws a note**, and on nothing else: the
+    /// watching state — the ordinary one — keeps one row and hands the note line's two caption
+    /// lines to the canvas, while a state that explains itself reserves them and the canvas sits
+    /// that much lower and shorter.
+    ///
+    /// The equality is still an equality, and it is still deliberate: the two note-bearing states
+    /// draw the canvas in the *same* rectangle as each other, and the difference from the watching
+    /// state is exactly the reserved note line. What must not change is that a glow is not a state:
+    /// `testTheCanvasKeepsItsFrameAsSharedBindingNotesAppear` pins that the canvas is identical
+    /// however many keys are lit.
+    func testTheHeaderReservesTheNoteLineOnlyInStatesThatDrawOne() throws {
         let document = Self.temperDocument()
         let watching = KeyTestReporter.present(
             state: Self.observing(pressed: []),
@@ -252,15 +259,38 @@ final class KeyboardTestLayoutTests: XCTestCase {
         XCTAssertEqual(seized.stage, .seized)
         XCTAssertNotNil(seized.headerNote, "a seized device keeps its reason on screen")
 
+        XCTAssertEqual(
+            KeyboardTestLayout.headerHeight(showingNote: false),
+            KeyboardTestLayout.headerRowHeight,
+            "a state with nothing to say reserves one row"
+        )
+        XCTAssertEqual(
+            KeyboardTestLayout.headerHeight(showingNote: true),
+            KeyboardTestLayout.headerRowHeight + KeyboardTestLayout.headerNoteHeight,
+            "a state with a reason reserves the note line beside the row"
+        )
+
         let watchingFrame = try XCTUnwrap(measure(watching, document: document).canvas)
-        for (name, presentation) in [("confirming", confirming), ("seized", seized)] {
-            let frame = try XCTUnwrap(measure(presentation, document: document).canvas, name)
-            XCTAssertEqual(
-                frame,
-                watchingFrame,
-                "the canvas was drawn at \(watchingFrame) while watching and at \(frame) while \(name)"
-            )
-        }
+        let confirmingFrame = try XCTUnwrap(measure(confirming, document: document).canvas)
+        let seizedFrame = try XCTUnwrap(measure(seized, document: document).canvas)
+
+        XCTAssertEqual(
+            confirmingFrame,
+            seizedFrame,
+            "the canvas was drawn at \(confirmingFrame) while confirming and at \(seizedFrame) while seized"
+        )
+        XCTAssertEqual(
+            watchingFrame.minY,
+            confirmingFrame.minY - KeyboardTestLayout.headerNoteHeight,
+            accuracy: 0.5,
+            "the watching canvas starts exactly where the note line would end — the band the header no longer reserves"
+        )
+        XCTAssertEqual(
+            watchingFrame.height,
+            confirmingFrame.height + KeyboardTestLayout.headerNoteHeight,
+            accuracy: 0.5,
+            "the watching canvas is taller by the note line, and the two states that draw one share their rectangle"
+        )
     }
 
     // MARK: - Measuring the real view

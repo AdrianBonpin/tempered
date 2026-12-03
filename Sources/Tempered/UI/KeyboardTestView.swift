@@ -147,11 +147,13 @@ struct KeyboardTestView: View {
 ///
 /// The keymap is drawn fitted to the room the column gives it, so **any** change in the height of
 /// the rows above or below re-fits it: the keyboard jumps and rescales under the pointer while a
-/// person presses keys. Both variable regions are therefore reserved at a fixed height rather than
-/// sized to their copy (`KeyboardTestLayout`):
+/// person presses keys. Both variable regions are therefore reserved rather than sized to their
+/// copy (`KeyboardTestLayout`):
 ///
-/// - the **header** keeps one height whatever its headline, pills, reason or controls say, so
-///   watching, confirming, seizing and failing all hand the canvas the same room;
+/// - the **header** is a fixed box per **state**: the note line's two caption lines are reserved
+///   only in the states that draw a note (a consent, a seized device, a failure), and the ordinary
+///   state — watching a keymap it can draw — hands those lines to the canvas. The box never
+///   depends on how many keys are lit, so a glow cannot move the keyboard;
 /// - the **footer** keeps one height whatever the number of shared-binding notes, so the first
 ///   note a press produces cannot move the keyboard that produced it. Its text is the count, so
 ///   the strip stays one line however many sentences stand behind it.
@@ -263,11 +265,12 @@ struct KeyboardTestPane: View {
     /// One bar: what is happening, in a headline, two pills and a control — plus, for a state a
     /// person has to act on, one note line of reason under it.
     ///
-    /// The whole bar is a fixed box (`KeyboardTestLayout.headerHeight`), so the canvas below
-    /// starts at the same y whether the test is watching, confirming or seized. The note line's
-    /// two lines are reserved inside that box while the state has nothing to say, which is the
-    /// price of the canvas never moving — and it is a caption line's worth of blank, not a
-    /// paragraph's.
+    /// The bar is a box of a fixed height **per state** (`KeyboardTestLayout.headerHeight(showingNote:)`):
+    /// a state with nothing to explain — watching a keymap it can draw, which is the ordinary
+    /// state — reserves one row and hands the note line's two caption lines to the canvas below,
+    /// while confirming, seizing and failing reserve the note line as well. The height never
+    /// depends on *how many keys are lit*, which is what keeps the fitted keyboard still under
+    /// the person pressing them: a glow cannot change a state, and only a state changes the box.
     private func header(_ presentation: KeyTestPresentation) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
@@ -302,7 +305,6 @@ struct KeyboardTestPane: View {
 
                 noteLine(presentation)
             }
-
             Spacer(minLength: 8)
 
             if let code = presentation.code {
@@ -328,8 +330,11 @@ struct KeyboardTestPane: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 8)
-        // The reserved box: the canvas below starts at the same y whatever this says.
-        .frame(height: KeyboardTestLayout.headerHeight, alignment: .leading)
+        // The reserved box: one row, plus the note line only in the states that draw one.
+        .frame(
+            height: KeyboardTestLayout.headerHeight(showingNote: presentation.headerNote != nil),
+            alignment: .leading
+        )
         // The whole bar is one stop for VoiceOver: the state and the whole reason, then the
         // pills, the controls and the ⓘ in their own order.
         .accessibilityElement(children: .contain)
@@ -338,26 +343,28 @@ struct KeyboardTestPane: View {
         .accessibilityValue(Text(presentation.detail))
     }
 
-    /// The reason the state is what it is: two caption lines inside the header's reserved box,
-    /// and nothing at all while the test is watching a keymap it can draw.
+    /// The reason the state is what it is: two caption lines inside the header's box, and nothing
+    /// at all while the test is watching a keymap it can draw — the ordinary state, which is why
+    /// the note is not a blank band under the header any more.
     ///
     /// It is the first two lines of `presentation.detail` here, cut with an ellipsis at the
     /// column's width, and the whole paragraph — untruncated — is the situation section of
     /// **About this test** and the header's spoken value. Nothing that matters to acting on the
     /// state is *only* in the popover: a state with an action shows its reason and its button
     /// together, which is the whole point of the note line.
+    @ViewBuilder
     private func noteLine(_ presentation: KeyTestPresentation) -> some View {
-        let note = presentation.headerNote
-        return Text(note ?? " ")
-            .temperCaption()
-            .foregroundStyle(theme.color(.textMuted))
-            .lineLimit(2)
-            .truncationMode(.tail)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: KeyboardTestLayout.headerNoteHeight, alignment: .top)
-            .accessibilityIdentifier("keytest.detail")
-            .accessibilityHidden(note == nil)
-            .help(note ?? presentation.headline)
+        if let note = presentation.headerNote {
+            Text(note)
+                .temperCaption()
+                .foregroundStyle(theme.color(.textMuted))
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: KeyboardTestLayout.headerNoteHeight, alignment: .top)
+                .accessibilityIdentifier("keytest.detail")
+                .help(note)
+        }
     }
 
     /// One state pill: two or three words, and the whole sentence it stands for as its spoken
@@ -691,8 +698,9 @@ private struct KeyTestAboutView: View {
 /// The canvas is drawn **fitted** to whatever room the column gives it
 /// (`KeymapCanvasFraming.framing(…, zoom: .fit)`), so a region that sizes itself to its own text
 /// hands the canvas a different height per state and the keyboard jumps and rescales under the
-/// person pressing keys. Both regions are therefore fixed boxes: their content is clipped or
-/// scrolled inside them, and the canvas keeps the remainder — which is the same remainder for a
+/// person pressing keys. Both regions are therefore fixed boxes for a given state: their content
+/// is clipped or scrolled inside them, and the canvas keeps the remainder — which is the same
+/// remainder for a
 /// given window, whatever is being said.
 ///
 /// The numbers are measured from the surface itself, in the units the copy is set in
@@ -704,21 +712,33 @@ enum KeyboardTestLayout {
     /// One caption line — the unit the note line and the footer are measured in.
     private static let captionLine: Double = 15
 
-    /// The header's reserved height: its own vertical padding, one row (the headline, the pills,
-    /// the code and the controls — the tallest of which is a 28-point button) and the note line's
-    /// **two** caption lines.
+    /// The header's reserved height when it carries a note: its own vertical padding, one row
+    /// (the headline, the pills, the code and the controls — the tallest of which is a 28-point
+    /// button) and the note line's **two** caption lines.
     ///
     /// Two lines and not one because the note is a *reason*: a consent state, a seized device and
     /// a platform failure all say why they are what they are, and one ellipsised line would make
-    /// the reason unreadable at the width the column is actually drawn at. The blank two lines are
-    /// what a state with nothing to explain costs, and it is a caption line's worth of room — not
-    /// the paragraph it replaced (`KeyboardTestLayoutTests` pins the canvas's frame across states
-    /// because of it).
+    /// the reason unreadable at the width the column is actually drawn at.
     static let headerHeight: Double = 72
 
+    /// The header's reserved height when the state has nothing to explain — the ordinary state,
+    /// where the test is watching a keymap it can draw. It is `headerHeight` less the note line,
+    /// so the canvas below takes back the band the note would have reserved.
+    ///
+    /// The box depends on **whether this state draws a note**, never on how many keys are lit: a
+    /// glow is not a state, so the fitted keyboard still cannot move under the person pressing
+    /// keys (`KeyboardTestLayoutTests` pins both halves).
+    static let headerRowHeight: Double = headerHeight - headerNoteHeight
+
     /// The note line's reserved height inside the header: two caption lines (30). Outside the
-    /// header's own padding because `noteLine` sets it directly.
+    /// header's own padding because `noteLine` sets it directly, and dropped entirely in a state
+    /// that draws no note.
     static let headerNoteHeight: Double = 2 * captionLine
+
+    /// The header's height for one state: the note's two lines only where there is a note.
+    static func headerHeight(showingNote note: Bool) -> Double {
+        note ? headerHeight : headerRowHeight
+    }
 
     /// The footer's reserved height: one line of micro copy and its breathing room. One line,
     /// because the footer carries counts rather than sentences now — and the same line whether

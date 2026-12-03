@@ -74,6 +74,15 @@ struct ChoiceGridSquare<Item: ChoiceGridItem>: View {
     /// own squares (`keyselector.option.0x04`, `picker.parameter.0.option.3`).
     let identifier: String
 
+    /// How many lines the label may take. **One** for a keycap: every square in the Key Selector
+    /// is the same side, so a label that wrapped would make its row taller than its neighbours and
+    /// the column count the cursor's arithmetic is built on would stop describing the screen.
+    /// **Two** for a behaviour's closed set, whose options are *words* (`Clear Selected Profile`,
+    /// `Disconnect Profile`) rather than keycodes: a square wide enough to hold one of those on a
+    /// single line would be a wall, and shrinking it to an eight-point label was the owner's
+    /// complaint.
+    var labelLines: Int = 1
+
     /// Where a pick goes — the closure the caller's write path already had.
     let action: () -> Void
 
@@ -86,21 +95,25 @@ struct ChoiceGridSquare<Item: ChoiceGridItem>: View {
         Button(action: action) {
             Text(item.short)
                 .temperTechnical(
-                    size: TemperTypeScale.caption,
+                    size: labelSize,
                     weight: isCurrent ? .semibold : .regular
                 )
-                // One line, never two: a keycap that wrapped would be taller than its
-                // neighbours and would push the grid's rows out of step. A short spelling
-                // too long for the square shrinks (`Play/Pause` is the longest in the
-                // catalogue), because a truncated keycap is a keycode with its name cut off.
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                // A keycap never wraps: it would be taller than its neighbours and would push
+                // the grid's rows out of step. A short spelling too long for the square shrinks
+                // (`Play/Pause` is the longest in the catalogue), because a truncated keycap is a
+                // keycode with its name cut off. A *word* may take two lines — the square is
+                // wide enough for two lines of it, and the alternative was an eight-point label
+                // — but never three, never a cut word, and never past the square's border.
+                .lineLimit(labelLines)
+                .minimumScaleFactor(labelLines > 1 ? 0.8 : 0.6)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: labelLines > 1)
                 // Measured before the insets and the square's frame: the numbers a layout test
                 // wants are the text's own, and a background attached after `.frame` would
                 // report the frame instead — which is always one square, always one line, and
                 // would miss both a wrap and a label too wide for its keycap.
                 .background { labelMeasurement }
-                .padding(.horizontal, 3)
+                .padding(.horizontal, ChoiceGridMetrics.inset)
                 .frame(width: side, height: side)
                 .background {
                     RoundedRectangle(cornerRadius: theme.radius(.input), style: .continuous)
@@ -147,6 +160,29 @@ struct ChoiceGridSquare<Item: ChoiceGridItem>: View {
     /// The square's frame, in both directions — what the label was given and what the
     /// layout test compares a label's height against.
     private var square: CGSize { CGSize(width: side, height: side) }
+
+    /// The label's type size: the caption size for a keycap and for a word that fits, and the
+    /// micro size for a word that does not — a long command name is set smaller deliberately
+    /// rather than shrunk by the fitting rule to a size nobody can read.
+    private var labelSize: Double {
+        guard labelLines > 1 else { return TemperTypeScale.caption }
+        return Self.twoLineSize(for: item.short, side: side)
+    }
+
+    /// The two-line label's type size at `side`, as a pure function so a layout test can ask what
+    /// the app will draw without hosting a view: the caption size while the label's **longest
+    /// word** fits the square's room at it, and the micro size when it does not.
+    ///
+    /// Space Mono's advance is about 0.6 em, so a word of `n` characters costs `0.6 × size × n`
+    /// points. A word is what has to fit one line — the *label* may wrap between words — so this
+    /// is the number that decides whether the smaller size is needed at all.
+    static func twoLineSize(for text: String, side: Double) -> Double {
+        let room = max(0, side - 2 * ChoiceGridMetrics.inset)
+        let longestWord = text.split(separator: " ").map(\.count).max() ?? 0
+        return Double(longestWord) * 0.6 * TemperTypeScale.caption <= room
+            ? TemperTypeScale.caption
+            : TemperTypeScale.micro
+    }
 }
 
 /// A choice grid drawn as squares under their headings, with the pointer tracked by AppKit
@@ -225,6 +261,10 @@ struct ChoiceGridView<Item: ChoiceGridItem>: View {
     /// Where a pick goes.
     let onPick: (UInt32) -> Void
 
+    /// How many lines a square's label may take — one for a keycap grid, two for a behaviour's
+    /// closed set of command names (`ChoiceGridSquare.labelLines`).
+    var labelLines: Int = 1
+
     /// The layout test's seam, handed to every square; `nil` in the app.
     var onMeasure: ((ChoiceGridSquareMeasurement) -> Void)?
 
@@ -254,11 +294,16 @@ struct ChoiceGridView<Item: ChoiceGridItem>: View {
                             if !section.title.isEmpty {
                                 heading(section)
                             }
-                            LazyVGrid(columns: columns, alignment: .leading, spacing: ChoiceGridMetrics.gap) {
+                            LazyVGrid(columns: columns, alignment: .center, spacing: ChoiceGridMetrics.gap) {
                                 ForEach(section.options) { item in
                                     square(item)
                                 }
                             }
+                            // The grid is exactly `columns` squares wide, so a set that balances
+                            // into fewer columns than the width allows sits **centred** in it —
+                            // air on both sides rather than a hole on the right. The headings
+                            // keep their leading edge (they are siblings of this frame).
+                            .frame(maxWidth: .infinity, alignment: .center)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -295,11 +340,13 @@ struct ChoiceGridView<Item: ChoiceGridItem>: View {
         .accessibilityLabel(Text(gridLabel))
     }
 
-    /// One column per square, all the same width: the sheet computed how many fit, so the
-    /// grid's columns and the cursor's arithmetic cannot disagree.
+    /// One fixed-width column per square: the caller computed how many fit and how wide they are,
+    /// so the grid's columns and the cursor's arithmetic cannot disagree, and a grid narrower than
+    /// its container is the grid's own width (which is what lets it be centred) rather than a set
+    /// of flexible cells that would spread the squares apart.
     private var columns: [GridItem] {
         Array(
-            repeating: GridItem(.flexible(), spacing: ChoiceGridMetrics.gap),
+            repeating: GridItem(.fixed(squareSide), spacing: ChoiceGridMetrics.gap),
             count: grid.columns
         )
     }
@@ -322,6 +369,7 @@ struct ChoiceGridView<Item: ChoiceGridItem>: View {
             isCursor: item.value == cursor,
             isHovered: item.value == hovered,
             identifier: identifiers.square(item),
+            labelLines: labelLines,
             action: { onPick(item.value) },
             onMeasure: onMeasure
         )

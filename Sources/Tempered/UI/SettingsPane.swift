@@ -13,10 +13,19 @@ import SwiftUI
 /// back into the first-run flow. Nothing in it is stored, and the pane still holds exactly
 /// one preference (`testTheSettingsTypeHoldsExactlyOnePreference`).
 ///
-/// It looks like a Mac settings pane on purpose: a small window opened by ⌘, from
-/// the standard application menu (`TemperedApp` declares the scene, so the platform
-/// supplies the item, the shortcut and the window's own chrome — none of which is
-/// re-declared here).
+/// It looks like a Mac settings pane on purpose: a window opened by ⌘, from the standard
+/// application menu (`TemperedApp` declares the scene, so the platform supplies the item,
+/// the shortcut and the window's own chrome — none of which is re-declared here).
+///
+/// ## Its size
+///
+/// A 460 pt column sized to its own text read as a dialogue, not a pane: two short sections
+/// stacked in a cramped rectangle. The window is now **600 pt wide** — inside the 560–620
+/// range a Mac settings window sits in — and states a **minimum** height rather than a fixed
+/// one, so the two sections have room to breathe and taller content (a longer permission
+/// sentence, a second row's worth) grows the window instead of scrolling inside it. The two
+/// sections are drawn as panels on the canvas, which is what makes a wide window with little
+/// content read as deliberate rather than empty.
 ///
 /// ## Why the choice is a radio group and not a popup
 ///
@@ -42,6 +51,14 @@ struct SettingsPane: View {
     /// The Permissions section's heading.
     static let permissionsTitle = "Permissions"
 
+    /// The pane's width, in points. Comfortable for a Mac settings window without turning
+    /// a two-section pane into a form.
+    static let width: Double = 600
+
+    /// The height the window opens at, as a floor rather than a fixed size: the content
+    /// decides where it grows from here.
+    static let minimumHeight: Double = 460
+
     /// The first-run flow, reopened from this pane. It starts at Welcome and presents
     /// nothing until the section's button asks, so opening Settings is never the same as
     /// starting onboarding.
@@ -50,46 +67,16 @@ struct SettingsPane: View {
     var body: some View {
         @Bindable var permissions = permissions
 
-        VStack(alignment: .leading, spacing: 10) {
-            Text(Self.title)
-                .font(theme.font(.interface, size: TemperTypeScale.body, weight: .semibold))
-                .foregroundStyle(theme.color(.text))
-
-            // The selection is written straight through to the settings, which
-            // persist it and re-render every window: one choice, one place.
-            Picker(Self.title, selection: Binding(
-                get: { settings.modifierDisplay },
-                set: { settings.modifierDisplay = $0 }
-            )) {
-                ForEach(ModifierDisplay.allCases) { convention in
-                    Text(convention.title)
-                        .tag(convention)
-                        .accessibilityIdentifier("settings.modifierDisplay.\(convention.rawValue)")
-                }
-            }
-            .pickerStyle(.radioGroup)
-            .labelsHidden()
-            .accessibilityIdentifier("settings.modifierDisplay")
-            .accessibilityLabel(Text(Self.title))
-
-            Text(settings.modifierDisplay.detail)
-                .temperMicro()
-                .foregroundStyle(theme.color(.textMuted))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("settings.modifierDisplay.detail")
-
-            Text("Modifiers appear this way on keycaps and in the sentences beside them.")
-                .temperMicro()
-                .foregroundStyle(theme.color(.textMuted))
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 18) {
+            modifierSection
 
             TemperRule()
-                .padding(.vertical, 6)
 
             permissionsSection
         }
-        .padding(20)
-        .frame(width: 460, alignment: .leading)
+        .padding(24)
+        .frame(width: Self.width, alignment: .leading)
+        .frame(minHeight: Self.minimumHeight, alignment: .top)
         .background(theme.color(.canvas))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings.pane")
@@ -106,6 +93,49 @@ struct SettingsPane: View {
         }
     }
 
+    // MARK: - Modifier display
+
+    /// The one preference, in a panel: the three conventions, the sentence naming the
+    /// current one, and one line saying where the choice shows up.
+    private var modifierSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeading(Self.title)
+
+            VStack(alignment: .leading, spacing: 10) {
+                // The selection is written straight through to the settings, which
+                // persist it and re-render every window: one choice, one place.
+                Picker(Self.title, selection: Binding(
+                    get: { settings.modifierDisplay },
+                    set: { settings.modifierDisplay = $0 }
+                )) {
+                    ForEach(ModifierDisplay.allCases) { convention in
+                        Text(convention.title)
+                            .tag(convention)
+                            .accessibilityIdentifier("settings.modifierDisplay.\(convention.rawValue)")
+                    }
+                }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+                .accessibilityIdentifier("settings.modifierDisplay")
+                .accessibilityLabel(Text(Self.title))
+
+                Text(settings.modifierDisplay.detail)
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.modifierDisplay.detail")
+
+                Text("Modifiers appear this way on keycaps and in the sentences beside them.")
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .temperPanel()
+        }
+    }
+
     // MARK: - Permissions
 
     /// Status and action, never a setting: the state is read from macOS, and the button
@@ -113,55 +143,78 @@ struct SettingsPane: View {
     private var permissionsSection: some View {
         let consent = permissions.consent
 
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(Self.permissionsTitle)
-                .font(theme.font(.interface, size: TemperTypeScale.body, weight: .semibold))
-                .foregroundStyle(theme.color(.text))
-                .accessibilityAddTraits(.isHeader)
+        return VStack(alignment: .leading, spacing: 10) {
+            sectionHeading(Self.permissionsTitle)
                 .accessibilityIdentifier("settings.permissions.header")
 
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Input Monitoring")
-                        .temperBody()
-                        .foregroundStyle(theme.color(.text))
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Input Monitoring")
+                            .temperBody()
+                            .foregroundStyle(theme.color(.text))
 
-                    Text(consent.powers)
-                        .temperMicro()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .fixedSize(horizontal: false, vertical: true)
+                        Text(consent.powers)
+                            .temperMicro()
+                            .foregroundStyle(theme.color(.textMuted))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    statusPill(consent)
+
+                    Button("Open Setup") {
+                        permissions.present()
+                    }
+                    .buttonStyle(TemperSecondaryButtonStyle())
+                    .accessibilityIdentifier("settings.permissions.open")
+                    .help("Reopen the first-run setup and its Input Monitoring step")
                 }
 
-                Spacer(minLength: 8)
-
-                Text(consent.statusLabel)
+                Text(consent.withoutIt)
                     .temperMicro()
-                    .foregroundStyle(consent.stage == .granted ? theme.color(.onAccent) : theme.color(.textMuted))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background {
-                        Capsule().fill(consent.stage == .granted ? theme.color(.accent) : theme.color(.surfaceRaised))
-                    }
-                    .overlay {
-                        Capsule().strokeBorder(
-                            consent.stage == .granted ? theme.color(.accent) : theme.color(.border),
-                            lineWidth: TemperBorder.width
-                        )
-                    }
-                    .accessibilityLabel(Text("Input Monitoring status"))
-                    .accessibilityValue(Text(consent.statusLabel))
-                    .accessibilityIdentifier("settings.permissions.status")
-
-                Button("Open Setup") {
-                    permissions.present()
-                }
-                .buttonStyle(TemperSecondaryButtonStyle())
-                .accessibilityIdentifier("settings.permissions.open")
-                .help("Reopen the first-run setup and its Input Monitoring step")
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .temperPanel()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings.permissions")
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings.permissions")
+    }
+
+    /// The live state, drawn as a pill and spoken as a value: a colour is never the only
+    /// carrier of it.
+    private func statusPill(_ consent: InputMonitoringConsent) -> some View {
+        Text(consent.statusLabel)
+            .temperMicro()
+            .foregroundStyle(consent.stage == .granted ? theme.color(.onAccent) : theme.color(.textMuted))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background {
+                Capsule().fill(consent.stage == .granted ? theme.color(.accent) : theme.color(.surfaceRaised))
+            }
+            .overlay {
+                Capsule().strokeBorder(
+                    consent.stage == .granted ? theme.color(.accent) : theme.color(.border),
+                    lineWidth: TemperBorder.width
+                )
+            }
+            .accessibilityLabel(Text("Input Monitoring status"))
+            .accessibilityValue(Text(consent.statusLabel))
+            .accessibilityIdentifier("settings.permissions.status")
+    }
+
+    /// A section's heading: the same weight and size for both, a header for VoiceOver, and
+    /// no uppercase styling that would make the two sections look like different kinds of
+    /// thing.
+    private func sectionHeading(_ text: String) -> some View {
+        Text(text)
+            .font(theme.font(.interface, size: TemperTypeScale.body, weight: .semibold))
+            .foregroundStyle(theme.color(.text))
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

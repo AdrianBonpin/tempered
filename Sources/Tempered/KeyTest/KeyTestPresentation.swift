@@ -6,8 +6,11 @@ import Foundation
 /// The surface has exactly one job and one honesty rule: whatever is happening, say it.
 /// A blank canvas is never an answer, so every state of the machine — checking consent,
 /// needing consent, refused consent, no HID interface, two candidates, seized, failed,
-/// observing — has a headline and a paragraph, and the observing state additionally has
-/// the glow.
+/// observing — has a headline and a reason, and the observing state additionally has the glow.
+///
+/// How *much* of it is on screen at once is the chrome's business (`KeyTestChrome`): the header
+/// says the state in a headline and two pills, the footer says only what changed, and the prose
+/// that explains the limits is one click away in **About this test** — where it is still whole.
 struct KeyTestPresentation: Equatable, Sendable {
     /// Where the test is. The raw value is also the accessibility identifier, so a
     /// screenshot or a UI tree says which state was drawn.
@@ -50,10 +53,17 @@ struct KeyTestPresentation: Equatable, Sendable {
     /// The stage, for tests and for the accessibility identifier.
     let stage: Stage
 
-    /// The card's headline.
+    /// The header's headline. It is the state in a few words, and the header is never without
+    /// one: a state that said nothing would be indistinguishable from a broken surface.
     let headline: String
 
-    /// The paragraph under it.
+    /// The reason, in full.
+    ///
+    /// The pane shows it on the header's note line (two lines, truncated at the column's width)
+    /// whenever the state is one a person has to understand to act — consent, a seized device, a
+    /// platform failure, a keyboard with no HID node, a keymap still loading — and it is the
+    /// header's spoken value in every state. In **About this test** it is the situation's
+    /// paragraph, whole and untruncated (`KeyTestPresentation.about(keymapFailure:)`).
     let detail: String
 
     /// The consent plan, when this stage is about consent.
@@ -68,10 +78,10 @@ struct KeyTestPresentation: Equatable, Sendable {
     /// The live observation, when something is being watched.
     let observation: KeyTestObservation?
 
-    /// The capture bar: the optional modality that holds keys back from the app behind the
-    /// window, and every escape from it (ADR 0007). Present in every state, because the bar is
-    /// a fixed region of the surface — a bar that appeared only while capturing would move the
-    /// canvas under the person the moment they turned it on.
+    /// What capture is doing and offers (ADR 0007): the header's pill and control, and the copy
+    /// **About this test** shows. Present in every state, because the header is a fixed region of
+    /// the surface — a state that appeared only while capturing would move the canvas under the
+    /// person the moment they turned it on.
     let capture: KeyTestCaptureSurface
 
     /// What the canvas and the layer strip draw, whenever the keymap has been read — even when
@@ -132,7 +142,7 @@ struct KeyTestPresentation: Equatable, Sendable {
     /// The stage as an accessibility identifier: `keytest.stage.observing`.
     var accessibilityIdentifier: String { "keytest.stage.\(stage.rawValue)" }
 
-    /// What VoiceOver reads for the status card.
+    /// What VoiceOver reads for the header: the state, then the whole reason.
     var accessibilityValue: String { "\(headline). \(detail)" }
 
     /// Whether the surface is watching anything.
@@ -224,9 +234,10 @@ struct KeyTestObservation: Equatable, Sendable {
             let names = unresolved.map { $0.name(display) }
             parts.append("\(Self.list(names)) \(names.count == 1 ? "is" : "are") not bound on this keymap.")
         }
-        if let summary = unobservable.summary {
-            parts.append(summary)
-        }
+        // The rule and this layer's own hidden keys, not only the keys: the surface's footer
+        // carries a count now, so the reading a screen reader hears has to be the one that
+        // explains the count. Nothing about what the test cannot see lives only in the popover.
+        parts.append(unobservable.accessibilityValue(includeStanding: true))
         return parts.joined(separator: " ")
     }
 
@@ -312,11 +323,12 @@ struct KeyTestCanvas: Equatable, Sendable {
 
     /// What VoiceOver reads for the canvas. A live canvas reads the observation's own sentence;
     /// an unlit one says that nothing is being watched, so the absence of a glow is never read
-    /// as a keymap with nothing bound.
+    /// as a keymap with nothing bound. Both end with the unobservable rule and this layer's own
+    /// hidden keys, because the footer that used to print the rule now prints a count.
     var accessibilityValue: String {
         guard let observation else {
             var parts = [layer.accessibilityValue, "Nothing is being watched, so no key is lit."]
-            if let summary = unobservable.summary { parts.append(summary) }
+            parts.append(unobservable.accessibilityValue(includeStanding: true))
             return parts.joined(separator: " ")
         }
         return observation.accessibilityValue

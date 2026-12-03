@@ -125,11 +125,21 @@ final class KeyTestChromeTests: XCTestCase {
     /// The sections keep the identifiers the sentences had when they were drawn around the
     /// canvas, so a test that looked for a caveat still finds it — one click deeper.
     func testAboutKeepsTheIdentifiersTheSentencesHad() {
-        let about = KeyTestReporter.present(state: observing(pressed: [Self.c]), index: document.keyTestBindings).about()
-        let ids = Set(about.sections.map(\.id))
-        for id in ["keytest.about.situation", "keytest.capture.detail", "keytest.unobservable.standing", "keytest.shared-binding"] {
-            XCTAssertTrue(ids.contains(id), "the ⓘ lost \(id): \(ids)")
+        let shared = KeyTestReporter.present(state: observing(pressed: [Self.c]), index: document.keyTestBindings).about()
+        let sharedIds = Set(shared.sections.map(\.id))
+        for id in [
+            "keytest.about.situation", "keytest.capture.detail", "keytest.capture.standing",
+            "keytest.unobservable.standing", "keytest.shared-binding",
+        ] {
+            XCTAssertTrue(sharedIds.contains(id), "the ⓘ lost \(id): \(sharedIds)")
         }
+
+        // The inference's own reason, on the presentation whose layer was inferred.
+        let inferred = KeyTestReporter.present(state: observing(pressed: [Self.b]), index: document.keyTestBindings).about()
+        XCTAssertTrue(
+            inferred.sections.contains { $0.id == "keytest.about.layer" },
+            "the ⓘ lost the sentence that justifies the inferred layer: \(inferred.sections.map(\.id))"
+        )
     }
 
     /// The two state-specific paragraphs a person may have to act on are in the ⓘ as well: the

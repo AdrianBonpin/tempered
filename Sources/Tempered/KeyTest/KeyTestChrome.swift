@@ -149,25 +149,28 @@ extension KeyTestPresentation {
             // The inference first, then capture, then what cannot be seen: capture is the one
             // limit with a risk attached to it, so it sits above the long rule rather than below
             // a list of key positions a person has to scroll past to reach it.
-            let layerProse = [canvas.layer.reason, canvas.ambiguityNote]
-                .compactMap { $0 }
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-            if !layerProse.isEmpty {
+            if let reason = canvas.layer.reason, !reason.isEmpty {
                 sections.append(
-                    KeyTestAbout.Section(id: "keytest.about.layer", title: "The layer shown", prose: layerProse)
+                    KeyTestAbout.Section(id: "keytest.about.layer", title: "The layer shown", prose: reason)
+                )
+            }
+            if let note = canvas.ambiguityNote, !note.isEmpty {
+                // Several layers would explain the press, so the pinned one stayed and the surface
+                // names them. This was the footer's first line; the footer has a count now.
+                sections.append(
+                    KeyTestAbout.Section(id: "keytest.ambiguity", title: "Why this layer", prose: note)
                 )
             }
         }
 
         sections.append(
-            KeyTestAbout.Section(
-                id: "keytest.capture.detail",
-                title: "Capture",
-                // Two paragraphs: what this state is doing, then the limit that is true in every
-                // state — including the keyboard being tested by name, and the chord.
-                prose: "\(capture.detail)\n\n\(capture.scope)"
-            )
+            KeyTestAbout.Section(id: "keytest.capture.detail", title: "Capture", prose: capture.detail)
+        )
+        // The limit that is true in every state, naming the keyboard being tested by name and
+        // naming the chord: its own paragraph, because it is the one caption a person must be able
+        // to read without turning capture on — and the one the pill speaks.
+        sections.append(
+            KeyTestAbout.Section(id: "keytest.capture.standing", title: "While capture is on", prose: capture.scope)
         )
 
         // The rule about `&trans`, `&none` and layer keys, and this layer's own keys named. The

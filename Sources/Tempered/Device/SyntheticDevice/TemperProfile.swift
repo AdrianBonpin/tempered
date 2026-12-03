@@ -341,11 +341,13 @@ struct TemperBinding: Sendable {
 /// and `get_behavior_details` describes one.
 ///
 /// Parameter metadata follows the firmware's
-/// `behavior_parameter_value_descriptor` shapes as the protos carry them:
-/// a HID usage (with the bounds that separate the keyboard page from the
-/// consumer page), a layer id, or a bounded integer range. The profile declares
-/// no `constant` and no `nil` parameter, because no behaviour here has one —
-/// inventing a shape no binding uses would teach the picker something false.
+/// `behavior_parameter_value_metadata` shapes as the protos carry them: a HID usage
+/// (with the bounds that separate the keyboard page from the consumer page), a layer
+/// id, or a bounded integer range. `&bt` is the one behaviour here that reports
+/// **two alternative sets** and per-value names, because that is what
+/// `behavior_bt.c` sends — a Synthetic Device that disagreed would make the
+/// alternatives, and the choice grid they feed, untestable.
+///
 enum TemperBehaviour: UInt32, Sendable, CaseIterable {
     case keyPress = 0
     case none = 1
@@ -387,17 +389,69 @@ enum TemperBehaviour: UInt32, Sendable, CaseIterable {
         }
     }
 
-    /// `get_behavior_details`'s `metadata`: one parameter set, listing what each
-    /// of the binding's two parameters may hold. An empty list means the
-    /// binding takes no such parameter.
+    /// `get_behavior_details`'s `metadata`: the parameter **sets** that describe what
+    /// each of the binding's two parameters may hold, in the order the firmware reports
+    /// them. An empty list means the binding takes no such parameter.
+    ///
+    /// `&bt` reports two, and that is not a detail to tidy away: the firmware's
+    /// `no_args_set` (four commands, no profile) and `profile_index_metadata_set` (the
+    /// two commands that take a profile, and the profile itself) are **alternatives**,
+    /// and ZMK accepts a binding that either one admits. A client that read only the
+    /// first could not offer Select Profile at all. The values carry the names
+    /// `behavior_bt.c` gives them, because the firmware sends them.
     var metadata: [Zmk_Behaviors_BehaviorBindingParametersSet] {
-        let (param1, param2) = parameters
-        return [
-            .with {
-                $0.param1 = param1
-                $0.param2 = param2
-            }
-        ]
+        switch self {
+        case .bluetooth:
+            return [
+                // `no_args_set`.
+                .with {
+                    $0.param1 = [
+                        Self.bluetoothValue(.clear, "Clear Selected Profile"),
+                        Self.bluetoothValue(.next, "Next Profile"),
+                        Self.bluetoothValue(.previous, "Previous Profile"),
+                        Self.bluetoothValue(.clearAll, "Clear All Profiles"),
+                    ]
+                },
+                // `profile_index_metadata_set`.
+                .with {
+                    $0.param1 = [
+                        Self.bluetoothValue(.select, "Select Profile"),
+                        Self.bluetoothValue(.disconnect, "Disconnect Profile"),
+                    ]
+                    $0.param2 = [
+                        .with {
+                            $0.name = "Profile"
+                            $0.range = .with {
+                                $0.min = 0
+                                $0.max = Int32(BluetoothCommand.profileCount)
+                            }
+                        },
+                    ]
+                },
+            ]
+        case .keyPress, .none, .transparent, .studioUnlock, .sysReset, .bootloader,
+             .momentaryLayer, .toggleLayer, .toLayer, .stickyLayer, .layerTap, .modTap,
+             .stickyKey, .output:
+            let (param1, param2) = parameters
+            return [
+                .with {
+                    $0.param1 = param1
+                    $0.param2 = param2
+                }
+            ]
+        }
+    }
+
+    /// One `&bt` command as its set describes it: a constant with the name the firmware
+    /// gave that value.
+    private static func bluetoothValue(
+        _ command: BluetoothCommand,
+        _ name: String
+    ) -> Zmk_Behaviors_BehaviorParameterValueDescription {
+        .with {
+            $0.name = name
+            $0.constant = command.rawValue
+        }
     }
 
     private var parameters: (
@@ -418,20 +472,10 @@ enum TemperBehaviour: UInt32, Sendable, CaseIterable {
         case .stickyKey:
             ([Self.keyUsage], [])
         case .bluetooth:
-            ([
-                .with {
-                    $0.name = "Command"
-                    $0.range = .with {
-                        $0.min = Int32(BluetoothCommand.clearAll.rawValue)
-                        $0.max = Int32(BluetoothCommand.select.rawValue)
-                    }
-                }
-            ], [
-                .with {
-                    $0.name = "Profile"
-                    $0.range = .with { $0.min = 0; $0.max = 4 }
-                }
-            ])
+            // Never reached: `metadata` answers `&bt` from its own two sets. Kept so this
+            // switch stays exhaustive, and so a stray call cannot report the profile cell
+            // without the commands that give it a meaning.
+            ([], [])
         case .output:
             ([
                 .with {
@@ -478,13 +522,25 @@ enum TemperBehaviour: UInt32, Sendable, CaseIterable {
     }
 }
 
-/// `&bt` commands, numbered as `dt-bindings/zmk/bt.h` numbers them.
+/// `&bt` commands, numbered as `dt-bindings/zmk/bt.h` numbers them:
+/// `BT_CLR 0`, `BT_NXT 1`, `BT_PRV 2`, `BT_SEL 3`, `BT_CLR_ALL 4`, `BT_DISC 5`.
+///
+/// The order looks arbitrary and is not: it is ZMK's, and the keymap's
+/// `&bt BT_SEL 1` only writes the profile the firmware reads if this numbering
+/// matches it.
 enum BluetoothCommand: UInt32, Sendable {
-    case clearAll = 0
-    case clear = 1
-    case next = 2
-    case previous = 3
-    case select = 4
+    case clear = 0
+    case next = 1
+    case previous = 2
+    case select = 3
+    case clearAll = 4
+    case disconnect = 5
+
+    /// `ZMK_BLE_PROFILE_COUNT`, which is the bound `&bt`'s profile cell reports
+    /// (`prof_index_param2_values`: `.range = {.min = 0, .max = ZMK_BLE_PROFILE_COUNT}`).
+    /// The firmware sends the count rather than the last index, and this profile follows it
+    /// rather than tidying it: the client's job is to describe the keyboard, not to correct it.
+    static let profileCount: UInt32 = 5
 }
 
 /// `&out` commands, numbered as `dt-bindings/zmk/outputs.h` numbers them.

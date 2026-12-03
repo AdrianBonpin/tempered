@@ -511,3 +511,37 @@ struct KeySelectorSheet: View {
     )
     .temperTheme()
 }
+
+/// The List view on its own — the shared squares this sheet draws by default, without the
+/// sheet's chrome. It is the one preview that shows `ChoiceGridView` with the *catalogue's*
+/// headings rather than a behaviour's closed set, so a change to the shared grid that only
+/// suits a command list would be visible here.
+#Preview("Key Selector grid") {
+    let model = KeySelectorModel(
+        editor: .hidUsage(keyboardMax: 0xE7, consumerMax: 0x29C),
+        usageEncoding: .bare,
+        modifierDisplay: .macOS
+    )
+    let width = KeySelectorGridMetrics.sheetSize(for: .list).width - 36
+    let columns = KeySelectorGridMetrics.columns(fitting: width)
+
+    return ChoiceGridView(
+        grid: KeySelectorGrid(sections: model.sections, columns: columns).content,
+        squareSide: KeySelectorGridMetrics.squareSide(fitting: width, columns: columns),
+        parameterName: "Key",
+        gridLabel: "Keycode grid",
+        current: 0x04,
+        cursor: nil,
+        hovered: nil,
+        identifiers: ChoiceGridIdentifiers(
+            grid: "keyselector.grid",
+            group: { "keyselector.group.\($0)" },
+            square: { "keyselector.option.\($0.identifier)" }
+        ),
+        onPointer: { _ in },
+        onFocus: { _ in },
+        onPick: { _ in }
+    )
+    .frame(width: width)
+    .temperTheme()
+}

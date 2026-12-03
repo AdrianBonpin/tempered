@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// The accessibility names a grid's parts carry, built by the caller.
@@ -259,7 +258,7 @@ struct ChoiceGridView<Item: ChoiceGridItem>: View {
                             if !section.title.isEmpty {
                                 heading(section)
                             }
-                            LazyVGrid(columns: columns, alignment: .leading, spacing: Self.gap) {
+                            LazyVGrid(columns: columns, alignment: .leading, spacing: ChoiceGridMetrics.gap) {
                                 ForEach(section.options) { item in
                                     square(item)
                                 }
@@ -295,15 +294,11 @@ struct ChoiceGridView<Item: ChoiceGridItem>: View {
         .accessibilityLabel(Text(gridLabel))
     }
 
-    /// The gap between neighbouring squares, and between rows — the one number both grids
-    /// draw with, so a sheet's column arithmetic and its squares agree.
-    static var gap: Double { 6 }
-
     /// One column per square, all the same width: the sheet computed how many fit, so the
     /// grid's columns and the cursor's arithmetic cannot disagree.
     private var columns: [GridItem] {
         Array(
-            repeating: GridItem(.flexible(), spacing: Self.gap),
+            repeating: GridItem(.flexible(), spacing: ChoiceGridMetrics.gap),
             count: grid.columns
         )
     }

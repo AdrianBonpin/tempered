@@ -144,5 +144,15 @@ enum CriticalFlows {
             name: "first-run onboarding — welcome, both permission steps, Ready, Skip to the connect screen",
             test: "OnboardingUITests/testFirstLaunchDrivesWelcomeThroughThePermissionStepAndSkipToTheConnectScreen"
         ),
+        // The choice grid: a behaviour's fixed choices, the sheet that shows all of them, the
+        // write a pick makes and its undo, and the second cell a command brings with it. Slot
+        // 11 is the next free number. It had no UI coverage when the sheet landed, because the
+        // Synthetic Temper described no enumeration — `&bt` now reports the two alternative
+        // sets the firmware does, so the sheet is reachable in Demo Mode at all.
+        Flow(
+            number: 11,
+            name: "a behaviour's fixed choices — the grid, the write and its undo, and the profile argument",
+            test: "BehaviourChoiceUITests/testTheChoiceGridPicksWritesUndoesAndRevealsTheProfileArgument"
+        ),
     ]
 }

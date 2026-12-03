@@ -38,6 +38,16 @@ extension ChoiceGridItem {
     var id: UInt32 { value }
 }
 
+/// The numbers both choice grids draw with.
+///
+/// Here rather than in either sheet's metrics because a square is a square: the Key
+/// Selector's list and a behaviour's closed set chunk their rows with the same gap, and two
+/// copies of it is how a sheet's column arithmetic and its squares come to disagree.
+enum ChoiceGridMetrics {
+    /// The gap between neighbouring squares, and between rows.
+    static let gap: Double = 6
+}
+
 /// Which way an arrow key moves the grid's cursor.
 ///
 /// A direction rather than a delta because a grid is not a list: ↓ moves to the square

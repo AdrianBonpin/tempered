@@ -31,9 +31,9 @@ final class BehaviourParameterEditorTests: XCTestCase {
         let parameter = BehaviourMetadataFixtures.metadata(
             name: "Synthetic Choice",
             param1: [
-                BehaviourMetadataFixtures.constant(2, name: "Mode"),
-                BehaviourMetadataFixtures.constant(1, name: "Mode"),
-                BehaviourMetadataFixtures.constant(4, name: "Mode"),
+                BehaviourMetadataFixtures.constant(2),
+                BehaviourMetadataFixtures.constant(1),
+                BehaviourMetadataFixtures.constant(4),
             ]
         ).parameters[0]
 
@@ -45,6 +45,29 @@ final class BehaviourParameterEditorTests: XCTestCase {
                 BehaviourParameterOption(value: 4, label: "4"),
             ]),
             "a cell of constants is a closed set, ordered by value"
+        )
+    }
+
+    /// The device's own name for a fixed value is what the option is labelled with — the
+    /// number is only the fallback for a keyboard that named nothing. Both are kept, because
+    /// "the keyboard names this option only by its number" must be said only when it is true.
+    func testAFixedSetsValuesAreLabelledWithTheDevicesOwnNames() {
+        let parameter = BehaviourMetadataFixtures.metadata(
+            name: "Bluetooth",
+            param1: [
+                BehaviourMetadataFixtures.constant(1, name: "Next Profile"),
+                BehaviourMetadataFixtures.constant(3, name: "Select Profile"),
+                BehaviourMetadataFixtures.constant(5),
+            ]
+        ).parameters[0]
+
+        XCTAssertEqual(
+            BehaviourParameterEditor(parameter),
+            .enumeration(options: [
+                BehaviourParameterOption(value: 1, label: "Next Profile", deviceName: "Next Profile"),
+                BehaviourParameterOption(value: 3, label: "Select Profile", deviceName: "Select Profile"),
+                BehaviourParameterOption(value: 5, label: "5"),
+            ])
         )
     }
 
@@ -317,7 +340,11 @@ final class BehaviourParameterEditorTests: XCTestCase {
             prefill: existing,
             usageEncoding: .pagePrefixed
         )
-        XCTAssertEqual(draft.parameters, [0x70014])
+        XCTAssertEqual(
+            draft.parameters, [0x70014, 0],
+            "one cell the behaviour takes and the second cell a binding always carries, untouched"
+        )
+        XCTAssertEqual(draft.visibleParameters.count, 1, "only the cell the behaviour takes has a control")
         XCTAssertEqual(draft.binding, existing, "no write is needed, because nothing changed")
         XCTAssertEqual(draft.usageEncoding, .pagePrefixed)
     }
@@ -389,9 +416,9 @@ final class BehaviourParameterEditorTests: XCTestCase {
     func testAnUnseenBehaviourRendersWithoutACodeChange() {
         let settled = BehaviourMetadataFixtures.range(40, 160, name: "Settle")
         let speed = [
-            BehaviourMetadataFixtures.constant(1, name: "Speed"),
-            BehaviourMetadataFixtures.constant(2, name: "Speed"),
-            BehaviourMetadataFixtures.constant(4, name: "Speed"),
+            BehaviourMetadataFixtures.constant(1, name: "Slow"),
+            BehaviourMetadataFixtures.constant(2, name: "Medium"),
+            BehaviourMetadataFixtures.constant(4, name: "Fast"),
         ]
         let widget = BehaviourMetadataFixtures.metadata(
             id: 4095,
@@ -407,9 +434,9 @@ final class BehaviourParameterEditorTests: XCTestCase {
             [
                 .range(minimum: 40, maximum: 160),
                 .enumeration(options: [
-                    BehaviourParameterOption(value: 1, label: "1"),
-                    BehaviourParameterOption(value: 2, label: "2"),
-                    BehaviourParameterOption(value: 4, label: "4"),
+                    BehaviourParameterOption(value: 1, label: "Slow", deviceName: "Slow"),
+                    BehaviourParameterOption(value: 2, label: "Medium", deviceName: "Medium"),
+                    BehaviourParameterOption(value: 4, label: "Fast", deviceName: "Fast"),
                 ]),
             ]
         )

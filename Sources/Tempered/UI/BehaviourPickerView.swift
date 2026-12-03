@@ -275,11 +275,12 @@ struct BehaviourPickerPanel: View {
         .help(behaviourTip(entry))
     }
 
-    /// How many cells the behaviour takes, in the keyboard's own names, so a row
-    /// says why it needs a parameter rather than just its name.
+    /// The cells the behaviour will ask for, named the way its parameter rows are —
+    /// so a row says why it needs a parameter rather than just its name.
     private func parameterSummary(_ entry: BehaviourCatalog.Entry) -> String {
-        entry.metadata.parameters
-            .map { $0.name }
+        let shape = entry.metadata.defaultShape
+        return shape.indices
+            .map { entry.metadata.parameterName(at: $0, in: shape) }
             .filter { !$0.isEmpty }
             .joined(separator: " + ")
     }
@@ -314,7 +315,7 @@ struct BehaviourPickerPanel: View {
             if let draft = model.selectedDraft, !draft.visibleParameters.isEmpty {
                 ForEach(draft.visibleParameters) { parameter in
                     parameterControl(
-                        name: parameterName(draft, index: parameter.index),
+                        name: draft.parameterName(at: parameter.index),
                         behaviourName: draft.metadata.displayName,
                         index: parameter.index,
                         editor: parameter.editor,
@@ -343,13 +344,6 @@ struct BehaviourPickerPanel: View {
 
             Spacer(minLength: 0)
         }
-    }
-
-    private func parameterName(_ draft: BehaviourDraft, index: Int) -> String {
-        let name = draft.metadata.parameters.indices.contains(index)
-            ? draft.metadata.parameters[index].name
-            : ""
-        return name.isEmpty ? "Value \(index + 1)" : name
     }
 
     @ViewBuilder

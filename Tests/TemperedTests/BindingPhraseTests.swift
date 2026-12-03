@@ -252,6 +252,49 @@ final class BindingPhraseTests: XCTestCase {
         XCTAssertEqual(sentence, "Bluetooth: Command = 2, Profile = 1")
     }
 
+    /// A binding whose behaviour reports **alternatives** is read in the shape it actually
+    /// takes, with the keyboard's own names for the values: `&bt BT_SEL 1` reads as the
+    /// command and its profile — not as a number, and not as a shape with a stray profile
+    /// cell on a command that takes none.
+    func testAnAlternativeShapeIsReadWithTheDevicesOwnValueNames() {
+        let bluetooth: [UInt32: BehaviourMetadata] = [10: BehaviourMetadataFixtures.bluetooth]
+
+        func sentence(_ param1: UInt32, _ param2: UInt32) -> String {
+            BindingPhrase.phrase(
+                for: BindingValue(behaviorID: 10, param1: param1, param2: param2),
+                behaviours: bluetooth,
+                layerNames: layerNames,
+                display: .text
+            )
+        }
+
+        XCTAssertEqual(sentence(3, 1), "Bluetooth: Command = Select Profile, Profile = 1")
+        XCTAssertEqual(sentence(5, 0), "Bluetooth: Command = Disconnect Profile, Profile = 0")
+        XCTAssertEqual(
+            sentence(0, 0),
+            "Bluetooth: Command = Clear Selected Profile",
+            "a no-argument command has one cell, and the sentence says one"
+        )
+    }
+
+    /// A value the keyboard never named reads as its number — the truth, not a placeholder.
+    func testAValueTheKeyboardNeverNamedReadsAsItsNumber() {
+        let unnamed: [UInt32: BehaviourMetadata] = [
+            21: BehaviourMetadata(
+                id: 21,
+                displayName: "Pick One",
+                parameters: [BehaviourParameter(name: "Mode", domains: [.constant(1), .constant(2)])]
+            ),
+        ]
+        let sentence = BindingPhrase.phrase(
+            for: BindingValue(behaviorID: 21, param1: 2, param2: 0),
+            behaviours: unnamed,
+            layerNames: layerNames,
+            display: .text
+        )
+        XCTAssertEqual(sentence, "Pick One: Mode = 2")
+    }
+
     /// One number, one name.
     func testASingleNumberOfParameterReadsByName() {
         let sentence = phrase(BindingValue(behaviorID: 11, param1: 2, param2: 0))

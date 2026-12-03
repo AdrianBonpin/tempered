@@ -12,50 +12,54 @@ import XCTest
 /// word, the line under it, a menu row's label, a screen reader's hint — is computed there
 /// rather than in a view.
 ///
-/// Four things are pinned, and the last two are the honesty rules:
+/// Five things are pinned, and the last three are the honesty rules:
 ///
 /// - **The threshold** (`BehaviourChoiceLayout`): a grid only where a menu would be a list
 ///   nobody reads, and which of ZMK's real behaviours that is.
 /// - **The authored notes**, exactly: their set, their labels, and the numbers they attach to.
+/// - **The device's names first**: an option the keyboard named is labelled with its own word,
+///   and the authored one is only the fallback (`BehaviourAlternativesTests` pins the rule
+///   itself; here it is pinned against the real command sets).
 /// - **The fallback** for an option set this app cannot know: every option the metadata
 ///   reported is offered, and none of them is given a meaning that was never said.
 /// - **The editor's contract**, unchanged: only an enumeration is a choice at all.
 final class BehaviourChoiceTests: XCTestCase {
     // MARK: - Fixtures: the real behaviours, as ZMK reports them
 
-    /// `&bt` as the firmware's first metadata set describes it (`behavior_bt.c` at v0.3.0:
-    /// `param1_values` is the no-argument command table), with `dt-bindings/zmk/bt.h`'s
-    /// numbering: `BT_CLR 0`, `BT_NXT 1`, `BT_PRV 2`, `BT_CLR_ALL 4`.
-    private static let bluetooth = BehaviourMetadataFixtures.metadata(
-        id: 10,
-        name: "Bluetooth",
-        param1: [0, 1, 2, 4].map { BehaviourMetadataFixtures.constant($0, name: "Command") },
-        param2: [BehaviourMetadataFixtures.range(0, 4, name: "Profile")]
-    )
+    /// `&bt` as `behavior_bt.c` reports it: **two** alternative sets, with
+    /// `dt-bindings/zmk/bt.h`'s numbering — `BT_CLR 0`, `BT_NXT 1`, `BT_PRV 2`, `BT_SEL 3`,
+    /// `BT_CLR_ALL 4`, `BT_DISC 5` — and the firmware's own per-value names. One fixture,
+    /// shared with `BehaviourAlternativesTests`.
+    private static var bluetooth: BehaviourMetadata { BehaviourMetadataFixtures.bluetooth }
 
-    /// `&out`: `OUT_TOG 0`, `OUT_USB 1`, `OUT_BLE 2`.
+    /// `&out`: `OUT_TOG 0`, `OUT_USB 1`, `OUT_BLE 2` — **unnamed**, which is the case this
+    /// app's authored labels exist for. Upstream sends `Toggle Outputs` and friends; a
+    /// keyboard that sends nothing gets the fallback rather than a blank menu.
     private static let outputs = BehaviourMetadataFixtures.metadata(
         id: 11,
         name: "Output Selection",
-        param1: [0, 1, 2].map { BehaviourMetadataFixtures.constant($0, name: "Output") }
+        param1: (0...2).map { BehaviourMetadataFixtures.constant($0) }
     )
 
     /// `&rgb_ug`: the thirteen commands `dt-bindings/zmk/rgb.h` numbers 0…12, which is the
-    /// no-argument set `behavior_rgb_underglow.c` reports.
+    /// no-argument set `behavior_rgb_underglow.c` reports — also unnamed here.
     private static let underglow = BehaviourMetadataFixtures.metadata(
         id: 12,
         name: "Underglow",
-        param1: (0...12).map { BehaviourMetadataFixtures.constant($0, name: "Command") }
+        param1: (0...12).map { BehaviourMetadataFixtures.constant($0) }
     )
 
+    /// One cell of a behaviour, as every alternative describes it — the cell a control is
+    /// built from, which is what makes `&bt`'s six commands reachable from one menu.
     private static func choice(
         _ metadata: BehaviourMetadata,
-        index: Int = 0
+        index: Int = 0,
+        matching values: [UInt32] = []
     ) -> BehaviourChoice {
-        let parameter = metadata.parameters[index]
+        let parameter = metadata.admittedParameter(cell: index, matching: values)
         return BehaviourParameterEditor(parameter).choice(
             behaviourName: metadata.displayName,
-            parameterName: parameter.name
+            parameterName: metadata.parameterName(at: index, matching: values)
         )!
     }
 
@@ -79,24 +83,42 @@ final class BehaviourChoiceTests: XCTestCase {
     ///
     /// The metadata mirrors the firmware's own tables; the names are the devicetree
     /// `display-name`s (`bluetooth.dtsi`, `outputs.dtsi`, `rgb_underglow.dtsi`).
+    ///
+    /// `&bt` is a **grid** because both of its sets are read: four commands in one and two in
+    /// the other is six values, not four. A client that read only the first set drew four and
+    /// made two of ZMK's Bluetooth commands unchoosable.
     func testTheRealBehavioursGetTheControlTheirSetDeserves() {
-        XCTAssertEqual(Self.choice(Self.bluetooth).layout, .menu, "`&bt` reports four commands")
+        XCTAssertEqual(Self.choice(Self.bluetooth).layout, .grid, "`&bt` reports six commands across two sets")
         XCTAssertEqual(Self.choice(Self.outputs).layout, .menu, "`&out` reports three")
         XCTAssertEqual(Self.choice(Self.underglow).layout, .grid, "`&rgb_ug` reports thirteen")
 
-        XCTAssertEqual(Self.choice(Self.bluetooth).options.map(\.short), ["Clear", "Next", "Previous", "Clear All"])
-        XCTAssertEqual(Self.choice(Self.outputs).options.map(\.short), ["Toggle", "USB", "BLE"])
+        XCTAssertEqual(
+            Self.choice(Self.bluetooth).options.map(\.short),
+            [
+                "Clear Selected Profile", "Next Profile", "Previous Profile",
+                "Select Profile", "Clear All Profiles", "Disconnect Profile",
+            ],
+            "the keyboard's own names, and both alternatives' commands"
+        )
+        XCTAssertEqual(
+            Self.choice(Self.outputs).options.map(\.short),
+            ["Toggle", "USB", "BLE"],
+            "a keyboard that names nothing gets this app's authored words"
+        )
         XCTAssertEqual(Self.choice(Self.underglow).options.count, 13)
     }
 
-    /// The app's own behaviour table — the Synthetic Temper's, which is this repository's one
-    /// statement about what a keyboard reports — is **unchanged**: every parameter it
-    /// describes is a range, a layer or a usage, and none of them is a choice at all.
+    /// The rest of the app's own behaviour table — the Synthetic Temper's, which is this
+    /// repository's one statement about what a keyboard reports — is **unchanged**: every
+    /// other behaviour describes a range, a layer or a usage, and none of them becomes a
+    /// choice.
     ///
     /// That is the "keep the metadata's contract" rule as a test: adding the grid to
-    /// enumerations cannot have moved a stepper, a layer menu or the Key Selector.
-    func testNoneOfTheTempersOwnBehavioursChangesControl() {
-        for behaviour in TemperBehaviour.allCases {
+    /// enumerations cannot have moved a stepper, a layer menu or the Key Selector. `&bt` is
+    /// the one enumeration, and it is one because the firmware sends one — see
+    /// `SyntheticDeviceSessionTests` for the wire half of that claim.
+    func testOnlyTheTempersBluetoothBecomesAChoice() {
+        for behaviour in TemperBehaviour.allCases where behaviour != .bluetooth {
             let editors = behaviour.metadata
                 .flatMap { $0.param1 + $0.param2 }
                 .map { BehaviourParameterEditor(BehaviourParameter(cell: [$0])) }
@@ -110,6 +132,15 @@ final class BehaviourChoiceTests: XCTestCase {
                 )
             }
         }
+
+        let bluetooth = BehaviourMetadata(.with {
+            $0.id = TemperBehaviour.bluetooth.localID
+            $0.displayName = TemperBehaviour.bluetooth.displayName
+            $0.metadata = TemperBehaviour.bluetooth.metadata
+        })
+        let choice = BehaviourParameterEditor(bluetooth.admittedParameter(cell: 0, matching: []))
+            .choice(behaviourName: bluetooth.displayName, parameterName: "Command")
+        XCTAssertEqual(choice?.options.count, 6, "`&bt` reports six commands across its two sets")
     }
 
     /// Only an enumeration is a choice. A range is a stepper, a layer is the keymap's own list
@@ -169,6 +200,10 @@ final class BehaviourChoiceTests: XCTestCase {
 
         for (set, wanted) in zip(BehaviourChoiceNotes.commandSets, expected) {
             XCTAssertEqual(set.behaviours, wanted.names, "the names that identify \(wanted.names[0])")
+            XCTAssertFalse(
+                set.parameterName?.isEmpty ?? true,
+                "each set names its parameter cell: a cell of constants carries no name of its own"
+            )
             XCTAssertEqual(
                 set.commands.mapValues(\.label), wanted.labels,
                 "\(wanted.names[0])'s commands, by the firmware's own numbering"
@@ -226,15 +261,16 @@ final class BehaviourChoiceTests: XCTestCase {
         let choice = Self.choice(Self.bluetooth)
 
         let next = try XCTUnwrap(choice.option(for: 1))
-        XCTAssertEqual(next.short, "Next")
-        XCTAssertEqual(next.voiceOverName, "Next, option 1", "the device's value is always announced")
+        XCTAssertEqual(next.short, "Next Profile", "the keyboard's own name for the value")
+        XCTAssertEqual(next.voiceOverName, "Next Profile, option 1", "the device's value is always announced")
         XCTAssertEqual(
             next.explanation,
-            "Next · Bluetooth — switch to the next paired Bluetooth profile"
+            "Next Profile · Bluetooth — switch to the next paired Bluetooth profile",
+            "the device's name as the label, this app's sentence as the explanation"
         )
         XCTAssertEqual(
             next.actionHint(parameter: "Command"),
-            "Sets Command to Next — switch to the next paired Bluetooth profile"
+            "Sets Command to Next Profile — switch to the next paired Bluetooth profile"
         )
 
         let toggle = try XCTUnwrap(Self.choice(Self.outputs).option(for: 0))
@@ -242,7 +278,7 @@ final class BehaviourChoiceTests: XCTestCase {
 
         XCTAssertEqual(
             choice.restingExplanation(for: 4),
-            "Clear All · Bluetooth — clear the pairing of every Bluetooth profile",
+            "Clear All Profiles · Bluetooth — clear the pairing of every Bluetooth profile",
             "at rest the line describes the value the parameter holds"
         )
     }
@@ -257,7 +293,7 @@ final class BehaviourChoiceTests: XCTestCase {
         let metadata = BehaviourMetadataFixtures.metadata(
             id: 4095,
             name: "Synthetic Widget",
-            param1: values.map { BehaviourMetadataFixtures.constant($0, name: "Mode") }
+            param1: values.map { BehaviourMetadataFixtures.constant($0) }
         )
         let choice = Self.choice(metadata)
 
@@ -299,7 +335,7 @@ final class BehaviourChoiceTests: XCTestCase {
     /// write path would have written from the menu.
     func testEveryOfferedOptionIsAValueTheWritePathAdmits() {
         for metadata in [Self.bluetooth, Self.outputs, Self.underglow] {
-            let editor = BehaviourParameterEditor(metadata.parameters[0])
+            let editor = BehaviourParameterEditor(metadata.admittedParameter(cell: 0, matching: []))
             let choice = editor.choice(behaviourName: metadata.displayName, parameterName: "Command")!
             let menu = editor.options(layerIDs: [], layerNames: [:])
 

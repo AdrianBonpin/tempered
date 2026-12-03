@@ -121,23 +121,46 @@ final class QuickAssignTests: XCTestCase {
 
     /// A parameter edit is a write of its own — immediately, and without moving
     /// the selection away from the key being tuned.
+    ///
+    /// `&bt` is the behaviour the alternatives matter for: a fresh assign is the no-argument
+    /// command set (`Clear Selected Profile`, one cell), so **choosing Select Profile** is
+    /// what reveals the profile cell, and the write that carries the profile is the one that
+    /// carries both cells. Neither write advances the walk.
     func testEditingAParameterWritesImmediatelyWithoutAdvancing() async throws {
         let fixture = try await makeFixture()
 
         fixture.model.select(key: 4)
         await fixture.model.assign(behaviourID: 10, using: fixture.client) // Bluetooth
         XCTAssertEqual(fixture.model.selectedKey, 5, "choosing a behaviour advances")
+        let fresh = try await deviceBinding(fixture, layer: 0, key: 4)
+        XCTAssertEqual(
+            fresh,
+            BindingValue(behaviorID: 10, param1: 0, param2: 0),
+            "a fresh `&bt` is Clear Selected Profile, the first set's own default"
+        )
 
         fixture.model.select(key: 4)
-        await fixture.model.setParameter(at: 1, to: 3, using: fixture.client) // Profile 3
+        await fixture.model.setParameter(at: 0, to: 3, using: fixture.client) // Select Profile
+        XCTAssertEqual(fixture.model.selectedKey, 4, "tuning a parameter is not a reason to move on")
+        let command = try await deviceBinding(fixture, layer: 0, key: 4)
+        XCTAssertEqual(
+            command,
+            BindingValue(behaviorID: 10, param1: 3, param2: 0),
+            "the command write reached the keyboard, with the profile cell it brings at zero"
+        )
+        XCTAssertEqual(
+            fixture.model.selectedDraft?.visibleParameters.count, 2,
+            "Select Profile is a command that takes a profile, so both cells are on screen"
+        )
 
+        await fixture.model.setParameter(at: 1, to: 2, using: fixture.client) // Profile 2
         let written = try await deviceBinding(fixture, layer: 0, key: 4)
         XCTAssertEqual(
             written,
-            BindingValue(behaviorID: 10, param1: 0, param2: 3),
-            "the parameter write reached the keyboard"
+            BindingValue(behaviorID: 10, param1: 3, param2: 2),
+            "the profile write carries both cells, and the command is not lost on the way"
         )
-        XCTAssertEqual(fixture.model.selectedKey, 4, "tuning a parameter is not a reason to move on")
+        XCTAssertEqual(fixture.model.selectedKey, 4, "and it did not advance either")
     }
 
     /// A value outside the metadata's bounds is clamped before it is written: the
@@ -148,14 +171,39 @@ final class QuickAssignTests: XCTestCase {
         fixture.model.select(key: 4)
         await fixture.model.assign(behaviourID: 10, using: fixture.client)
         fixture.model.select(key: 4)
+        await fixture.model.setParameter(at: 0, to: 3, using: fixture.client) // Select Profile
         await fixture.model.setParameter(at: 1, to: 999, using: fixture.client)
 
         let written = try await deviceBinding(fixture, layer: 0, key: 4)
         XCTAssertEqual(
             written.param2,
-            4,
+            BluetoothCommand.profileCount,
             "the profile bound the metadata declared, not the number the editor was handed"
         )
+        XCTAssertEqual(written.param1, 3, "and the command beside it is untouched")
+    }
+
+    /// The write of a profile is an undoable edit like any other: ⌘Z puts back the binding the
+    /// key held before **that** edit, which is the same command with its earlier profile.
+    func testAProfileWriteIsOneUndoStepBackToTheEarlierProfile() async throws {
+        let fixture = try await makeFixture()
+
+        fixture.model.select(key: 4)
+        await fixture.model.assign(behaviourID: 10, using: fixture.client)
+        fixture.model.select(key: 4)
+        await fixture.model.setParameter(at: 0, to: 3, using: fixture.client)
+        await fixture.model.setParameter(at: 1, to: 2, using: fixture.client)
+        let chosen = try await deviceBinding(fixture, layer: 0, key: 4)
+        XCTAssertEqual(chosen.param2, 2)
+
+        await fixture.model.undo(using: fixture.client)
+        let undone = try await deviceBinding(fixture, layer: 0, key: 4)
+        XCTAssertEqual(
+            undone,
+            BindingValue(behaviorID: 10, param1: 3, param2: 0),
+            "one step back, to the binding before the profile was chosen"
+        )
+        XCTAssertEqual(fixture.model.selectedKey, 4, "undo reveals the key it changed, without advancing")
     }
 
     // MARK: - Criterion 4: auto-advance in row order

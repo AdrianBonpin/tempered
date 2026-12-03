@@ -231,14 +231,10 @@ struct ChoiceGridView<Item: ChoiceGridItem>: View {
     @Environment(\.temperTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Where each square was drawn, in the grid content's own space — what the pointer
-    /// overlay turns a point into a square with.
-    @State private var frames = ChoiceGridSquareFrames()
-
-    /// Where the content's top-left is inside the scroll view, which is also the scroll
-    /// offset: the pointer is reported in the scroll view's own space, and a square's frame
-    /// is measured in the content's, so the two are one subtraction apart.
-    @State private var contentOrigin: CGPoint = .zero
+    /// Where each square was drawn and where the content sits inside the viewport — with the
+    /// pointer's last position, so a hover that arrived before this geometry did is resolved
+    /// when it arrives rather than dropped (`PointerOverContent`, whose own doc is the story).
+    @State private var pointer = PointerOverContent()
 
     /// Which square has keyboard focus, so Tab through the grid explains what it lands on
     /// — the keyboard route to the same sentence the pointer gets.
@@ -273,9 +269,14 @@ struct ChoiceGridView<Item: ChoiceGridItem>: View {
                     .background { contentOriginRecorder }
                 }
 
-                ChoiceGridPointerOverlay(squareAt: square(at:), onSquare: onPointer)
+                ChoiceGridPointerOverlay(pointer: pointer, onSquare: onPointer)
             }
             .coordinateSpace(name: Self.viewportSpace)
+            // The squares the grid is drawing are one of the facts a pointer position is read
+            // against — a square the search dropped is not under the pointer — so the resolver
+            // is told them, and re-asks its question when they change.
+            .onAppear { pointer.show(visibleValues) }
+            .onChange(of: visibleValues) { _, values in pointer.show(values) }
             // A cursor that moved off screen is not a visible cursor: the grid follows it,
             // exactly as the list did, so ↓/Return never picks a square nobody can see.
             .onChange(of: cursor) { _, landed in
@@ -329,32 +330,30 @@ struct ChoiceGridView<Item: ChoiceGridItem>: View {
         .background { frameRecorder(item.value) }
     }
 
-    /// Where this square was drawn, reported to the frames the pointer overlay hit-tests.
-    /// Nothing is rendered: the value is read on a mouse move, never in a body.
+    /// The values the grid is currently drawing, in the order it draws them.
+    private var visibleValues: [UInt32] { grid.options.map(\.value) }
+
+    /// Where this square was drawn, reported to the resolver the pointer is read against.
+    /// Nothing is rendered: the value is read when a position has to be resolved, never in a
+    /// body.
     private func frameRecorder(_ value: UInt32) -> some View {
         GeometryReader { proxy in
             let frame = proxy.frame(in: .named(Self.contentSpace))
             Color.clear
-                .onAppear { frames.record(frame, for: value) }
-                .onChange(of: frame) { _, landed in frames.record(landed, for: value) }
+                .onAppear { pointer.record(frame, for: value) }
+                .onChange(of: frame) { _, landed in pointer.record(landed, for: value) }
         }
     }
 
-    /// The square under a point in the scroll view's space: the content's origin is the one
-    /// subtraction between the pointer and the frames.
-    private func square(at point: CGPoint) -> UInt32? {
-        let content = CGPoint(x: point.x - contentOrigin.x, y: point.y - contentOrigin.y)
-        return frames.square(at: content, among: grid.options.map(\.value))
-    }
-
     /// Where the content sits inside the scroll view, reported from inside the content: it is
-    /// the scroll offset, by another name.
+    /// the scroll offset, by another name, and the one subtraction between a pointer position
+    /// and a square's frame.
     private var contentOriginRecorder: some View {
         GeometryReader { proxy in
             let origin = proxy.frame(in: .named(Self.viewportSpace)).origin
             Color.clear
-                .onAppear { contentOrigin = origin }
-                .onChange(of: origin) { _, landed in contentOrigin = landed }
+                .onAppear { pointer.moveContent(to: origin) }
+                .onChange(of: origin) { _, landed in pointer.moveContent(to: landed) }
         }
     }
 

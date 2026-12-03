@@ -34,41 +34,46 @@ import SwiftUI
 /// Its own coordinate space is flipped (top-left origin, y down) so it speaks SwiftUI's, and
 /// the squares' frames are measured in the content's space: `ChoiceGridView` reports
 /// where the content sits inside the viewport (the scroll offset, by another name) and
-/// subtracts it, which is what keeps a scrolled grid naming the square the pointer is over.
+/// `PointerOverContent` subtracts it, which is what keeps a scrolled grid naming the square
+/// the pointer is over.
+///
+/// The view reports **positions** into `PointerOverContent` and never answers `nil` for a
+/// square itself, because whether a position is over a square is a question only the geometry
+/// can answer — and that geometry arrives later than the pointer does.
 struct ChoiceGridPointerOverlay: NSViewRepresentable {
-    /// Which square is at a point in this view's coordinate space (top-left origin, y down,
-    /// the grid content's own space), or `nil` for a gap between squares.
-    let squareAt: (CGPoint) -> UInt32?
+    /// The pointer's position and the geometry it is read against — the grid's own object,
+    /// shared with the view beneath this overlay.
+    let pointer: PointerOverContent
 
     /// Told which square the pointer is over, whenever that changes.
     let onSquare: (UInt32?) -> Void
 
     func makeNSView(context: Context) -> PointerTrackingView {
         let view = PointerTrackingView()
-        view.squareAt = squareAt
-        view.onSquare = onSquare
+        view.pointer = pointer
+        pointer.onChange = onSquare
         return view
     }
 
     func updateNSView(_ view: PointerTrackingView, context: Context) {
-        view.squareAt = squareAt
-        view.onSquare = onSquare
+        view.pointer = pointer
+        pointer.onChange = onSquare
     }
 
     static func dismantleNSView(_ view: PointerTrackingView, coordinator: ()) {
         view.stop()
+        view.pointer = nil
     }
 }
 
 /// The `NSView` behind `ChoiceGridPointerOverlay`: a monitor for mouse moves plus a tracking
 /// area for entering and leaving, and no drawing at all.
 final class PointerTrackingView: NSView {
-    var squareAt: ((CGPoint) -> UInt32?)?
-    var onSquare: ((UInt32?) -> Void)?
-
-    /// The last square reported, so a move that stays inside one square does not re-render the
-    /// sheet sixty times a second.
-    private var reported: UInt32?
+    /// Where the pointer's position is reported to. The view keeps no state of its own: the
+    /// last position, the geometry it is read against, and what was last reported all live in
+    /// `PointerOverContent`, because all three have to be re-read together when the geometry
+    /// changes.
+    var pointer: PointerOverContent?
 
     private var monitor: Any?
     private var tracking: NSTrackingArea?
@@ -113,7 +118,7 @@ final class PointerTrackingView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
-        report(nil)
+        pointer?.move(to: nil)
     }
 
     /// Stops listening. Called when the overlay goes away, and again before it starts, so a
@@ -125,49 +130,120 @@ final class PointerTrackingView: NSView {
 
     private func pointerMoved(_ event: NSEvent) {
         guard let window, event.window === window else {
-            report(nil)
+            pointer?.move(to: nil)
             return
         }
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point) else {
-            report(nil)
+            pointer?.move(to: nil)
             return
         }
-        report(squareAt?(point))
-    }
-
-    private func report(_ value: UInt32?) {
-        guard value != reported else { return }
-        reported = value
-        onSquare?(value)
+        pointer?.move(to: point)
     }
 }
 
-/// Where the squares were drawn, so a point can be turned into one without asking SwiftUI to
-/// hit-test a button.
+/// The pointer's position **and** the geometry it is read against: one object, because
+/// resolving a position is one question asked of both.
 ///
-/// The frames are measured in the **grid content's** coordinate space, which does not move
-/// when the grid scrolls — only when the content is laid out again — so a frame recorded
-/// before a scroll is still the right frame after it. A square that has never been laid out
-/// has no frame and cannot be reported: it is not on screen, so the pointer cannot be over
-/// it.
+/// ## Why the position and the geometry are kept together
+///
+/// They arrive from different places on different schedules — the position from the overlay's
+/// mouse monitor, the geometry from three `GeometryReader`s inside the grid (one per square
+/// for its frame, one on the content for the scroll offset, and the grid's own list of drawn
+/// squares) — and in no fixed order. Resolution used to happen **only** on a mouse move, so a
+/// pointer that landed before any of that geometry existed was answered "no square" and never
+/// asked again: the detail line stayed on its resting text while the pointer sat on a square.
+/// That is the shape of the flake it caused — the behaviour-choice flow waiting 30 s for a
+/// line that was never going to change, failing once in three full-suite runs, passing alone,
+/// and passing on a re-run.
+///
+/// So the last known position is held here and re-resolved whenever the geometry changes: a
+/// frame recorded, the content origin moved, or the set of drawn squares changed. A hover that
+/// arrived too early is honoured as soon as the grid can answer, without waiting for the
+/// pointer to twitch.
+///
+/// The one thing that is *not* re-resolved is a position that has not changed either: a move
+/// that stays inside one square is one report, not sixty a second, because `settle` reports
+/// only a change of square.
 @MainActor
-final class ChoiceGridSquareFrames {
+final class PointerOverContent {
+    /// Where each square was drawn, in the **content's** space — which does not move when the
+    /// grid scrolls, only when the content is laid out again.
     private var frames: [UInt32: CGRect] = [:]
 
-    func record(_ frame: CGRect, for value: UInt32) {
-        frames[value] = frame
-    }
+    /// Where the content's top-left sits inside the viewport, which is the scroll offset by
+    /// another name: a position is reported in the viewport's space and a frame is measured in
+    /// the content's, so the two are one subtraction apart.
+    private var contentOrigin: CGPoint = .zero
 
+    /// The squares the grid is drawing, in the order it draws them. A square a search dropped
+    /// is not under the pointer even if its old frame still says it is.
+    private var visible: [UInt32] = []
 
-    /// The square at `point`, looking only at the squares the grid is currently drawing — a
-    /// square the search dropped is not under the pointer even if its old frame says it is.
-    func square(at point: CGPoint, among visible: [UInt32]) -> UInt32? {
+    /// The pointer's last known position, in the **viewport's** space (top-left origin, y
+    /// down), or `nil` when it is not over the grid at all.
+    private(set) var point: CGPoint?
+
+    /// The square last reported, so a move inside one square does not re-render the sheet.
+    private var reported: UInt32?
+
+    /// Told which square the pointer is over, whenever that changes — and told when it stops
+    /// being over one, so a stale highlight cannot outlive it.
+    var onChange: ((UInt32?) -> Void)?
+
+    /// The square the pointer is over, as the geometry stands **now**.
+    ///
+    /// `nil` when there is no position, no frame for any drawn square, or the point falls in a
+    /// gap between them — three answers a caller must not have to tell apart, because all
+    /// three mean "no square to describe".
+    var square: UInt32? {
+        guard let point else { return nil }
+        let content = CGPoint(x: point.x - contentOrigin.x, y: point.y - contentOrigin.y)
         for value in visible {
-            if let frame = frames[value], frame.contains(point) {
+            if let frame = frames[value], frame.contains(content) {
                 return value
             }
         }
         return nil
+    }
+
+    /// Records where a square was drawn, in the content's space, and re-asks the question —
+    /// this is the arrival that used to be dropped.
+    func record(_ frame: CGRect, for value: UInt32) {
+        guard frames[value] != frame else { return }
+        frames[value] = frame
+        settle()
+    }
+
+    /// Records where the content sits inside the viewport: the scroll offset, by another name.
+    /// A scrolled grid names a different square at the same position, so the question is asked
+    /// again.
+    func moveContent(to origin: CGPoint) {
+        guard contentOrigin != origin else { return }
+        contentOrigin = origin
+        settle()
+    }
+
+    /// Records the squares the grid is currently drawing — one more fact that decides what is
+    /// under the pointer, and so one more reason to re-ask.
+    func show(_ values: [UInt32]) {
+        guard visible != values else { return }
+        visible = values
+        settle()
+    }
+
+    /// The pointer moved to `point` (viewport space), or left the grid (`nil`).
+    func move(to point: CGPoint?) {
+        self.point = point
+        settle()
+    }
+
+    /// Resolves the last known position against the geometry as it stands and reports it when
+    /// the answer changed.
+    private func settle() {
+        let square = square
+        guard square != reported else { return }
+        reported = square
+        onChange?(square)
     }
 }

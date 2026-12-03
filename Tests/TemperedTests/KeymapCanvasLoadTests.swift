@@ -129,6 +129,40 @@ final class KeymapCanvasLoadTests: XCTestCase {
         XCTAssertEqual(document.label(forKey: 5, in: control).secondary, "0")
     }
 
+    /// The Bluetooth keys on the CTL layer — the device's own `&bt` bindings, read from the
+    /// device's own metadata.
+    ///
+    /// `&bt` reports **two** alternative parameter shapes, and the keys here hold both: key 6
+    /// is `BT_CLR`, one cell, and keys 7–9 are `BT_SEL 0/1/2`, a command and a profile. A
+    /// label drawn from the behaviour's default shape saw one number cell, so all three of
+    /// those keys read `BLUETOOTH` over `3` — three different bindings, one label, and the
+    /// profile they hold gone from the canvas. `BindingLabelTests` pins the rule against the
+    /// firmware's answer; this pins the canvas the Synthetic Temper draws, so a regression
+    /// here is a keycap a person can see.
+    func testTheBluetoothKeysOnTheControlLayerReadAsTheirOwnProfiles() async throws {
+        let fixture = try await makeFixture()
+        let document = try await KeymapLoader.load(using: fixture.client)
+        let control = try XCTUnwrap(document.layer(id: 1))
+
+        XCTAssertEqual(document.label(forKey: 6, in: control).primary, "BLUETOOTH")
+        XCTAssertEqual(
+            document.label(forKey: 6, in: control).secondary, "0",
+            "`BT_CLR` takes no profile, so the keycap says the command alone"
+        )
+
+        let selections = (7...9).map { document.label(forKey: $0, in: control) }
+        XCTAssertEqual(
+            selections.map(\.primary),
+            ["BLUETOOTH", "BLUETOOTH", "BLUETOOTH"],
+            "each of them still names the behaviour"
+        )
+        XCTAssertEqual(
+            selections.map(\.secondary),
+            ["3 0", "3 1", "3 2"],
+            "and each carries the profile its binding holds, so no two keys read alike"
+        )
+    }
+
     // MARK: - One load, then redraws
 
     /// The load is a bounded, one-time round of requests: the Physical Layouts,

@@ -73,7 +73,7 @@ struct TemperedApp: App {
         // (⌘,), and this declares what it opens. One pane, one preference —
         // modifier display — because v2 adds exactly one (`SettingsPane`).
         Settings {
-            SettingsPane(settings: settings)
+            SettingsPane(settings: settings, session: session)
                 .temperTheme()
         }
     }

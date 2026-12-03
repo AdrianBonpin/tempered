@@ -1,11 +1,17 @@
 import SwiftUI
 
-/// The Settings scene's one pane: **Modifier display**, and nothing else.
+/// The Settings scene's one pane: **Modifier display** and a **Permissions** section.
 ///
-/// v2 adds exactly one preference (the spec says so twice), so this pane is one
-/// question and three answers — the three conventions `ModifierDisplay` defines.
-/// There is no Apply, no OK and no Save: a radio group writes the preference the
-/// moment it is clicked, and `TemperedSettings` persists it on the same write.
+/// v2 adds exactly one *preference* (the spec says so twice), so the pane's one question
+/// is still the modifier convention, with three answers — the three conventions
+/// `ModifierDisplay` defines. There is no Apply, no OK and no Save: a radio group writes
+/// the preference the moment it is clicked, and `TemperedSettings` persists it on the same
+/// write.
+///
+/// The **Permissions** section is not a preference and does not become one: it shows the
+/// live Input Monitoring state, says what the permission is used by, and offers the way
+/// back into the first-run flow. Nothing in it is stored, and the pane still holds exactly
+/// one preference (`testTheSettingsTypeHoldsExactlyOnePreference`).
 ///
 /// It looks like a Mac settings pane on purpose: a small window opened by ⌘, from
 /// the standard application menu (`TemperedApp` declares the scene, so the platform
@@ -22,13 +28,28 @@ import SwiftUI
 struct SettingsPane: View {
     let settings: TemperedSettings
 
+    /// The app's one session, for the reopened flow's last step: **Try Demo Mode** starts
+    /// the same Synthetic Temper the connect screen's card starts.
+    let session: EditorSession
+
     @Environment(\.temperTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
 
     /// The pane's heading, named once: the group's accessibility label, the
     /// detailed caption's subject, and the UI test's anchor.
     static let title = "Modifier display"
 
+    /// The Permissions section's heading.
+    static let permissionsTitle = "Permissions"
+
+    /// The first-run flow, reopened from this pane. It starts at Welcome and presents
+    /// nothing until the section's button asks, so opening Settings is never the same as
+    /// starting onboarding.
+    @State private var permissions = OnboardingModel.reopened()
+
     var body: some View {
+        @Bindable var permissions = permissions
+
         VStack(alignment: .leading, spacing: 10) {
             Text(Self.title)
                 .font(theme.font(.interface, size: TemperTypeScale.body, weight: .semibold))
@@ -61,6 +82,11 @@ struct SettingsPane: View {
                 .temperMicro()
                 .foregroundStyle(theme.color(.textMuted))
                 .fixedSize(horizontal: false, vertical: true)
+
+            TemperRule()
+                .padding(.vertical, 6)
+
+            permissionsSection
         }
         .padding(20)
         .frame(width: 460, alignment: .leading)
@@ -68,10 +94,81 @@ struct SettingsPane: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings.pane")
         .accessibilityLabel(Text("Tempered settings"))
+        // The live state, read as the pane opens and again when the person comes back
+        // from System Settings. Nothing is polled here: Settings is not the flow's
+        // permission step, and a one-shot read plus the activation re-check is enough.
+        .task { permissions.refreshAccess() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { permissions.refreshAccess() }
+        }
+        .sheet(isPresented: $permissions.isPresented, onDismiss: { permissions.dismissed() }) {
+            OnboardingFlowView(model: permissions, session: session)
+        }
+    }
+
+    // MARK: - Permissions
+
+    /// Status and action, never a setting: the state is read from macOS, and the button
+    /// reopens the same flow the first run showed.
+    private var permissionsSection: some View {
+        let consent = permissions.consent
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(Self.permissionsTitle)
+                .font(theme.font(.interface, size: TemperTypeScale.body, weight: .semibold))
+                .foregroundStyle(theme.color(.text))
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("settings.permissions.header")
+
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Input Monitoring")
+                        .temperBody()
+                        .foregroundStyle(theme.color(.text))
+
+                    Text(consent.powers)
+                        .temperMicro()
+                        .foregroundStyle(theme.color(.textMuted))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                Text(consent.statusLabel)
+                    .temperMicro()
+                    .foregroundStyle(consent.stage == .granted ? theme.color(.onAccent) : theme.color(.textMuted))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background {
+                        Capsule().fill(consent.stage == .granted ? theme.color(.accent) : theme.color(.surfaceRaised))
+                    }
+                    .overlay {
+                        Capsule().strokeBorder(
+                            consent.stage == .granted ? theme.color(.accent) : theme.color(.border),
+                            lineWidth: TemperBorder.width
+                        )
+                    }
+                    .accessibilityLabel(Text("Input Monitoring status"))
+                    .accessibilityValue(Text(consent.statusLabel))
+                    .accessibilityIdentifier("settings.permissions.status")
+
+                Button("Open Setup") {
+                    permissions.present()
+                }
+                .buttonStyle(TemperSecondaryButtonStyle())
+                .accessibilityIdentifier("settings.permissions.open")
+                .help("Reopen the first-run setup and its Input Monitoring step")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings.permissions")
     }
 }
 
 #Preview {
-    SettingsPane(settings: TemperedSettings(store: InMemoryPreferenceStore()))
-        .temperTheme()
+    SettingsPane(
+        settings: TemperedSettings(store: InMemoryPreferenceStore()),
+        session: EditorSession()
+    )
+    .temperTheme()
 }

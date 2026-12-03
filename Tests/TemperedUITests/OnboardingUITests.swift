@@ -8,10 +8,17 @@ import XCTest
 /// flow here never records that on the Mac running the test — and a previous run can never
 /// leave the sheet already finished.
 ///
-/// The test drives Welcome → Continue → the Input Monitoring step → Skip, and then proves
-/// the connect screen is behind the sheet and reachable. It deliberately does **not** press
-/// Grant or Open System Settings: granting needs a person at a real consent prompt, and the
-/// action each state offers is pinned over all three states in `OnboardingTests`.
+/// The test drives Welcome → Continue → the Input Monitoring step → Continue → the Ready
+/// step → Skip, and then proves the connect screen is behind the sheet and reachable. It
+/// deliberately does **not** press Grant or Open System Settings: granting needs a person at
+/// a real consent prompt, and the action each state offers is pinned over all three states
+/// in `OnboardingTests`.
+///
+/// The last step is asserted as *content*, not as decoration: the two summary rows report the
+/// live Input Monitoring state and the fact that no keyboard is connected, and the three
+/// "what next" rows name the things a new person can actually do. The flow's own store is
+/// cleared for every `--ui-test-onboarding` launch, which is what keeps this test able to see
+/// the flow at all now that the app records the show as it presents it.
 ///
 /// Requires a GUI login session (Aqua), like the rest of the suite.
 final class OnboardingUITests: XCTestCase {
@@ -63,12 +70,56 @@ final class OnboardingUITests: XCTestCase {
         // state's action is pinned in `OnboardingTests`.
         let status = app.descendants(matching: .any)["onboarding.status"]
         XCTAssertTrue(waitUntilExists(status, timeout: 10), "the live status pill is on the card")
+        let consentStatus = string(status)
         XCTAssertTrue(
-            ["Granted", "Not granted", "Not yet asked"].contains(string(status)),
-            "the pill should name the live state, got \"\(string(status))\""
+            ["Granted", "Not granted", "Not yet asked"].contains(consentStatus),
+            "the pill should name the live state, got \"\(consentStatus)\""
         )
 
-        // Skip ends the flow from the permission step, and the connect screen is behind it.
+        // Continue → Ready: what is true at that moment, and what a person can do next.
+        app.buttons["onboarding.continue"].click()
+        XCTAssertTrue(
+            waitUntil(timeout: 10) { string(app.staticTexts["onboarding.title"]) == "You're ready" },
+            "Continue should move to the Ready step"
+        )
+        XCTAssertEqual(string(steps), "Step 3 of 3")
+        XCTAssertEqual(app.buttons["onboarding.continue"].label, "Done", "the last step's primary action is Done")
+
+        // The summary reads the same live state the permission step drew, plus the keyboard.
+        let permissionSummary = app.descendants(matching: .any)["onboarding.ready.permission"]
+        XCTAssertTrue(waitUntilExists(permissionSummary, timeout: 10), "the Ready step summarises the permission")
+        XCTAssertTrue(
+            permissionSummary.label.hasPrefix("Input Monitoring"),
+            "the summary names the permission, got \"\(permissionSummary.label)\""
+        )
+        XCTAssertTrue(
+            permissionSummary.label.contains(consentStatus),
+            "the summary and the pill agree, got \"\(permissionSummary.label)\" and \"\(consentStatus)\""
+        )
+
+        let keyboardSummary = app.descendants(matching: .any)["onboarding.ready.keyboard"]
+        XCTAssertTrue(keyboardSummary.exists, "the Ready step says whether a keyboard is connected")
+        XCTAssertTrue(
+            keyboardSummary.label.contains("Not connected yet"),
+            "this launch has no session, and the flow says so rather than assuming one, got \"\(keyboardSummary.label)\""
+        )
+
+        // What next: the three things a new person can actually do, each its own row.
+        let nextRows = ["Edit a keymap", "Explore the editor in Demo Mode", "Open the Keyboard Test"]
+        for (index, title) in nextRows.enumerated() {
+            let row = app.descendants(matching: .any)["onboarding.ready.next.\(index)"]
+            XCTAssertTrue(waitUntilExists(row, timeout: 10), "the Ready step offers \(title)")
+            XCTAssertTrue(
+                row.label.contains(title),
+                "row \(index) should name \"\(title)\"; it reads \"\(row.label)\""
+            )
+        }
+
+        // The two actions are still the step's ending.
+        XCTAssertTrue(app.buttons["onboarding.connect"].exists)
+        XCTAssertTrue(app.buttons["onboarding.demo"].exists)
+
+        // Skip ends the flow from the last step, and the connect screen is behind it.
         app.buttons["onboarding.skip"].click()
         XCTAssertTrue(waitUntilGone(title, timeout: 10), "Skip should close the flow")
         XCTAssertTrue(

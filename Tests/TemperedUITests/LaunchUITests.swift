@@ -12,8 +12,7 @@ final class LaunchUITests: XCTestCase {
 
     @MainActor
     func testAppLaunchesAndShowsItsWindow() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.connectScreen()
 
         XCTAssertTrue(
             waitUntilExists(app.windows.firstMatch, timeout: 30),

@@ -49,8 +49,7 @@ final class AppShellUITests: XCTestCase {
 
     @MainActor
     func testFirstLaunchShowsTheConnectScreenWithDemoModeAndTransportSections() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.connectScreen()
 
         XCTAssertTrue(
             waitUntilExists(app.windows.firstMatch, timeout: 30),
@@ -132,8 +131,7 @@ final class AppShellUITests: XCTestCase {
     /// explanation depends on a pointer being present.
     @MainActor
     func testTheQuestionMarkExplainsEachTransportOnDemand() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.connectScreen()
 
         XCTAssertTrue(waitUntilExists(app.buttons["connect.demo.start"], timeout: 30))
         if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
@@ -219,8 +217,7 @@ final class AppShellUITests: XCTestCase {
     /// this screen renders exactly those two values.
     @MainActor
     func testAnUnfailedConnectScreenClaimsNoFailureAndOffersNoReconnect() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.connectScreen()
 
         XCTAssertTrue(waitUntilExists(app.staticTexts["app.title"], timeout: 30))
         if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
@@ -248,8 +245,7 @@ final class AppShellUITests: XCTestCase {
     /// a screen that grew the picker without losing the list.
     @MainActor
     func testYourKeyboardLeadsAndTheDemoCardIsOneCompactLine() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.connectScreen()
 
         let keyboardHeader = app.staticTexts["connect.transports.header"]
         XCTAssertTrue(waitUntilExists(keyboardHeader, timeout: 30), "the real transports must be on the first screen")
@@ -324,8 +320,7 @@ final class AppShellUITests: XCTestCase {
 
     @MainActor
     func testEnteringDemoModeShowsTheBannerAndAllThreeRoutesThenLeavingReturns() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.connectScreen()
 
         let startDemo = app.buttons["connect.demo.start"]
         XCTAssertTrue(waitUntilExists(startDemo, timeout: 30))
@@ -410,8 +405,7 @@ final class AppShellUITests: XCTestCase {
 
     @MainActor
     func testLockedDemoExplainsStudioUnlockAndTheSyntheticGestureReopensEditing() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.connectScreen()
 
         XCTAssertTrue(waitUntilExists(app.buttons[UITestSupport.demoStart], timeout: 30))
         XCTAssertTrue(
@@ -455,8 +449,7 @@ final class AppShellUITests: XCTestCase {
 
     @MainActor
     func testStockPersonaVisiblyDisablesCombosAndBehaviours() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.connectScreen()
 
         XCTAssertTrue(waitUntilExists(app.buttons[UITestSupport.demoStart], timeout: 30))
         XCTAssertTrue(
@@ -503,8 +496,7 @@ final class AppShellUITests: XCTestCase {
 
     @MainActor
     func testMenuBarHasAppStandardItemsAndShortcuts() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.connectScreen()
         XCTAssertTrue(waitUntilExists(app.windows.firstMatch, timeout: 30))
         app.activate()
 

@@ -1,0 +1,379 @@
+import SwiftUI
+
+/// The first-run flow: Welcome → Input Monitoring → Ready, over the connect screen.
+///
+/// The shape is deliberate, and it is Vorssaint's because each part earned it:
+///
+/// - a **fixed sheet** whose content scrolls above a **pinned navigation bar**, so a step
+///   taller than the window can never clip the Back, Skip and Continue controls;
+/// - Back, capsule page dots, then the prominent button — the same three places on every
+///   step, so where you are never needs a numbered list;
+/// - each step headed by a tile, a title and a subtitle, drawn in Tempered's tokens rather
+///   than another app's colours;
+/// - the permission as a **card** with a live status pill, what it powers and what happens
+///   without it, refreshed while the step is open.
+///
+/// It never blocks anything (ADR 0006): Skip and Escape end it from any step, and neither
+/// grants nor denies anything. It is a screen a person opens, not a gate.
+///
+/// ## Accessibility
+///
+/// Each step's title carries the heading trait, the dots announce "Step N of 3", the
+/// permission card is one stop with a label and a value (the status, then what the
+/// permission is for), and every control is a real `Button` — so the whole flow is
+/// completable from the keyboard: Tab between controls, Space to press, Return for the
+/// primary action, Escape to leave.
+struct OnboardingFlowView: View {
+    let model: OnboardingModel
+    let session: EditorSession
+
+    @Environment(\.temperTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// The sheet's fixed size. Content scrolls inside it; the navigation bar does not.
+    /// 560 pt is tall enough for the permission card's four lines and its action without
+    /// leaving the welcome step mostly empty.
+    private static let size = CGSize(width: 620, height: 560)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header
+                    content
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 24)
+            }
+
+            TemperRule()
+
+            navigationBar
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .background(theme.color(.canvas))
+        // A sheet closes by its own controls, not by a stray click on the connect
+        // screen behind it: Skip is the visible way out and Escape is the keyboard one.
+        //
+        // No identifier on this container: SwiftUI inherits a container's identifier into
+        // its children, which would clobber every control's own (the same reason
+        // `RootView` keeps identifiers on individual elements).
+        .interactiveDismissDisabled()
+        // The live state: read once as the step opens, then polled while it is visible so
+        // a grant made in System Settings shows up on return.
+        .task { await model.watchAccess() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.refreshAccess() }
+        }
+    }
+
+    // MARK: - The step header
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 14) {
+            headerTile
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.step.title)
+                    .temperTitle()
+                    .foregroundStyle(theme.color(.text))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("onboarding.title")
+
+                Text(model.step.subtitle)
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("onboarding.subtitle")
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// The 56 pt tile: the app's own icon on Welcome, an accent-tinted symbol tile on the
+    /// two steps after it.
+    private var headerTile: some View {
+        RoundedRectangle(cornerRadius: theme.radius(.input), style: .continuous)
+            .fill(theme.color(.accent).opacity(0.12))
+            .frame(width: 56, height: 56)
+            .overlay {
+                RoundedRectangle(cornerRadius: theme.radius(.input), style: .continuous)
+                    .strokeBorder(theme.color(.accentMuted).opacity(0.55), lineWidth: TemperBorder.width)
+            }
+            .overlay {
+                if let symbol = model.step.symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 26, weight: .regular))
+                        .foregroundStyle(theme.color(.accentMuted))
+                } else {
+                    AppIconView(size: 44)
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    // MARK: - The step's content
+
+    @ViewBuilder
+    private var content: some View {
+        switch model.step {
+        case .welcome: welcomeContent
+        case .inputMonitoring: permissionContent
+        case .ready: readyContent
+        }
+    }
+
+    /// Welcome: what Tempered is already said by the subtitle; these are the three promises
+    /// a first run needs to know before it touches anything.
+    private var welcomeContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            welcomeRow(
+                symbol: "arrow.down.to.line",
+                title: "Edits land in the keyboard",
+                detail: "Studio writes go to the keyboard you are connected to, and nothing is held back on this Mac."
+            )
+            welcomeRow(
+                symbol: "folder",
+                title: "Profiles stay on this Mac",
+                detail: "A Profile is a named snapshot stored by Tempered — never the keyboard's live state."
+            )
+            welcomeRow(
+                symbol: "sparkles",
+                title: "Demo Mode needs no keyboard",
+                detail: "A synthetic Temper, always under its banner, so you can explore the editor before you connect."
+            )
+        }
+    }
+
+    private func welcomeRow(symbol: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: TemperTypeScale.emphasis))
+                .foregroundStyle(theme.color(.accentMuted))
+                .frame(width: 24)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .temperBody()
+                    .foregroundStyle(theme.color(.text))
+
+                Text(detail)
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The one permission: a card with the live state, what it powers, what happens
+    /// without it, and the one action that still does anything in that state.
+    private var permissionContent: some View {
+        let consent = model.consent
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                Text("INPUT MONITORING")
+                    .temperMicro()
+                    .tracking(0.8)
+                    .foregroundStyle(theme.color(.accentMuted))
+
+                Spacer(minLength: 8)
+
+                statusPill(consent)
+            }
+
+            Text(consent.powers)
+                .temperCaption()
+                .foregroundStyle(theme.color(.textMuted))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(consent.withoutIt)
+                .temperCaption()
+                .foregroundStyle(theme.color(.textMuted))
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let label = consent.onboardingActionLabel {
+                actionButton(consent: consent, label: label)
+                    .padding(.top, 2)
+            }
+
+            if let note = consent.relaunchNote {
+                Text(note)
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.accentMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("onboarding.relaunch")
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: theme.radius(.panel), style: .continuous)
+                .fill(consent.stage == .granted ? theme.color(.accent).opacity(0.10) : theme.color(.surface))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: theme.radius(.panel), style: .continuous)
+                .strokeBorder(
+                    consent.stage == .granted ? theme.color(.accentMuted) : theme.color(.border),
+                    lineWidth: TemperBorder.width
+                )
+        }
+        // The card is one stop for VoiceOver, with the button inside it still its own
+        // control (the same shape the Keyboard Test's consent card uses).
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboarding.card")
+        .accessibilityLabel(Text("Input Monitoring"))
+        .accessibilityValue(Text(consent.cardAccessibilityValue))
+    }
+
+    /// The live status pill. It is spoken as well as drawn: a colour alone is never the
+    /// only carrier of the state.
+    private func statusPill(_ consent: InputMonitoringConsent) -> some View {
+        Text(consent.statusLabel)
+            .temperMicro()
+            .foregroundStyle(consent.stage == .granted ? theme.color(.onAccent) : theme.color(.textMuted))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background {
+                Capsule().fill(consent.stage == .granted ? theme.color(.accent) : theme.color(.surfaceRaised))
+            }
+            .overlay {
+                Capsule().strokeBorder(
+                    consent.stage == .granted ? theme.color(.accent) : theme.color(.border),
+                    lineWidth: TemperBorder.width
+                )
+            }
+            .accessibilityLabel(Text("Input Monitoring status"))
+            .accessibilityValue(Text(consent.statusLabel))
+            .accessibilityIdentifier("onboarding.status")
+    }
+
+    /// Grant is the request; a recorded denial leaves only System Settings, which is opened
+    /// by the pane's URL so the person does not have to hunt for it.
+    private func actionButton(consent: InputMonitoringConsent, label: String) -> some View {
+        Button {
+            if consent.needsSettings {
+                if let url = model.settingsURL { NSWorkspace.shared.open(url) }
+            } else {
+                model.grant()
+            }
+        } label: {
+            Text(label)
+        }
+        .buttonStyle(TemperPrimaryButtonStyle())
+        .accessibilityIdentifier(consent.needsSettings ? "onboarding.settings" : "onboarding.grant")
+    }
+
+    /// Ready: the two things the connect screen offers, either of which ends the flow.
+    private var readyContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Edits, Profiles and the Keyboard Test are all in the editor behind this sheet.")
+                .temperCaption()
+                .foregroundStyle(theme.color(.textMuted))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                model.finish()
+            } label: {
+                Label("Connect a keyboard", systemImage: "keyboard")
+            }
+            .buttonStyle(TemperSecondaryButtonStyle())
+            .accessibilityIdentifier("onboarding.connect")
+
+            Button {
+                tryDemoMode()
+            } label: {
+                Label("Try Demo Mode", systemImage: "sparkles")
+            }
+            .buttonStyle(TemperSecondaryButtonStyle())
+            .accessibilityIdentifier("onboarding.demo")
+        }
+    }
+
+    /// Demo Mode from the last step: the flow ends first, then the session starts against
+    /// the same Synthetic Temper the connect screen's card offers. The banner marks it as
+    /// synthetic either way, so this cannot be mistaken for the person's keyboard.
+    private func tryDemoMode() {
+        model.finish()
+        Task { await session.startDemo(.temper) }
+    }
+
+    // MARK: - The pinned navigation bar
+
+    private var navigationBar: some View {
+        HStack(spacing: 12) {
+            Button("Back") {
+                model.back()
+            }
+            .buttonStyle(TemperSecondaryButtonStyle())
+            .disabled(!model.canGoBack)
+            .accessibilityIdentifier("onboarding.back")
+
+            Spacer(minLength: 8)
+
+            pageDots
+
+            Spacer(minLength: 8)
+
+            Button("Skip") {
+                model.finish()
+            }
+            .buttonStyle(TemperSecondaryButtonStyle())
+            // Escape leaves the flow from any step, and grants and denies nothing.
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("onboarding.skip")
+
+            Button(model.primaryTitle) {
+                if model.step == .ready {
+                    model.finish()
+                } else {
+                    model.advance()
+                }
+            }
+            .buttonStyle(TemperPrimaryButtonStyle())
+            // Return is the primary action on every step.
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("onboarding.continue")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .background(theme.color(.canvas))
+    }
+
+    /// Capsule page dots: the current step is a wider capsule in the accent, the rest are
+    /// small and dim, and the row announces itself as "Step N of 3".
+    private var pageDots: some View {
+        HStack(spacing: 6) {
+            ForEach(OnboardingStep.allCases) { step in
+                Capsule()
+                    .fill(step == model.step ? theme.color(.accent) : theme.color(.borderHover))
+                    .frame(width: step == model.step ? 20 : 6, height: 6)
+                    .animation(TemperMotion.curve(), value: model.step)
+            }
+        }
+        // Drawn capsules have no accessible content of their own, so the row is one
+        // explicit representation: a text that says where the flow is. That is what
+        // VoiceOver reads, and what the UI test asserts.
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("onboarding.steps")
+        .accessibilityLabel(Text("Step \(model.step.number) of \(OnboardingStep.count)"))
+        .accessibilityRepresentation {
+            Text("Step \(model.step.number) of \(OnboardingStep.count)")
+                .accessibilityIdentifier("onboarding.steps")
+        }
+    }
+}
+
+#Preview {
+    OnboardingFlowView(
+        model: OnboardingModel(store: InMemoryPreferenceStore()),
+        session: EditorSession()
+    )
+    .temperTheme()
+}

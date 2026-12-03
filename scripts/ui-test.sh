@@ -3,12 +3,13 @@
 #
 # macOS has no headless XCUITest, so this needs an Aqua GUI login session —
 # over SSH, a console login must exist for the user. The critical-flow suite lives in
-# Tests/TemperedUITests/CriticalFlows.swift: nine flows in all — ticket 23's five
+# Tests/TemperedUITests/CriticalFlows.swift: ten flows in all — ticket 23's five
 # (connect to Demo Mode; quick-assign and auto-advance; combo add and edit; the
-# unsaved-changes flow; the export/import round trip) and v2's four (exit the editor,
+# unsaved-changes flow; the export/import round trip), v2's four (exit the editor,
 # ticket 06; the Key Selector, ticket 09; the settings scene, ticket 08; Profiles,
-# ticket 13) — each listed with the one test that proves it (scripts/lint.sh resolves
-# every entry, so the list cannot drift from the code). Hosted-runner viability is
+# ticket 13), and the first-run onboarding (a flow that may not use --ui-test-demo) —
+# each listed with the one test that proves it (scripts/lint.sh resolves every entry,
+# so the list cannot drift from the code). Hosted-runner viability is
 # recorded in AGENTS.md and the attempt is .github/workflows/ui-tests.yml, which is
 # manual-only.
 #

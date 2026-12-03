@@ -35,8 +35,7 @@ final class DisconnectUITests: XCTestCase {
     func testTheToolbarAndTheAppMenuOfferTheExitOnlyDuringASession() throws {
         // No launch argument: this test starts on the connect screen, because the
         // question includes what the menu says when nothing is connected.
-        let app = XCUIApplication()
-        app.launch()
+        let app = XCUIApplication.connectScreen()
 
         let startDemo = app.buttons["connect.demo.start"]
         XCTAssertTrue(waitUntilExists(startDemo, timeout: 30), "the connect screen is the first screen")

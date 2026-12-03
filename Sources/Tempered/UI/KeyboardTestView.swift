@@ -24,6 +24,11 @@ import SwiftUI
 /// It is drawn only where a session offers it (`KeyboardTestOffer`): absent in Demo Mode,
 /// and offered over a cable and over Bluetooth — where the scoping it can prove differs, so
 /// the card says how sure it is, which is why nothing here asks whether the session is a demo.
+///
+/// This type owns the model and the freshness of what the pane draws; the pane itself
+/// (`KeyboardTestPane`) is a function of values, so the layout that this surface must never
+/// break can be hosted and measured without a keyboard, a session or a window
+/// (`KeyboardTestLayoutTests`).
 struct KeyboardTestView: View {
     let session: EditorSession
     @Environment(\.temperTheme) private var theme
@@ -35,47 +40,16 @@ struct KeyboardTestView: View {
 
     @State private var model = KeyboardTestModel()
 
-    /// The narrowest this route is measured at. Below it the card's and the footer's
-    /// sentences wrap so hard that the column's *minimum* height runs into thousands of
-    /// points — and `NavigationSplitView` takes its detail column's minimum height as gospel,
-    /// so a measurement at a hundred points wide inflates the window exactly as an unbounded
-    /// height does. 360 is where the copy still reads a phrase to a line, and a keyboard
-    /// canvas narrower than that is not worth drawing.
-    private static let minimumWidth: Double = 360
-
     var body: some View {
-        let presentation = model.presentation
-
         // The pane's height is the split view's to give, and `BoundedHeight` is the box that
         // says so: nothing in the column below has to know that an unbounded proposal exists.
-        return BoundedHeight(minimumWidth: Self.minimumWidth) {
-            VStack(alignment: .leading, spacing: 0) {
-                statusCard(presentation)
-
-                TemperRule()
-
-                // The keymap is drawn whenever it was read — even while nothing is being
-                // watched, unlit, with the card above saying why. A canvas-less pane under a
-                // card that explains its own absence is the thing this surface must not be.
-                if let document = model.loadedDocument,
-                   let canvas = presentation.canvas,
-                   let layer = document.layer(id: canvas.layer.layerID) {
-                    layerStrip(canvas: canvas)
-
-                    TemperRule()
-
-                    keymapCanvas(document: document, layer: layer, canvas: canvas)
-                } else {
-                    Spacer(minLength: 0)
-                }
-
-                TemperRule()
-
-                footer(canvas: presentation.canvas)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .background(theme.color(.canvas))
+        KeyboardTestPane(
+            presentation: model.presentation,
+            document: model.loadedDocument,
+            keymapFailure: model.keymapFailure,
+            pinLayer: { model.pin(layerID: $0) },
+            requestConsent: { model.requestConsent() }
+        )
         // Opening the surface is the one thing that may ask for Input Monitoring — not
         // the app's launch, not the session's start (spec: consent-first HID).
         .onAppear { model.open(offer: session.keyboardTestOffer) }
@@ -100,9 +74,108 @@ struct KeyboardTestView: View {
             AccessibilityNotification.Announcement(model.announcement).post()
         }
     }
+}
+
+/// The route's column, as a function of what it draws.
+///
+/// Every value here comes from the model, and the two things it does back — pin a layer, ask
+/// for Input Monitoring — go out through closures, so the whole surface can be laid out from a
+/// presentation a test built by hand.
+///
+/// ## The canvas never moves while a person watches it
+///
+/// The keymap is drawn fitted to the room the column gives it, so **any** change in the height
+/// of the rows above or below re-fits it: the keyboard jumps and rescales under the pointer
+/// while a person presses keys. Both variable regions are therefore reserved at a fixed height
+/// rather than sized to their copy (`KeyboardTestLayout`):
+///
+/// - the **status card** keeps one height whatever its headline, paragraph or button says, so
+///   watching, confirming and seized all hand the canvas the same room;
+/// - the **footer** keeps one height whatever the number of shared-binding notes, with the
+///   sentences scrolling inside it and a count beside them, so the notes are never silently
+///   dropped and the standing rule stays visible without scrolling in the ordinary case.
+struct KeyboardTestPane: View {
+    let presentation: KeyTestPresentation
+    let document: KeymapDocument?
+    let keymapFailure: String?
+
+    /// Show a layer, or return to the keymap's own first one (`nil`).
+    let pinLayer: (UInt32?) -> Void
+
+    /// Ask macOS for Input Monitoring — the model's call, offered by the consent card's button
+    /// and by nothing else in the app.
+    let requestConsent: () -> Void
+
+    /// Where the canvas's region was drawn, reported to the one caller that reads it.
+    ///
+    /// Nothing in the app wants the canvas's frame: the layout is the column's business, and
+    /// the canvas paints whatever room it is given. `KeyboardTestLayoutTests` does want it — it
+    /// is the value that moved when the footer grew — and a hosted SwiftUI view cannot be asked
+    /// for one of its subregions. This is the seam that lets the real view be measured, the way
+    /// `HIDObserverDriving` lets the real state machine be driven from a test.
+    var onCanvasFrame: ((CGRect) -> Void)?
+
+    /// How tall the footer's copy really is, inside the strip that reserves room for it — so a
+    /// test can prove the ordinary case needs no scrolling, rather than only that the strip's
+    /// height never changes. Also `nil` in the app, for the same reason.
+    var onFooterContentHeight: ((CGFloat) -> Void)?
+
+    @Environment(\.temperTheme) private var theme
+
+    /// The narrowest this route is measured at. Below it the card's and the footer's
+    /// sentences wrap so hard that the column's *minimum* height runs into thousands of
+    /// points — and `NavigationSplitView` takes its detail column's minimum height as gospel,
+    /// so a measurement at a hundred points wide inflates the window exactly as an unbounded
+    /// height does. 360 is where the copy still reads a phrase to a line, and a keyboard
+    /// canvas narrower than that is not worth drawing.
+    private static let minimumWidth: Double = 360
+
+    /// The coordinate space the canvas reports its frame in — the column `BoundedHeight`
+    /// gives — so the measurement is the canvas's room in this route and not in a window that
+    /// a test does not have.
+    private static let paneSpace = "keytest.pane"
+
+    var body: some View {
+        BoundedHeight(minimumWidth: Self.minimumWidth) {
+            VStack(alignment: .leading, spacing: 0) {
+                statusCard(presentation)
+
+                TemperRule()
+
+                // The keymap is drawn whenever it was read — even while nothing is being
+                // watched, unlit, with the card above saying why. A canvas-less pane under a
+                // card that explains its own absence is the thing this surface must not be.
+                if let document,
+                   let canvas = presentation.canvas,
+                   let layer = document.layer(id: canvas.layer.layerID) {
+                    layerStrip(canvas: canvas)
+
+                    TemperRule()
+
+                    keymapCanvas(document: document, layer: layer, canvas: canvas)
+                } else {
+                    Spacer(minLength: 0)
+                }
+
+                TemperRule()
+
+                footer(canvas: presentation.canvas)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .coordinateSpace(name: Self.paneSpace)
+        }
+        .background(theme.color(.canvas))
+    }
 
     // MARK: - The status card
 
+    /// The card, in a box whose height does not depend on what it says.
+    ///
+    /// The headline is a row of the card and the paragraph scrolls under it, so the state is
+    /// always the first thing on screen; the stage's button, when it has one, is *outside* the
+    /// scroll at the bottom of the box, where a long paragraph cannot push it out of reach. What
+    /// the box guarantees is the thing that matters to the canvas below it: the same height while
+    /// watching, confirming and seized (`KeyboardTestLayout.statusCardHeight`).
     private func statusCard(_ presentation: KeyTestPresentation) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -129,10 +202,15 @@ struct KeyboardTestView: View {
                 stageBadge(presentation)
             }
 
-            Text(presentation.detail)
-                .temperCaption()
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("keytest.detail")
+            // The paragraph, scrolling rather than truncated: a stage whose words run past the
+            // box is still readable in full, which is the point of saying them at all.
+            ScrollView(.vertical) {
+                Text(presentation.detail)
+                    .temperCaption()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("keytest.detail")
+            }
 
             if let action = presentation.action {
                 actionButton(action)
@@ -140,6 +218,8 @@ struct KeyboardTestView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
+        // The reserved box: the canvas below starts at the same y whatever this says.
+        .frame(height: KeyboardTestLayout.statusCardHeight, alignment: .top)
         // The whole card is one stop for VoiceOver: the state, then the paragraph, then
         // (when there is one) the button, which stays its own element.
         .accessibilityElement(children: .contain)
@@ -153,9 +233,13 @@ struct KeyboardTestView: View {
     private func actionButton(_ action: KeyTestAction) -> some View {
         Button {
             switch action {
-            case .requestConsent: model.requestConsent()
+            case .requestConsent:
+                // The request is the route's, not the pane's: this button has no model.
+                requestConsent()
             case .openSettings:
-                if let url = model.settingsURL() { NSWorkspace.shared.open(url) }
+                if let url = URL(string: InputMonitoringConsent.settingsURLString) {
+                    NSWorkspace.shared.open(url)
+                }
             }
         } label: {
             Text(action.label)
@@ -164,7 +248,6 @@ struct KeyboardTestView: View {
         .accessibilityIdentifier("keytest.action")
         .padding(.top, 2)
     }
-
     /// One word for which stage is on screen, so a screenshot says it without reading.
     private func stageBadge(_ presentation: KeyTestPresentation) -> some View {
         Text(badge(for: presentation.stage))
@@ -244,7 +327,7 @@ struct KeyboardTestView: View {
         let shape = RoundedRectangle(cornerRadius: TemperRadius.md, style: .continuous)
 
         return Button {
-            model.pin(layerID: isShown && !chip.isInferred ? nil : chip.layerID)
+            pinLayer(isShown && !chip.isInferred ? nil : chip.layerID)
         } label: {
             HStack(spacing: 4) {
                 Text(chip.name)
@@ -313,6 +396,12 @@ struct KeyboardTestView: View {
                 }
                 .frame(width: framing.drawSize.width, height: framing.drawSize.height, alignment: .topLeading)
             }
+            // The room this canvas was given, in the column's own space. Reported after
+            // layout rather than while drawing, and only to a caller that asked for it.
+            .onAppear { onCanvasFrame?(proxy.frame(in: .named(Self.paneSpace))) }
+            .onChange(of: proxy.size) { _, _ in
+                onCanvasFrame?(proxy.frame(in: .named(Self.paneSpace)))
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
@@ -327,51 +416,137 @@ struct KeyboardTestView: View {
 
     // MARK: - The footer: the limits, stated
 
+    /// The limits, in a box whose height does not depend on how much they say.
+    ///
+    /// The shared-binding sentences are the one thing here whose **count** changes with what a
+    /// person presses, so the whole strip is a reserved box: the count of them, then the
+    /// sentences, then the standing rule and this layer's unobservable keys, all inside one scroll
+    /// view. One key held, or eight, the canvas above keeps the same room and the fitted keyboard
+    /// neither moves nor rescales. In the ordinary case — a handful of ambiguous keys — that copy
+    /// fits the reserved height, so the standing rule is readable without scrolling anything
+    /// (`KeyboardTestLayout.footerHeight`); a genuinely large number of held keys scrolls the
+    /// strip rather than dropping what it says.
     private func footer(canvas: KeyTestCanvas?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let canvas {
-                if let ambiguityNote = canvas.ambiguityNote {
-                    Text(ambiguityNote)
-                        .temperCaption()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("keytest.ambiguity")
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: KeyboardTestLayout.footerRowGap) {
+                if let canvas {
+                    if let ambiguityNote = canvas.ambiguityNote {
+                        Text(ambiguityNote)
+                            .temperCaption()
+                            .foregroundStyle(theme.color(.textMuted))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("keytest.ambiguity")
+                    }
+
+                    if !canvas.ambiguityNotes.isEmpty {
+                        // The count, so the strip says how much it holds before anything scrolls
+                        // out of sight. The sentences below it are the explanation; this is only
+                        // how many of them there are.
+                        Text(Self.sharedBindingCount(canvas.ambiguityNotes.count))
+                            .temperMicro()
+                            .foregroundStyle(theme.color(.accentMuted))
+                            .accessibilityIdentifier("keytest.shared-binding.count")
+                    }
+
+                    ForEach(canvas.ambiguityNotes, id: \.self) { note in
+                        Text(note)
+                            .temperCaption()
+                            .foregroundStyle(theme.color(.textMuted))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("keytest.shared-binding")
+                    }
                 }
 
-                ForEach(canvas.ambiguityNotes, id: \.self) { note in
-                    Text(note)
-                        .temperCaption()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("keytest.shared-binding")
-                }
-            }
-
-            Text(KeyTestUnobservable.standing)
-                .temperCaption()
-                .foregroundStyle(theme.color(.textMuted))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("keytest.unobservable.standing")
-
-            if let summary = canvas?.unobservable.summary {
-                Text(summary)
+                Text(KeyTestUnobservable.standing)
                     .temperCaption()
                     .foregroundStyle(theme.color(.textMuted))
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("keytest.unobservable.keys")
-            }
+                    .accessibilityIdentifier("keytest.unobservable.standing")
 
-            if let failure = model.keymapFailure {
-                Text(failure)
-                    .temperCaption()
-                    .foregroundStyle(theme.color(.textMuted))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("keytest.keymap.failed")
+                if let summary = canvas?.unobservable.summary {
+                    Text(summary)
+                        .temperCaption()
+                        .foregroundStyle(theme.color(.textMuted))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("keytest.unobservable.keys")
+                }
+
+                if let failure = keymapFailure {
+                    Text(failure)
+                        .temperCaption()
+                        .foregroundStyle(theme.color(.textMuted))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("keytest.keymap.failed")
+                }
+            }
+            // The strip's own width, so every sentence still wraps at the column's width rather
+            // than unfolding into one line the scroll view would pan across.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // What the copy wants, against the room the strip reserves: the one measurement that
+            // says whether a person has to scroll to read the standing rule.
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.onAppear { onFooterContentHeight?(proxy.size.height) }
+                }
             }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
+        // The reserved box: the canvas above ends at the same y however many notes there are.
+        .frame(height: KeyboardTestLayout.footerHeight, alignment: .topLeading)
     }
+
+    /// `1 shared binding`, `3 shared bindings` — the count of sentences in the strip.
+    private static func sharedBindingCount(_ count: Int) -> String {
+        count == 1 ? "1 shared binding" : "\(count) shared bindings"
+    }
+}
+
+/// The room the Keyboard Test reserves for the two regions whose copy changes while a person
+/// watches the canvas — the status card above it and the footer below it.
+///
+/// The canvas is drawn **fitted** to whatever room the column gives it
+/// (`KeymapCanvasFraming.framing(…, zoom: .fit)`), so a region that sizes itself to its own text
+/// hands the canvas a different height per state and the keyboard jumps and rescales under the
+/// person pressing keys. Both regions are therefore fixed boxes: their content scrolls inside
+/// them when it does not fit, and the canvas keeps the remainder — which is the same remainder
+/// for a given window, whatever is being said.
+///
+/// The numbers are measured from the surface itself, in the units the copy is set in
+/// (`TemperTypeScale`, one caption line = 15 points at the interface font's default leading).
+enum KeyboardTestLayout {
+    /// The gap the footer's rows are stacked with, and the height one row of caption copy adds
+    /// with its gap.
+    static let footerRowGap: Double = 6
+    private static let captionLine: Double = 15
+
+    /// The footer's reserved height: its own vertical padding, the standing unobservable rule
+    /// (three caption lines at 1200 points wide), this layer's unobservable keys, the
+    /// shared-binding count, and **up to three** shared-binding sentences — nine lines of copy and
+    /// five gaps.
+    ///
+    /// Three is the ordinary case, not an arbitrary bound: the owner's own keymap binds U, I and O
+    /// on two layers each, so holding those three shows three sentences. The extra line is slack
+    /// for a window narrow enough to wrap the standing rule onto a fourth line, so the ordinary
+    /// case still reads without scrolling anything at 1000 points wide; a fourth sentence, or a
+    /// window narrower still, scrolls this strip and nothing else.
+    static let footerHeight: Double = 24 + 9 * captionLine + 5 * footerRowGap
+
+    /// The room the footer's **copy** has inside that reserved height — the strip less its own
+    /// vertical padding. The ordinary case fits this without scrolling, which is what
+    /// `KeyboardTestLayoutTests` measures the real copy against.
+    static let footerContentHeight: Double = footerHeight - 24
+
+    /// The status card's reserved height: the tallest card that can be on screen **while the
+    /// keymap is drawn** — watching, confirming the keyboard, seized, the Bluetooth absence — plus
+    /// a caption line of slack for a wrapped headline.
+    ///
+    /// Measured at 1200 points wide, those stages are 70 to 85 points tall; a consent stage's much
+    /// longer paragraph, and its button, do not fit and are not meant to — the paragraph scrolls
+    /// inside the card and the button sits outside the scroll, so the one control a refused
+    /// consent state offers is never scrolled out of reach. What matters here is that no state the
+    /// surface can be in while a person is watching the canvas can change this height.
+    static let statusCardHeight: Double = 100
 }
 
 /// One keycap of the test: the binding it holds, and whether it is lit.

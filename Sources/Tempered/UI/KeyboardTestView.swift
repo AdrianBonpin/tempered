@@ -48,14 +48,39 @@ struct KeyboardTestView: View {
             document: model.loadedDocument,
             keymapFailure: model.keymapFailure,
             pinLayer: { model.pin(layerID: $0) },
-            requestConsent: { model.requestConsent() }
+            requestConsent: { model.requestConsent() },
+            capture: model.capture,
+            performCapture: { action in
+                model.performCapture(
+                    action,
+                    windowIsFrontmost: NSApplication.shared.isActive,
+                    openSettings: { NSWorkspace.shared.open($0) }
+                )
+            }
         )
         // Opening the surface is the one thing that may ask for Input Monitoring — not
         // the app's launch, not the session's start (spec: consent-first HID).
         .onAppear { model.open(offer: session.keyboardTestOffer) }
-        // Closing it stops the observation: nothing is watched while the person edits
-        // something else.
+        // Closing it stops the observation and releases capture: nothing is watched, and no
+        // keystroke is held back, while the person edits something else.
         .onDisappear { model.close() }
+        // Capture is never on while another app is frontmost. App deactivation and the window
+        // resigning key both end it; the re-check on activation is the silent pre-flight, so a
+        // grant made in System Settings shows up without reopening the test.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            model.windowLostFocus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            model.windowLostFocus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshAccessibility()
+        }
+        // A tap must not be alive while the app is quitting, even though the process exit
+        // would release it: release it first, so the fact is in our code and not in the OS.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            model.stopCapture()
+        }
         // One read of the keymap per readable session, keyed on the session's own
         // generation so an unlock re-runs it (the keymap is a secured handler).
         .task(id: session.documentGeneration) {
@@ -106,6 +131,19 @@ struct KeyboardTestPane: View {
     /// and by nothing else in the app.
     let requestConsent: () -> Void
 
+    /// What the capture bar says and offers.
+    ///
+    /// Defaulted to the machine's resting state so the layout tests that host this pane can
+    /// draw it without a model; the app always passes the model's current value.
+    var capture: KeyTestCaptureSurface = KeyTestCaptureSurface.make(
+        machine: KeyTestCaptureMachine(),
+        deviceName: nil
+    )
+
+    /// Carries out the capture bar's one action. The view decides *who* may be asked; the
+    /// model decides what that means.
+    var performCapture: (KeyTestCaptureAction) -> Void = { _ in }
+
     /// Where the canvas's region was drawn, reported to the one caller that reads it.
     ///
     /// Nothing in the app wants the canvas's frame: the layout is the column's business, and
@@ -139,6 +177,10 @@ struct KeyboardTestPane: View {
         BoundedHeight(minimumWidth: Self.minimumWidth) {
             VStack(alignment: .leading, spacing: 0) {
                 statusCard(presentation)
+
+                TemperRule()
+
+                captureBar(presentation.capture)
 
                 TemperRule()
 
@@ -248,9 +290,77 @@ struct KeyboardTestPane: View {
         .accessibilityIdentifier("keytest.action")
         .padding(.top, 2)
     }
+    // MARK: - The capture bar
+
+    /// The capture bar: the optional half of the test, and every escape from it.
+    ///
+    /// It is a **fixed** region like the status card and the footer, so turning capture on
+    /// cannot move the canvas a person is watching. Its two facts are stated in the same
+    /// paragraph and never conflated: which keyboard is being tested, and that capture is
+    /// global — every keyboard on this Mac — because an event tap has no per-device
+    /// attribution (ADR 0007).
+    private func captureBar(_ capture: KeyTestCaptureSurface) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: capture.isCapturing ? "keyboard.badge.ellipsis" : "hand.raised")
+                .font(.system(size: TemperTypeScale.body))
+                .foregroundStyle(theme.color(.accentMuted))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(capture.headline)
+                    .temperBody()
+                    .foregroundStyle(theme.color(.text))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("keytest.capture.headline")
+
+                ScrollView(.vertical) {
+                    Text(capture.detail)
+                        .temperCaption()
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("keytest.capture.detail")
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if let action = capture.action {
+                captureActionButton(action)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 10)
+        // The reserved box: the canvas below starts at the same y whether capture is off, on
+        // or refused.
+        .frame(height: KeyboardTestLayout.captureBarHeight, alignment: .top)
+        .background(theme.color(capture.isCapturing ? .surfaceRaised : .canvas))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("keytest.capture")
+        .accessibilityLabel(Text("Keyboard Test capture"))
+        .accessibilityValue(Text(capture.accessibilityValue))
+    }
+
+    /// The bar's one button. Stop is the prominent style, because the way out must be the most
+    /// obvious control on the surface while keys are being held back.
+    @ViewBuilder
+    private func captureActionButton(_ action: KeyTestCaptureAction) -> some View {
+        if action == .stopCapture {
+            Button { performCapture(action) } label: { Text(action.label) }
+                .buttonStyle(TemperPrimaryButtonStyle())
+                .fixedSize()
+                .accessibilityIdentifier("keytest.capture.action")
+                .help("Stop holding keys back from other apps")
+        } else {
+            Button { performCapture(action) } label: { Text(action.label) }
+                .buttonStyle(TemperSecondaryButtonStyle())
+                .fixedSize()
+                .accessibilityIdentifier("keytest.capture.action")
+                .help("Stop keys from typing into the app behind this window")
+        }
+    }
+
     /// One word for which stage is on screen, so a screenshot says it without reading.
-    private func stageBadge(_ presentation: KeyTestPresentation) -> some View {
-        Text(badge(for: presentation.stage))
+    private func stageBadge(_ presentation: KeyTestPresentation) -> some View {        Text(badge(for: presentation.stage))
             .temperMicro()
             .foregroundStyle(theme.color(.textMuted))
             .padding(.horizontal, 6)
@@ -463,6 +573,15 @@ struct KeyboardTestPane: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("keytest.unobservable.standing")
 
+                // Capture's own limit, in the footer where the standing rules live: a person
+                // reads what capture does before they turn it on, and without scrolling the
+                // bar above.
+                Text(KeyTestCaptureSurface.standing)
+                    .temperCaption()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("keytest.capture.standing")
+
                 if let summary = canvas?.unobservable.summary {
                     Text(summary)
                         .temperCaption()
@@ -521,16 +640,17 @@ enum KeyboardTestLayout {
     private static let captionLine: Double = 15
 
     /// The footer's reserved height: its own vertical padding, the standing unobservable rule
-    /// (three caption lines at 1200 points wide), this layer's unobservable keys, the
-    /// shared-binding count, and **up to three** shared-binding sentences — nine lines of copy and
-    /// five gaps.
+    /// (three caption lines at 1200 points wide), capture's own standing rule (three more),
+    /// this layer's unobservable keys, the shared-binding count, and **up to three**
+    /// shared-binding sentences — twelve lines of copy and six gaps.
     ///
-    /// Three is the ordinary case, not an arbitrary bound: the owner's own keymap binds U, I and O
-    /// on two layers each, so holding those three shows three sentences. The extra line is slack
-    /// for a window narrow enough to wrap the standing rule onto a fourth line, so the ordinary
-    /// case still reads without scrolling anything at 1000 points wide; a fourth sentence, or a
-    /// window narrower still, scrolls this strip and nothing else.
-    static let footerHeight: Double = 24 + 9 * captionLine + 5 * footerRowGap
+    /// Three shared-binding sentences is the ordinary case, not an arbitrary bound: the owner's
+    /// own keymap binds U, I and O on two layers each, so holding those three shows three
+    /// sentences. The extra line is slack for a window narrow enough to wrap a standing rule
+    /// onto a fourth line, so the ordinary case still reads without scrolling anything at 1000
+    /// points wide; a fourth sentence, or a window narrower still, scrolls this strip and
+    /// nothing else.
+    static let footerHeight: Double = 24 + 12 * captionLine + 6 * footerRowGap
 
     /// The room the footer's **copy** has inside that reserved height — the strip less its own
     /// vertical padding. The ordinary case fits this without scrolling, which is what
@@ -547,6 +667,13 @@ enum KeyboardTestLayout {
     /// consent state offers is never scrolled out of reach. What matters here is that no state the
     /// surface can be in while a person is watching the canvas can change this height.
     static let statusCardHeight: Double = 100
+
+    /// The capture bar's reserved height: its own vertical padding, the headline, and two
+    /// caption lines of detail. The bar sits between the status card and the canvas, so it is
+    /// fixed for the same reason they are — a region that grew when capture started would move
+    /// the keyboard under the person turning it on. A paragraph longer than the box scrolls
+    /// inside it, and the button sits outside that scroll, always reachable.
+    static let captureBarHeight: Double = 74
 }
 
 /// One keycap of the test: the binding it holds, and whether it is lit.

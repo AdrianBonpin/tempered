@@ -67,8 +67,32 @@ final class KeyboardTestModel {
     /// a keyboard; the default is the real one.
     @ObservationIgnored private let makeObserver: @MainActor () -> any HIDObserverDriving
 
-    init(makeObserver: @escaping @MainActor () -> any HIDObserverDriving = { IOKitHIDObserver() }) {
+    /// How the capture tap is built. Injected for the same reason as the observer: the whole
+    /// capture machine is proven without installing a tap or touching TCC.
+    @ObservationIgnored private let makeTap: @MainActor () -> any KeyboardEventTapDriving
+
+    /// How Accessibility is read and asked for. Injected so no unit test trips a consent
+    /// prompt; the default is the one platform service.
+    @ObservationIgnored private let accessibility: any AccessibilityAccessChecking
+
+    /// The capture tap, built on the first start so that opening the route is the only thing
+    /// that can install anything.
+    @ObservationIgnored private var tap: (any KeyboardEventTapDriving)?
+
+    /// The task reading the tap's events. One per tap.
+    @ObservationIgnored private var tapEventTask: Task<Void, Never>?
+
+    /// The in-flight Accessibility read, cancelled when a newer one starts.
+    @ObservationIgnored private var accessibilityTask: Task<Void, Never>?
+
+    init(
+        makeObserver: @escaping @MainActor () -> any HIDObserverDriving = { IOKitHIDObserver() },
+        makeTap: @escaping @MainActor () -> any KeyboardEventTapDriving = { CoreGraphicsEventTap() },
+        accessibility: any AccessibilityAccessChecking = SystemAccessibilityAccess()
+    ) {
         self.makeObserver = makeObserver
+        self.makeTap = makeTap
+        self.accessibility = accessibility
     }
 
     /// What the surface draws and says, right now.
@@ -152,6 +176,11 @@ final class KeyboardTestModel {
         state.offer = offer
         guard offer.isOffered else { return }
 
+        // The silent pre-flight for capture's consent, alongside the observer's. It never
+        // prompts, so the capture bar can say what macOS currently thinks before anything is
+        // asked for — and it is read when the test opens, never at launch.
+        refreshAccessibility()
+
         guard observer == nil else {
             // Already open: re-state the offer, and re-join if the listener has not yet
             // been opened (a view that appeared before the access was granted).
@@ -190,13 +219,170 @@ final class KeyboardTestModel {
 
     /// Closes the surface: stops observing and releases every interface. Called when the
     /// route disappears, so nothing is watched while the person edits something else.
+    ///
+    /// Capture ends here too — before the observer is torn down, so a tap can never outlive
+    /// the surface it belongs to (ADR 0007).
     func close() {
+        state.captureMode.apply(.observationEnded)
+        stopTap()
+
         eventTask?.cancel()
         eventTask = nil
         observer?.stop()
         observer = nil
         observingRequested = false
+        accessibilityTask?.cancel()
+        accessibilityTask = nil
+        tapEventTask?.cancel()
+        tapEventTask = nil
+        tap = nil
         state = KeyTestState(offer: state.offer)
+    }
+
+    // MARK: - Capture mode
+
+    /// What the capture bar says and offers, right now.
+    var capture: KeyTestCaptureSurface {
+        KeyTestCaptureSurface.make(machine: state.captureMode, deviceName: state.offer.device?.name)
+    }
+
+    /// The System Settings pane a refused Accessibility consent needs.
+    var accessibilitySettingsURL: URL? {
+        URL(string: AccessibilityConsent.settingsURLString)
+    }
+
+    /// Carries out one thing the capture bar offers.
+    ///
+    /// `windowIsFrontmost` is passed in rather than read here: the model is not the window,
+    /// and the guard it enforces — no capture while another app is frontmost — has to be
+    /// testable without an `NSApplication`. `openSettings` is passed in for the same reason:
+    /// the model knows the URL, not how this app opens one.
+    func performCapture(
+        _ action: KeyTestCaptureAction,
+        windowIsFrontmost: Bool,
+        openSettings: (URL) -> Void
+    ) {
+        switch action {
+        case .requestAccessibility:
+            requestAccessibilityConsent()
+
+        case .openAccessibilitySettings:
+            if let url = accessibilitySettingsURL { openSettings(url) }
+
+        case .startCapture:
+            startCapture(windowIsFrontmost: windowIsFrontmost)
+
+        case .stopCapture:
+            stopCapture()
+        }
+    }
+
+    /// Pre-flights Accessibility **without prompting** and folds the answer in.
+    ///
+    /// The platform call runs off the main actor, because a TCC read is not a main-thread
+    /// computation; the surface sees the machine's in-flight answer, never a frozen window.
+    func refreshAccessibility() {
+        accessibilityTask?.cancel()
+        let checker = accessibility
+        accessibilityTask = Task { [weak self] in
+            let access = await Task.detached(priority: .userInitiated) {
+                checker.currentAccess()
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            self.applyAccessibility(access)
+        }
+    }
+
+    /// Asks macOS for Accessibility — the one call that can raise the prompt.
+    ///
+    /// Only reachable from the capture bar's button, which is only on screen while the test
+    /// is open. Nothing else in the app calls this.
+    func requestAccessibilityConsent() {
+        guard state.captureMode.mode == .needsConsent else { return }
+        guard !state.captureMode.hasRequestedAccess else { return }
+        state.captureMode.apply(.consentRequested)
+
+        let checker = accessibility
+        Task { [weak self] in
+            let access = await Task.detached(priority: .userInitiated) {
+                checker.requestAccess()
+            }.value
+            guard let self else { return }
+            self.applyAccessibility(access)
+        }
+    }
+
+    /// Installs the tap, if the machine says this request may.
+    func startCapture(windowIsFrontmost: Bool) {
+        state.captureMode.apply(.enableRequested(windowIsFrontmost: windowIsFrontmost))
+        guard state.captureMode.shouldInstallTap else { return }
+
+        if tap == nil {
+            let driver = makeTap()
+            tap = driver
+            observe(tap: driver)
+        }
+        guard let tap else { return }
+        Task { await tap.install() }
+    }
+
+    /// The visible Stop control: release capture and let keys through again.
+    func stopCapture() {
+        state.captureMode.apply(.stopRequested)
+        stopTap()
+    }
+
+    /// The window lost focus. Keys must never be swallowed while another app is frontmost.
+    func windowLostFocus() {
+        state.captureMode.apply(.windowResigned)
+        stopTap()
+    }
+
+    /// Whether capture is running, for a view that reports the state elsewhere.
+    var isCapturing: Bool { state.captureMode.mode.isCapturing }
+
+    private func applyAccessibility(_ access: AccessibilityAccess) {
+        let wasCapturing = state.captureMode.mode.isCapturing
+        state.captureMode.apply(.consentChecked(access))
+        if wasCapturing && !access.allowsCapture {
+            stopTap()
+        }
+    }
+
+    private func stopTap() {
+        guard let tap else { return }
+        Task { await tap.stop() }
+    }
+
+    private func observe(tap driver: any KeyboardEventTapDriving) {
+        tapEventTask?.cancel()
+        let events = driver.events
+        tapEventTask = Task { [weak self] in
+            for await event in events {
+                guard let self else { return }
+                self.apply(tap: event)
+            }
+        }
+    }
+
+    private func apply(tap event: KeyboardEventTapEvent) {
+        switch event {
+        case .installed:
+            state.captureMode.apply(.installSucceeded)
+
+        case .failed(let reason):
+            state.captureMode.apply(.installFailed(reason: reason))
+            stopTap()
+
+        case .disabledBySystem(let reason):
+            state.captureMode.apply(.tapDisabledBySystem(reason: reason))
+            stopTap()
+
+        case .escapeChord:
+            // The driver already let the chord through; this is the report that ends capture.
+            state.captureMode.apply(.stopRequested)
+            stopTap()
+        }
     }
 
     // MARK: - The driver's events
@@ -231,7 +417,15 @@ final class KeyboardTestModel {
             announce(for: usages)
 
         case .access, .capture, .failed:
-            break
+            // The observation ending takes capture with it: a tap must not outlive the
+            // keyboard it was capturing for. The machine's own state was folded by
+            // `KeyTestState.apply`; this is the platform-side release.
+            if case .capture(let capture) = event, !capture.isObserving {
+                stopTap()
+            }
+            if case .failed = event {
+                stopTap()
+            }
         }
     }
 

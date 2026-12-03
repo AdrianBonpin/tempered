@@ -68,6 +68,12 @@ struct KeyTestPresentation: Equatable, Sendable {
     /// The live observation, when something is being watched.
     let observation: KeyTestObservation?
 
+    /// The capture bar: the optional modality that holds keys back from the app behind the
+    /// window, and every escape from it (ADR 0007). Present in every state, because the bar is
+    /// a fixed region of the surface — a bar that appeared only while capturing would move the
+    /// canvas under the person the moment they turned it on.
+    let capture: KeyTestCaptureSurface
+
     /// What the canvas and the layer strip draw, whenever the keymap has been read — even when
     /// nothing is being watched, in which case it is drawn unlit. `nil` only when there is no
     /// keymap either, because then there is genuinely nothing to draw.
@@ -77,9 +83,10 @@ struct KeyTestPresentation: Equatable, Sendable {
     /// away.
     ///
     /// Most stages are a headline and a paragraph and nothing else, so the initialiser
-    /// defaults `consent`, `action`, `code`, `observation` and `canvas` to `nil`: `nil` is said
-    /// once here instead of at every call site that has none of them. A stage that has one of
-    /// them still passes it by name, and nothing at a call site has to spell out an absence.
+    /// defaults `consent`, `action`, `code`, `observation`, `canvas` and `capture` to `nil` or
+    /// to the machine's resting state: `nil` is said once here instead of at every call site
+    /// that has none of them. A stage that has one of them still passes it by name, and
+    /// nothing at a call site has to spell out an absence.
     init(
         stage: Stage,
         headline: String,
@@ -88,7 +95,11 @@ struct KeyTestPresentation: Equatable, Sendable {
         action: KeyTestAction? = nil,
         code: String? = nil,
         observation: KeyTestObservation? = nil,
-        canvas: KeyTestCanvas? = nil
+        canvas: KeyTestCanvas? = nil,
+        capture: KeyTestCaptureSurface = KeyTestCaptureSurface.make(
+            machine: KeyTestCaptureMachine(),
+            deviceName: nil
+        )
     ) {
         self.stage = stage
         self.headline = headline
@@ -98,11 +109,13 @@ struct KeyTestPresentation: Equatable, Sendable {
         self.code = code
         self.observation = observation
         self.canvas = canvas
+        self.capture = capture
     }
 
-    /// The same card with the canvas the keymap supplies. Used by `KeyTestReporter.present`,
-    /// which decides the card's words first and then attaches what there is to draw.
-    func with(canvas: KeyTestCanvas?) -> KeyTestPresentation {
+    /// The same card with the canvas the keymap supplies and the capture bar the machine
+    /// supplies. Used by `KeyTestReporter.present`, which decides the card's words first and
+    /// then attaches what there is to draw.
+    func with(canvas: KeyTestCanvas?, capture: KeyTestCaptureSurface? = nil) -> KeyTestPresentation {
         KeyTestPresentation(
             stage: stage,
             headline: headline,
@@ -111,7 +124,8 @@ struct KeyTestPresentation: Equatable, Sendable {
             action: action,
             code: code,
             observation: observation,
-            canvas: canvas
+            canvas: canvas,
+            capture: capture ?? self.capture
         )
     }
 
@@ -326,10 +340,14 @@ enum KeyTestReporter {
         display: ModifierDisplay = .appDefault
     ) -> KeyTestPresentation {
         let presentation = card(state: state, index: index, display: display)
+        let capture = KeyTestCaptureSurface.make(
+            machine: state.captureMode,
+            deviceName: state.offer.device?.name
+        )
         guard let canvas = canvas(for: presentation, state: state, index: index) else {
-            return presentation
+            return presentation.with(canvas: nil, capture: capture)
         }
-        return presentation.with(canvas: canvas)
+        return presentation.with(canvas: canvas, capture: capture)
     }
 
     /// The canvas a keymap supplies, whatever the card says — plus the live observation's glow

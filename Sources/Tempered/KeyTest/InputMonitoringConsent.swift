@@ -83,6 +83,9 @@ struct InputMonitoringConsent: Equatable, Sendable {
 
     let stage: Stage
 
+    /// Whether the consent is on — the card's tint, and the only state with nothing to ask.
+    var isGranted: Bool { stage == .granted }
+
     /// Whether opening the test has to ask macOS first.
     var needsRequest: Bool { stage == .requestable }
 

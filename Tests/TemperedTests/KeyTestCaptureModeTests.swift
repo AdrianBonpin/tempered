@@ -194,29 +194,42 @@ final class KeyTestCaptureModeTests: XCTestCase {
         XCTAssertEqual(machine.mode, .ready)
     }
 
-    // MARK: - The bar's words
+    // MARK: - The surface's words
 
     /// The two facts that must never be confused: which keyboard is being tested, and that
-    /// capture is global while it is on.
-    func testTheCapturingBarNamesTheTestedKeyboardAndSaysItIsGlobal() {
+    /// capture is global while it is on. The pill says the state, the popover's paragraph says
+    /// what is happening, and the scope sentence — the one that is true in every state, and the
+    /// one the pill speaks — names the keyboard and says the capture is not scoped to it.
+    func testTheCapturingSurfaceNamesTheTestedKeyboardAndSaysItIsGlobal() {
         let surface = KeyTestCaptureSurface.make(machine: capturing(), deviceName: "RanTemper")
 
+        XCTAssertEqual(surface.statusLabel, "Capturing")
         XCTAssertEqual(surface.action, .stopCapture)
         XCTAssertTrue(surface.isCapturing)
         XCTAssertTrue(surface.headline.contains("every keyboard on this Mac"), surface.headline)
         XCTAssertTrue(surface.detail.contains("RanTemper"), surface.detail)
-        XCTAssertTrue(surface.detail.contains("any keyboard"), surface.detail)
-        XCTAssertTrue(surface.detail.contains("not only"), "the capture is not scoped to the tested keyboard")
+        XCTAssertTrue(surface.scope.contains("every keyboard"), surface.scope)
+        XCTAssertTrue(
+            surface.scope.contains("not only RanTemper"),
+            "the capture is not scoped to the tested keyboard, and the sentence says so by name: \(surface.scope)"
+        )
     }
 
-    /// The ready bar states the always-passed chord before capture is on, and the footer's
-    /// standing rule repeats it where the other limits live.
-    func testTheReadyBarAndTheStandingRuleStateTheEscapeChord() {
+    /// The scope sentence states the always-passed chord in every state, so it is read before
+    /// capture is turned on and again while it is running.
+    func testTheScopesStateTheEscapeChordInEveryState() {
         let surface = KeyTestCaptureSurface.make(machine: ready(), deviceName: "RanTemper")
+        XCTAssertEqual(surface.statusLabel, "Capture off")
         XCTAssertEqual(surface.action, .startCapture)
-        XCTAssertTrue(surface.detail.contains(KeyTestCaptureChord.display), surface.detail)
-        XCTAssertTrue(KeyTestCaptureSurface.standing.contains(KeyTestCaptureChord.display))
+        XCTAssertTrue(surface.scope.contains(KeyTestCaptureChord.display), surface.scope)
         XCTAssertTrue(KeyTestCaptureChord.spoken.contains("Control"))
+
+        var unavailable = KeyTestCaptureMachine()
+        unavailable.apply(.consentChecked(.granted))
+        XCTAssertTrue(
+            KeyTestCaptureSurface.make(machine: unavailable, deviceName: "RanTemper")
+                .scope.contains(KeyTestCaptureChord.display)
+        )
     }
 
     /// One action per state, and none that a state cannot honour.

@@ -73,6 +73,17 @@ struct KeyboardTestView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             model.windowLostFocus()
         }
+        // A minimised or hidden window is not on screen to show what is being swallowed, so
+        // capture ends there too — the same rule as focus loss, with the same release.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { _ in
+            model.windowLostFocus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
+            model.stopCapture()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in
+            model.windowLostFocus()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshAccessibility()
         }

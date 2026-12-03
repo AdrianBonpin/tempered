@@ -35,6 +35,10 @@ struct KeySelectorKeyboardView: View {
     /// The modal's model: the offering, the search, and the mode.
     let model: KeySelectorModel
 
+    /// The parameter or binding a pick writes, as the keyboard names it (`Key Press`): a
+    /// drawn key's hint says `Writes A to Key Press`, the same sentence a grid square's does.
+    let parameterName: String
+
     /// The keycode the binding holds, drawn marked.
     let current: UInt32
 
@@ -201,7 +205,7 @@ struct KeySelectorKeyboardView: View {
         case .fictional:
             ""
         case .pickable(let option):
-            "Writes \(option.plain)"
+            option.actionHint(parameter: parameterName)
         case .unavailable(_, .notAdmitted):
             "Unavailable — this parameter would not read this keycode back as itself"
         case .unavailable(_, .filteredOut):
@@ -247,6 +251,7 @@ struct KeySelectorKeyboardView: View {
             usageEncoding: .bare,
             mode: .keyboard
         ),
+        parameterName: "Key Press",
         current: 0x04,
         cursor: nil,
         onPick: { _ in }

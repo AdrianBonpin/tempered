@@ -25,7 +25,6 @@ enum KeySelectorViewMode: String, CaseIterable, Sendable {
 
 /// One row of the Key Selector: a row of the keycode catalogue, and the value
 /// picking it writes in this device's spelling.
-///
 /// The two are not the same number on every keyboard. A page-prefixed device writes
 /// the catalogue's own value (`0x700E3`); the Synthetic Temper writes the flat id
 /// (`0xE3`). Carrying both is what lets the row be *filed and identified* by the
@@ -114,10 +113,23 @@ struct KeySelectorOption: Identifiable, Equatable, Sendable {
     /// What activating this square does, and — when it has one — what the key means, so
     /// the explanation is not only a line of text under the grid that VoiceOver skips
     /// over. The note is the same sentence the detail line draws.
-    var actionHint: String {
-        guard let note else { return "Writes \(plain)" }
-        return "Writes \(plain) — \(note)"
+    ///
+    /// The **parameter's own name** is part of the sentence, and it is the caller's because
+    /// only the caller knows it: the squares are shared, and `Writes A` alone lost the fact
+    /// that the write goes to `Key Press` (or `Modifiers`, or `Hold`) — the one thing the
+    /// hint was for.
+    func actionHint(parameter: String) -> String {
+        guard let note else { return "Writes \(plain) to \(parameter)" }
+        return "Writes \(plain) to \(parameter) — \(note)"
     }
+}
+
+// MARK: - One square of the shared choice grid
+
+extension KeySelectorOption: ChoiceGridItem {
+    // `value`, `short`, `explanation` and `voiceOverName` are already this row's own
+    // answers — the same ones the list drew and the squares draw — so the conformance is
+    // the statement that a keycap *is* a choice-grid item, not a second spelling of one.
 }
 
 /// One heading of the Key Selector's list, and the rows filed under it.

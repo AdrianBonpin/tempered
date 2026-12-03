@@ -9,7 +9,7 @@ import XCTest
 /// The grid replaced a single-column list, and a keycap is not a row: every square is the
 /// same size, so a label that wrapped would be **taller than its neighbours** — the square
 /// would grow, its row would grow, and the column count the cursor's arithmetic is built on
-/// would no longer describe what is on screen. `KeySelectorSquare` draws its label with
+/// would no longer describe what is on screen. `ChoiceGridSquare` draws its label with
 /// `.lineLimit(1)`, and this file is what keeps that true: the same square is measured across
 /// every width the sheet can give it, and its label's height must not move from the height it
 /// has with room to spare.
@@ -20,7 +20,7 @@ import XCTest
 /// - **The square stays a square** — the side the grid computes is the side the square draws,
 ///   which is what makes "one line" and "one square" the same measurement.
 ///
-/// Measured through `KeySelectorSquare`'s own `onMeasure` seam, the way
+/// Measured through `ChoiceGridSquare`'s own `onMeasure` seam, the way
 /// `ProfileRowLayoutTests` measures a Profile row and `KeyboardTestLayoutTests` measures the
 /// Keyboard Test's panes: a hosted SwiftUI view cannot be asked where it put its own label.
 @MainActor
@@ -133,15 +133,17 @@ final class KeySelectorGridLayoutTests: XCTestCase {
     // MARK: - Measuring the real square
 
     /// The square at `side`, laid out, and asked what it drew.
-    private func measure(_ option: KeySelectorOption, side: Double) -> KeySelectorSquareMeasurement {
-        var measured = KeySelectorSquareMeasurement(square: .zero, label: .zero)
+    private func measure(_ option: KeySelectorOption, side: Double) -> ChoiceGridSquareMeasurement {
+        var measured = ChoiceGridSquareMeasurement(square: .zero, label: .zero)
         let host = NSHostingView(
-            rootView: KeySelectorSquare(
-                option: option,
+            rootView: ChoiceGridSquare(
+                item: option,
                 side: side,
+                parameterName: "Key Press",
                 isCurrent: false,
                 isCursor: false,
                 isHovered: false,
+                identifier: "keyselector.option.\(option.identifier)",
                 action: {},
                 onMeasure: { measured = $0 }
             )

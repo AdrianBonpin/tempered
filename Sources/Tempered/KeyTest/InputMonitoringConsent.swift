@@ -141,4 +141,64 @@ struct InputMonitoringConsent: Equatable, Sendable {
     var accessibilityValue: String {
         "\(headline). \(detail)"
     }
+
+    // MARK: - The first-run flow's words
+
+    /// The status pill's text, in the three states the surface must tell apart.
+    ///
+    /// It is deliberately shorter than `headline`: the pill sits on a card whose label
+    /// already says what the permission is, so the pill is the *answer* rather than the
+    /// question. Both live here so the first-run flow and the Keyboard Test cannot call
+    /// one state two things.
+    var statusLabel: String {
+        switch stage {
+        case .granted: "Granted"
+        case .requestable: "Not yet asked"
+        case .denied: "Not granted"
+        }
+    }
+
+    /// The first-run flow's action label, or `nil` when the card has nothing left to do.
+    ///
+    /// The action is the same one `actionLabel` names — the request, or the only route a
+    /// refusal leaves — and the difference is only its length on a compact card. It is
+    /// here rather than in the flow's view so both routes to one grant read their wording
+    /// from this file (ADR 0006).
+    var onboardingActionLabel: String? {
+        switch stage {
+        case .granted: nil
+        case .requestable: "Grant"
+        case .denied: "Open System Settings"
+        }
+    }
+
+    /// What the permission powers, in one sentence. This is the card's "used by" line.
+    var powers: String {
+        "Used by the Keyboard Test: macOS delivers the keystrokes of the keyboard you are testing, and the matching keycap lights up."
+    }
+
+    /// What happens without it, in one sentence — the honest degradation the rest of the
+    /// app already promises.
+    var withoutIt: String {
+        "Everything else still works without it — editing, Profiles and Demo Mode. The Keyboard Test says the permission is off instead of watching nothing."
+    }
+
+    /// The relaunch note, once the grant lands.
+    ///
+    /// macOS can require a new process for a changed Input Monitoring decision to take
+    /// effect, and the mid-flow relaunch is exactly why the flow's step index is
+    /// persisted. Saying it on the card is cheaper than letting a person wonder why the
+    /// Keyboard Test still reports the old answer.
+    var relaunchNote: String? {
+        stage == .granted
+            ? "Input Monitoring takes effect for a new launch. Quit and reopen Tempered before you open the Keyboard Test."
+            : nil
+    }
+
+    /// The card's spoken value: the status pill first, then what the permission is for
+    /// and what happens without it. One string, so the card is one stop for VoiceOver and
+    /// the status cannot be read apart from the sentence that explains it.
+    var cardAccessibilityValue: String {
+        "\(statusLabel). \(powers) \(withoutIt)"
+    }
 }

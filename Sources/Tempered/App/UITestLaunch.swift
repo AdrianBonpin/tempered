@@ -1,7 +1,7 @@
 import Foundation
 
-/// The launch arguments a UI test may use, and nothing else: two of them, both
-/// inert unless the suite asked for them by name.
+/// The launch arguments a UI test may use, and nothing else: each affordance is inert
+/// unless the suite asked for it by name.
 ///
 /// `Tempered.app --ui-test-demo <persona-id>` asks the app to open Demo Mode
 /// against that persona on launch instead of showing the connect screen. It
@@ -110,5 +110,51 @@ enum UITestLaunch {
         guard next < arguments.endIndex else { return nil }
         let value = arguments[next]
         return value.isEmpty ? nil : value
+    }
+
+    // MARK: - First-run onboarding
+
+    /// The argument that asks for a **first-run launch**: the onboarding flow on screen,
+    /// with a store of its own that is cleared as the launch starts.
+    ///
+    /// It exists because the flow must be drivable by a UI test *without* starting Demo
+    /// Mode (`demoArgument` is what suppresses onboarding, and starting a session would
+    /// also skip the connect screen the flow lands on). Like the other affordances it is
+    /// inert without the argument: an ordinary launch reads the app's own preferences and
+    /// decides from them whether this is a first run.
+    ///
+    /// The store is a separate suite for the reason `TemperedSettings.uiTestSuite` gives:
+    /// a test that completes or skips the flow must never record that on the Mac it runs
+    /// on, and a test that asserts the first-run flow must not inherit a completion an
+    /// earlier run left behind.
+    static let onboardingArgument = "--ui-test-onboarding"
+
+    /// Whether this launch asked to see the first-run flow (`--ui-test-onboarding`).
+    static func onboardingRequested(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        arguments.contains(onboardingArgument)
+    }
+
+    /// The argument that tells the app **not** to show the first-run flow.
+    ///
+    /// The existing UI suite is not all Demo-Mode launches: the tests that prove the
+    /// connect screen launch with no arguments on purpose, which is exactly the launch a
+    /// first run is. They must keep landing on that screen, so they pass this flag — the
+    /// one thing they need from the first-run state — rather than each one learning to
+    /// dismiss a sheet. It changes nothing else about those launches: no session starts,
+    /// and the connect screen's own controls are what they always were.
+    static let skipOnboardingArgument = "--ui-test-skip-onboarding"
+
+    /// Whether onboarding is suppressed for this launch.
+    ///
+    /// Suppressed by the Demo Mode flag (a launch that asked for a session is not a first
+    /// run) and by the explicit skip flag. The **raw argument** is what counts here, not a
+    /// validated persona: a suite with a mistyped persona still must not meet a sheet over
+    /// the connect screen it is asserting on. `--ui-test-onboarding` outranks both: it is
+    /// the one argument that asks to see the flow, so it can never be the argument that
+    /// hides it. Every other launch — Finder, `open`, a developer running the app — is a
+    /// first run only if the store says it is, which is the behaviour a person gets.
+    static func suppressesOnboarding(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        if onboardingRequested(arguments: arguments) { return false }
+        return arguments.contains(demoArgument) || arguments.contains(skipOnboardingArgument)
     }
 }

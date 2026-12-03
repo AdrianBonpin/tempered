@@ -46,9 +46,18 @@ struct TemperedApp: App {
     /// launch, a cleared test domain for a UI-test launch (`TemperedSettings`).
     @State private var settings = TemperedSettings.forLaunch()
 
+    /// The first-run flow's state machine, held by the scene for the same reason the
+    /// session and the settings are: `RootView` presents it over the connect screen on a
+    /// first run, and the Settings scene's Permissions section reopens the same machine.
+    ///
+    /// `forLaunch` decides whether this launch is a first run, and gives a UI test either
+    /// a cleared store (`--ui-test-onboarding`) or a suppressed flow. Inert without its
+    /// arguments, so a person's launch reads only their own recorded completion.
+    @State private var onboarding = OnboardingModel.forLaunch()
+
     var body: some Scene {
         WindowGroup(AppInfo.displayName) {
-            RootView(session: session, settings: settings)
+            RootView(session: session, settings: settings, onboarding: onboarding)
         }
 
         .commands {

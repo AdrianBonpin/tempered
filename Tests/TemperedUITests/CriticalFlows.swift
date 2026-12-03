@@ -134,5 +134,15 @@ enum CriticalFlows {
             name: "profiles: create from a session, apply, refuse on mismatch",
             test: "ProfilesUITests/testProfilesCreateApplyAndRefuseOnMismatch"
         ),
+        // The onboarding ticket's flow, and the second one (after flow 1) that may not use
+        // `--ui-test-demo`: the first-run flow covers the connect screen, so the launch that
+        // drives it uses `--ui-test-onboarding` instead and lands on that screen when the
+        // flow closes. Slot 10 is the next free number; flow 1 remains the only one proving
+        // the connect screen's **own** button starts Demo Mode, which this flow never clicks.
+        Flow(
+            number: 10,
+            name: "first-run onboarding — welcome, the Input Monitoring step, Skip to the connect screen",
+            test: "OnboardingUITests/testFirstLaunchDrivesWelcomeThroughThePermissionStepAndSkipToTheConnectScreen"
+        ),
     ]
 }

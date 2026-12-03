@@ -3,10 +3,14 @@ import Foundation
 /// The three steps of the first-run flow, as data.
 ///
 /// The flow is a small state machine, not a pile of view branches: the steps are an
-/// enum with a stable raw value, the index is what `OnboardingModel` persists, and the
-/// view switches on a step it was handed. That is what lets the whole flow — advance,
-/// back, skip, resume after a relaunch — be unit-tested without a window, and it is why
-/// a fourth step would be a decision rather than a new `if` in a body.
+/// enum with a stable raw value, and the view switches on a step it was handed. That is
+/// what lets the whole flow — advance, back, skip — be unit-tested without a window, and
+/// it is why a fourth step would be a decision rather than a new `if` in a body.
+///
+/// Nothing about a step is persisted. The flow appears at most once per install
+/// (`OnboardingModel.presentOnFirstRun`) and never resumes across launches, so there is no
+/// stored index to decode — which is also why there is no lenient `init(persisted:)` here
+/// any more: a value nothing reads cannot go stale.
 ///
 /// Three, not four: Tempered has one permission and one preference, so a "pick your
 /// features" step would be theatre. Welcome explains the app, Input Monitoring offers
@@ -60,17 +64,4 @@ enum OnboardingStep: Int, CaseIterable, Identifiable, Sendable {
 
     /// How many steps the flow has, from the one list rather than a literal per surface.
     static var count: Int { allCases.count }
-
-    /// The step a stored value names, or Welcome when there is nothing stored or the
-    /// value is one this build does not have.
-    ///
-    /// An unreadable index is a first run, not a crash and not a blank sheet: the same
-    /// rule `TemperedSettings` applies to a preference it cannot read.
-    init(persisted: String?) {
-        guard let raw = persisted.flatMap(Int.init), let step = OnboardingStep(rawValue: raw) else {
-            self = .welcome
-            return
-        }
-        self = step
-    }
 }

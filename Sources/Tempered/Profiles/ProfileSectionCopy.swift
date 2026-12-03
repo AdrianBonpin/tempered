@@ -106,6 +106,34 @@ enum ProfileSectionCopy {
         """
     }
 
+    // MARK: - A row's verbs
+
+    /// A row's **Apply** as it is spoken: the verb and the Profile it acts on, so a list of
+    /// identical buttons is a list a person can tell apart. The verb is drawn as a glyph at a
+    /// sidebar's width, so this label is the only place the word appears in the tree.
+    static func applyVerbLabel(_ profile: Profile) -> String {
+        "Apply \(profile.title)"
+    }
+
+    /// **Manage** inside the verbs' `⋯` fallback, and as the row's VoiceOver action: the ellipsis
+    /// promises the popover, and the row it belongs to is already named by the element it is an
+    /// action on.
+    static let manageVerbLabel = "Manage…"
+
+    /// A row's **Export** as it is spoken, with what it writes.
+    static func exportVerbLabel(_ profile: Profile) -> String {
+        "Export \(profile.title) to a settings file"
+    }
+
+    /// The `⋯` a row draws when three verbs do not fit, as it is spoken: the verbs are not named
+    /// one by one, so the label has to promise them and name the row they belong to.
+    static func moreVerbsLabel(_ profile: Profile) -> String {
+        "More actions for \(profile.title)"
+    }
+
+    /// The `⋯`'s tooltip.
+    static let moreVerbsHelp = "Apply, manage or export this Profile."
+
     // MARK: - The manage popover (ticket 12)
 
     /// The row's manage button, as VoiceOver says it: the verb and the profile it acts on, so

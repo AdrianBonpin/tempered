@@ -1,133 +1,160 @@
 import SwiftUI
 
-/// One Profile row's manage affordance: a button that owns the popover, and the confirmation
-/// its destructive verb raises.
+/// One Profile row's manage machinery: the popover, the delete confirmation, and the draft they
+/// edit — applied to whatever content the caller wraps in it.
 ///
-/// ## Why the button owns all three pieces of state
+/// ## Why a container rather than a button
 ///
-/// The popover edits a **draft** (`Profile.Metadata`) and the store holds the truth, so the
-/// two have to be reconciled exactly once per interaction: a title commits on Return, on the
-/// Done button, or when the popover closes; an icon or a colour commits on the click that
-/// chose it, because a click is a complete decision. Closing is therefore a commit, which
-/// means the *reasons* for closing have to be known here — a dismissal that asks for the
-/// delete confirmation must not first write the draft, or the delete would race a save of the
-/// profile it is about to remove (`isDismissingForDelete`).
+/// The popover has to be *anchored* to something, and the alert it can raise has to survive the
+/// popover. Both are why this is a container around the row rather than a button on it: a row's
+/// verbs are revealed (`ProfileRowReveal`), so a glyph that owned the popover would take the popover
+/// away the moment the pointer moved into it — and the alert, raised after the popover is dismissed,
+/// would go with the surface that raised it. The row is always drawn; anchoring on it makes the
+/// popover and the confirmation both outlive the pointer, the reveal, and a sidebar too narrow for
+/// the glyph that opened them.
 ///
-/// The alert lives here rather than inside the popover on purpose: on macOS raising the alert
-/// puts the popover away, and an alert hosted by the content that is going away is dismissed
-/// with it. The row's button outlives the popover, so the confirmation it raised survives the
-/// surface that asked for it.
+/// ## Why it owns the draft
+///
+/// The popover edits a **draft** (`Profile.Metadata`) and the store holds the truth, so the two have
+/// to be reconciled exactly once per interaction: a title commits on Return, on the Done button, or
+/// when the popover closes; an icon or a colour commits on the click that chose it, because a click
+/// is a complete decision. Closing is therefore a commit, which means the *reasons* for closing have
+/// to be known here — a dismissal that asks for the delete confirmation must not first write the
+/// draft, or the delete would race a save of the profile it is about to remove
+/// (`isDismissingForDelete`).
+///
+/// The draft is `nil` while it still says exactly what the store holds, and the popover binds
+/// through that: a popover closed and opened again starts from the stored Profile, with no reset
+/// whose timing a person could see. That is what replaced "set the draft when the button is
+/// pressed" when the button stopped being the only thing that could open it.
+///
+/// The alert lives here rather than inside the popover on purpose: on macOS raising the alert puts
+/// the popover away, and an alert hosted by the content that is going away is dismissed with it.
+/// This surface outlives the popover, so the confirmation it raised survives the surface that asked
+/// for it.
 ///
 /// ## What it is not
 ///
-/// It is not where metadata is edited — `ProfilesModel.update` is, through the store — and it
-/// offers nothing free-form: the icons are `ProfileIcon.allCases` (curated SF Symbols) and the
-/// colours are `ProfileColor.allCases` (the design tokens' accent presets), which is the
-/// spec's open question 4 answered in one place.
-struct ProfileManageButton: View {
-    @Environment(\.temperTheme) private var theme
-
+/// It is not where metadata is edited — `ProfilesModel.update` is, through the store — and it offers
+/// nothing free-form: the icons are `ProfileIcon.allCases` (curated SF Symbols) and the colours are
+/// `ProfileColor.allCases` (the design tokens' accent presets), which is the spec's open question 4
+/// answered in one place.
+struct ProfileManageSurface<Content: View>: View {
     let profile: Profile
     let profiles: ProfilesModel
 
-    /// Whether the popover is open.
-    @State private var isManaging = false
+    /// Whether the popover is open. The row owns it, because three things open it: the glyph, the
+    /// `⋯` menu, and the row's VoiceOver actions.
+    @Binding var isPresented: Bool
 
-    /// The edit in progress. Reset from the stored profile every time the popover opens, so
-    /// an abandoned draft can never be applied to the next visit.
-    @State private var draft = Profile.Metadata(title: "", icon: .default, color: .default)
+    let content: Content
+
+    /// The edit in progress, or `nil` while it says what the store holds.
+    @State private var draft: Profile.Metadata?
 
     /// The profile a confirmed delete would remove, or `nil` when nothing is being asked.
     @State private var pendingDelete: Profile?
 
-    /// Whether the popover is closing *because* a delete was asked for — the one dismissal
-    /// that must not write the draft first.
+    /// Whether the popover is closing *because* a delete was asked for — the one dismissal that
+    /// must not write the draft first.
     @State private var isDismissingForDelete = false
 
-    /// The stored profile itself, so a change made here is drawn here: the row's copy of the
-    /// value is a snapshot, and the popover must show what the store now holds.
+    init(
+        profile: Profile,
+        profiles: ProfilesModel,
+        isPresented: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.profile = profile
+        self.profiles = profiles
+        self._isPresented = isPresented
+        self.content = content()
+    }
+
+    /// The stored profile itself, so a change made here is drawn here: the row's copy of the value
+    /// is a snapshot, and the popover must show what the store now holds.
     private var stored: Profile {
         profiles.profiles.first { $0.id == profile.id } ?? profile
     }
 
-    var body: some View {
-        Button {
-            draft = stored.metadata
-            isDismissingForDelete = false
-            isManaging = true
-        } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.system(size: TemperTypeScale.small))
-                .foregroundStyle(theme.color(.textMuted))
-        }
-        .buttonStyle(.plain)
-        // A real button, not a drawn glyph with a tap gesture: what Full Keyboard Access can
-        // focus and press, what VoiceOver announces by its label rather than its shape, and
-        // what a UI test can click.
-        .accessibilityLabel(ProfileSectionCopy.manageLabel(profile))
-        .accessibilityIdentifier("sidebar.profile.manage")
-        .help(ProfileSectionCopy.manageHelp)
-        .popover(isPresented: $isManaging, arrowEdge: .trailing) {
-            ProfileManagePopover(
-                profile: stored,
-                profiles: profiles,
-                draft: $draft,
-                icons: ProfileIcon.allCases,
-                colors: ProfileColor.allCases,
-                onCommit: commit,
-                onDuplicate: duplicate,
-                onDelete: askToDelete,
-                onDone: {
-                    commit()
-                    isManaging = false
-                },
-                // Every dismissal is a commit — Escape, Done, or a click outside — so a typed
-                // title is never silently dropped. The delete path is the exception, and says
-                // so (`isDismissingForDelete`).
-                onDismiss: commit
-            )
-        }
-        .alert(
-            ProfileSectionCopy.deleteTitle(pendingDelete ?? stored),
-            isPresented: deleteConfirmation,
-            presenting: pendingDelete
-        ) { doomed in
-            Button(ProfileSectionCopy.deleteConfirmLabel, role: .destructive) {
-                isManaging = false
-                Task { await profiles.delete(doomed) }
-            }
-            .accessibilityIdentifier("profile.manage.delete.confirm")
+    /// What the popover edits: the draft, or the stored Profile while nothing has been changed.
+    private var editing: Binding<Profile.Metadata> {
+        Binding(
+            get: { draft ?? stored.metadata },
+            set: { draft = $0 }
+        )
+    }
 
-            Button("Cancel", role: .cancel) {
-                // Nothing is dropped by cancelling — not the profile, and not the edit that
-                // was typed before the question was asked.
-                isDismissingForDelete = false
-                commit()
+    var body: some View {
+        content
+            .popover(isPresented: $isPresented, arrowEdge: .trailing) {
+                ProfileManagePopover(
+                    profile: stored,
+                    profiles: profiles,
+                    draft: editing,
+                    icons: ProfileIcon.allCases,
+                    colors: ProfileColor.allCases,
+                    onCommit: commit,
+                    onDuplicate: duplicate,
+                    onDelete: askToDelete,
+                    onDone: {
+                        commit()
+                        isPresented = false
+                    },
+                    // Every dismissal is a commit — Escape, Done, or a click outside — so a typed
+                    // title is never silently dropped. The delete path is the exception, and says
+                    // so (`isDismissingForDelete`).
+                    onDismiss: close
+                )
             }
-        } message: { _ in
-            Text(ProfileSectionCopy.deleteDetail)
-        }
+            .alert(
+                ProfileSectionCopy.deleteTitle(pendingDelete ?? stored),
+                isPresented: deleteConfirmation,
+                presenting: pendingDelete
+            ) { doomed in
+                Button(ProfileSectionCopy.deleteConfirmLabel, role: .destructive) {
+                    isPresented = false
+                    Task { await profiles.delete(doomed) }
+                }
+                .accessibilityIdentifier("profile.manage.delete.confirm")
+
+                Button("Cancel", role: .cancel) {
+                    // Nothing is dropped by cancelling — not the profile, and not the edit that
+                    // was typed before the question was asked.
+                    isDismissingForDelete = false
+                    commit()
+                }
+            } message: { _ in
+                Text(ProfileSectionCopy.deleteDetail)
+            }
     }
 
     // MARK: - The verbs
 
-    /// Writes the draft, unless it says what is stored — a write that changes nothing is not
-    /// a write — or unless the popover is closing to ask about a delete.
+    /// Writes the draft, unless it says what is stored — a write that changes nothing is not a
+    /// write — or unless the popover is closing to ask about a delete.
     private func commit() {
-        guard !isDismissingForDelete else { return }
+        guard !isDismissingForDelete, let draft else { return }
         let current = stored
         guard draft != current.metadata else { return }
         Task { await profiles.update(current, metadata: draft) }
     }
 
-    /// The copy lands in the list as the model makes it — titled "… Copy", with its own id —
-    /// and the popover stays open on the profile it is editing.
+    /// The popover went away: commit what it holds, then forget the draft so the next opening
+    /// starts from the store again.
+    private func close() {
+        commit()
+        draft = nil
+    }
+
+    /// The copy lands in the list as the model makes it — titled "… Copy", with its own id — and
+    /// the popover stays open on the profile it is editing.
     private func duplicate() {
         let current = stored
         Task { await profiles.duplicate(current) }
     }
 
-    /// Asks first: the confirmation is the row's alert, which the popover's own going away
+    /// Asks first: the confirmation is this surface's alert, which the popover's own going away
     /// cannot take with it.
     private func askToDelete() {
         isDismissingForDelete = true
@@ -142,6 +169,33 @@ struct ProfileManageButton: View {
                 pendingDelete = nil
             }
         )
+    }
+}
+
+/// One Profile row's manage verb: the glyph that asks `ProfileManageSurface` for its popover.
+///
+/// A real button, not a drawn glyph with a tap gesture: what Full Keyboard Access can focus and
+/// press, what VoiceOver announces by its label rather than its shape, and what a UI test can click.
+/// Its label is the caller's, so the row draws all three verbs the same size.
+struct ProfileManageButton<Label: View>: View {
+    let profile: Profile
+
+    /// Whether the popover is open. The row owns the value; this button is one of three ways to set
+    /// it (the others are the row's `⋯` menu and its VoiceOver actions).
+    @Binding var isPresented: Bool
+
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        Button {
+            isPresented = true
+        } label: {
+            label
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(ProfileSectionCopy.manageLabel(profile))
+        .accessibilityIdentifier("sidebar.profile.manage")
+        .help(ProfileSectionCopy.manageHelp)
     }
 }
 

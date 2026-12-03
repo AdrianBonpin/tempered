@@ -42,6 +42,15 @@ import XCTest
 /// (`ProfileStoreTests.testTheUITestDirectoryIsUsedOnlyForADemoLaunch`), so a run cannot
 /// pollute the store of whoever is using the Mac.
 ///
+/// ## The row's verbs are revealed, not always drawn
+///
+/// A Profile row is quiet at rest — its colour dot, its icon and its title — and shows Apply,
+/// Manage and Export while the pointer is over it, while it is the row in use, or while it has
+/// keyboard focus (`ProfileRowReveal`). So every test here that presses a row's verb first puts
+/// the pointer over the row (`revealVerbs`), which is what a person does too. What a hosted unit
+/// test cannot say is that hovering actually draws them, so
+/// `testARowsVerbsAreQuietAtRestAndArriveWhenTheRowIsInPlay` says it here.
+///
 /// Requires a GUI login session (Aqua); there is no headless substitute for XCUITest on
 /// macOS.
 final class ProfilesUITests: XCTestCase {
@@ -162,6 +171,7 @@ final class ProfilesUITests: XCTestCase {
         // 2. Apply it to the same keyboard, in a fresh session whose Synthetic Device is back at
         //    its stock state — so the Profile has a combo to write.
         let app = XCUIApplication.demo("temper", profileDirectory: directory)
+        revealVerbs(forRowContaining: Self.deviceName, in: app)
         let apply = app.buttons.matching(identifier: "sidebar.profile.apply").firstMatch
         XCTAssertTrue(
             waitUntilExists(apply, timeout: 30),
@@ -214,6 +224,7 @@ final class ProfilesUITests: XCTestCase {
         // 4. The same Profile, on a keyboard that does not implement combos: refused whole,
         //    with the part that does not fit named, and the keyboard untouched.
         let stock = XCUIApplication.demo("stock-zmk", profileDirectory: directory)
+        revealVerbs(forRowContaining: Self.deviceName, in: stock)
         let refuseApply = stock.buttons.matching(identifier: "sidebar.profile.apply").firstMatch
         XCTAssertTrue(
             waitUntilExists(refuseApply, timeout: 30),
@@ -277,9 +288,90 @@ final class ProfilesUITests: XCTestCase {
 
         let titles = app.staticTexts.matching(identifier: "sidebar.profile.title")
         XCTAssertTrue(waitUntil(timeout: 30) { titles.count == 1 }, "a saved profile is listed: \(app.staticTexts.debugDescription)")
+        revealVerbs(forRowContaining: Self.deviceName, in: app)
         let export = app.buttons["sidebar.profile.export"]
-        XCTAssertTrue(export.exists, "the row carries the Export verb: \(app.buttons.debugDescription)")
+        XCTAssertTrue(
+            waitUntilExists(export, timeout: 15),
+            "the row carries the Export verb: \(app.buttons.debugDescription)"
+        )
         XCTAssertTrue(export.isEnabled)
+    }
+
+    /// The row's quiet-at-rest rule, on screen: a row nothing is touching draws no verbs at all,
+    /// the pointer arriving draws all three, and the pointer leaving takes them away again.
+    ///
+    /// This is the half of the no-wrap fix a hosted unit test cannot say. `ProfileRowLayoutTests`
+    /// proves the verbs cannot wrap at any width; this proves they are not drawn at rest, which is
+    /// the state the owner asked for — and that they do arrive, which is what keeps a quiet row
+    /// from being a row with no verbs at all.
+    @MainActor
+    func testARowsVerbsAreQuietAtRestAndArriveWhenTheRowIsInPlay() throws {
+        let app = XCUIApplication.demo("temper", profileDirectory: profileDirectory())
+        saveAProfile(in: app)
+
+        let titles = app.staticTexts.matching(identifier: "sidebar.profile.title")
+        let apply = app.buttons["sidebar.profile.apply"]
+        let manage = app.buttons.matching(identifier: "sidebar.profile.manage").firstMatch
+        let export = app.buttons["sidebar.profile.export"]
+
+        // At rest: the row is a colour dot, an icon and a title. The pointer is put somewhere
+        // else first — saving a Profile moved the row under wherever the save click left it.
+        XCTAssertTrue(waitUntilExists(titles.firstMatch, timeout: 30))
+        app.staticTexts["sidebar.section.session"].hover()
+        XCTAssertTrue(
+            waitUntil(timeout: 15) { !apply.exists },
+            "an untouched row drew its Apply verb: \(app.buttons.debugDescription)"
+        )
+        XCTAssertFalse(manage.exists, "an untouched row drew its Manage verb: \(app.buttons.debugDescription)")
+        XCTAssertFalse(export.exists, "an untouched row drew its Export verb: \(app.buttons.debugDescription)")
+        attachScreenshot("profiles-row-at-rest", app)
+
+        // The pointer over the row draws all three.
+        revealVerbs(forRowContaining: Self.deviceName, in: app)
+        XCTAssertTrue(
+            waitUntilExists(apply, timeout: 15),
+            "hovering a row draws its verbs: \(app.buttons.debugDescription)"
+        )
+        XCTAssertTrue(manage.exists, "hovering a row draws all of its verbs")
+        XCTAssertTrue(export.exists, "hovering a row draws all of its verbs")
+        // One line, measured on the control the app really drew: `ProfileRowLayoutTests` sweeps
+        // the row's widths in a host, and this is the same claim about the sidebar on screen.
+        XCTAssertLessThanOrEqual(
+            apply.frame.height,
+            22,
+            "the Apply verb is drawn \(apply.frame.height) points tall in the sidebar, which is more than one line of a 14-point title"
+        )
+        XCTAssertGreaterThan(apply.frame.width, 0, "the Apply verb is drawn with no width at all")
+        attachScreenshot("profiles-row-revealed", app)
+
+        // And the pointer leaving takes them away again: quiet, not merely faint.
+        app.staticTexts["sidebar.section.session"].hover()
+        XCTAssertTrue(
+            waitUntilGone(apply, timeout: 15),
+            "the verbs stayed after the pointer left the row: \(app.buttons.debugDescription)"
+        )
+    }
+
+    // MARK: - Revealing a row's verbs
+
+    /// Puts the pointer over the row speaking `title`, which is how its three verbs are drawn: a
+    /// row at rest shows only its colour dot, its icon and its title (`ProfileRowReveal`).
+    ///
+    /// The row is found through the accessibility tree rather than by a drawn position, so the
+    /// finder does not care how wide the sidebar is or where the row landed — the same rule the
+    /// rest of this suite follows.
+    @MainActor
+    private func revealVerbs(forRowContaining title: String, in app: XCUIApplication) {
+        let titles = app.staticTexts.matching(identifier: "sidebar.profile.title")
+        XCTAssertTrue(
+            waitUntilExists(titles.firstMatch, timeout: 30),
+            "a stored Profile is listed before its verbs can be revealed: \(app.staticTexts.debugDescription)"
+        )
+        for index in 0..<titles.count where spokenText(titles.element(boundBy: index)).contains(title) {
+            titles.element(boundBy: index).hover()
+            return
+        }
+        XCTFail("no Profile row speaks \"\(title)\": \(app.staticTexts.debugDescription)")
     }
 
     // MARK: - Driving the app
@@ -359,6 +451,7 @@ final class ProfilesUITests: XCTestCase {
         saveAProfile(in: app)
         let original = Self.deviceName
 
+        revealVerbs(forRowContaining: original, in: app)
         let manage = app.buttons["Manage \(original)"]
         XCTAssertTrue(waitUntilExists(manage, timeout: 30), "a row offers the manage popover: \(app.buttons.debugDescription)")
         manage.click()
@@ -367,6 +460,7 @@ final class ProfilesUITests: XCTestCase {
             waitUntilExists(app.textFields["profile.manage.title"], timeout: 15),
             "the popover offers a name field: \(app.debugDescription)"
         )
+        attachScreenshot("profile-manage-popover", app)
 
         // The curated sets, and only them: eight icons from `ProfileIcon.allCases`, ten
         // colour swatches from `ProfileColor.allCases` — both pinned as data by
@@ -437,7 +531,10 @@ final class ProfilesUITests: XCTestCase {
         saveAProfile(in: app)
 
         // Duplicate the original.
-        app.buttons["Manage \(original)"].click()
+        revealVerbs(forRowContaining: original, in: app)
+        let originalManage = app.buttons["Manage \(original)"]
+        XCTAssertTrue(waitUntilExists(originalManage, timeout: 15), "the row's verbs arrive with the pointer")
+        originalManage.click()
         let duplicate = app.buttons["profile.manage.duplicate"]
         XCTAssertTrue(waitUntilExists(duplicate, timeout: 15), "duplicating is offered inline")
         duplicate.click()
@@ -453,7 +550,10 @@ final class ProfilesUITests: XCTestCase {
         app.buttons["profile.manage.done"].click()
 
         // Edit the copy: the original must not move.
-        app.buttons["Manage \(copyName)"].click()
+        revealVerbs(forRowContaining: copyName, in: app)
+        let copyManage = app.buttons["Manage \(copyName)"]
+        XCTAssertTrue(waitUntilExists(copyManage, timeout: 15), "the copy has verbs of its own")
+        copyManage.click()
         let field = app.textFields["profile.manage.title"]
         XCTAssertTrue(waitUntilExists(field, timeout: 15), "the copy is managed on its own")
         field.click()

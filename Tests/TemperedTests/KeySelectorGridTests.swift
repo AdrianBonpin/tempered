@@ -207,12 +207,16 @@ final class KeySelectorGridTests: XCTestCase {
 
     /// The sheet is a picker, not a popover — and it still fits the smallest screen the app
     /// supports, with room for the menu bar, the dock and the window's chrome.
+    ///
+    /// The Keyboard sheet's height is no longer a constant: it is what the board needs at the
+    /// sheet's width (`testTheKeyboardSheetIsSizedToTheBoardItDraws` in
+    /// `KeySelectorBoardMetricsTests` pins that), so only its width is fixed here.
     func testBothSheetsAreBigEnoughToPickFromAndSmallEnoughToFitTheScreen() {
         let list = KeySelectorGridMetrics.sheetSize(for: .list)
         let keyboard = KeySelectorGridMetrics.sheetSize(for: .keyboard)
 
         XCTAssertEqual(list, CGSize(width: 820, height: 620))
-        XCTAssertEqual(keyboard, CGSize(width: 900, height: 520))
+        XCTAssertEqual(keyboard.width, KeySelectorGridMetrics.keyboardWidth)
 
         for size in [list, keyboard] {
             XCTAssertLessThanOrEqual(

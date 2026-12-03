@@ -75,7 +75,23 @@ final class ProfilesUITests: XCTestCase {
             waitUntilExists(app.staticTexts["sidebar.profiles.empty.headline"], timeout: 30),
             "a first run is the empty state, not a failed one: \(app.staticTexts.debugDescription)"
         )
-        XCTAssertTrue(app.staticTexts["sidebar.profiles.empty.detail"].exists, "the empty state explains what a Profile is")
+
+        // The section's prose is behind the ⓘ in its heading rather than under the first row, so
+        // the list is a list. It is one click away and never hover-only: this is the click a
+        // person makes, and what it opens is what used to be drawn here.
+        XCTAssertFalse(
+            app.staticTexts["sidebar.profiles.empty.detail"].exists,
+            "the explaining paragraph is not in the list: the section shows its rows"
+        )
+        let info = app.buttons["sidebar.section.profiles.info"]
+        XCTAssertTrue(waitUntilExists(info, timeout: 10), "the Profiles heading carries its ⓘ: \(app.buttons.debugDescription)")
+        info.click()
+        XCTAssertTrue(
+            waitUntilExists(app.staticTexts["sidebar.profiles.empty.detail"], timeout: 10),
+            "the ⓘ opens the section's prose: \(app.staticTexts.debugDescription)"
+        )
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(waitUntilGone(app.staticTexts["sidebar.profiles.empty.detail"], timeout: 10), "Escape closes the ⓘ")
         XCTAssertTrue(app.buttons["sidebar.profiles.save"].exists, "and points at the action that makes one")
         XCTAssertFalse(app.staticTexts["sidebar.profiles.failed.headline"].exists)
         XCTAssertEqual(
@@ -275,11 +291,22 @@ final class ProfilesUITests: XCTestCase {
         )
         XCTAssertTrue(importButton.isEnabled, "importing a settings file is not gated on the keyboard")
 
+        // The copy that qualifies the import is the section's, one click deep in the heading's ⓘ
+        // (a paragraph in the list was eating the rows' room). Opening the ⓘ is a click a person
+        // makes; it is not a tooltip, and VoiceOver reads the same paragraph there.
+        let info = app.buttons["sidebar.section.profiles.info"]
+        XCTAssertTrue(waitUntilExists(info, timeout: 10))
+        info.click()
         let note = app.staticTexts["sidebar.profiles.import.note"]
-        XCTAssertTrue(waitUntilExists(note, timeout: 10), "the copy that qualifies the import is on screen, not in a tooltip")
+        XCTAssertTrue(
+            waitUntilExists(note, timeout: 10),
+            "the copy that qualifies the import is reachable with the action it qualifies: \(app.staticTexts.debugDescription)"
+        )
         let noteText = [note.label, (note.value as? String) ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
         XCTAssertTrue(noteText.contains("Full validation against a keyboard"), noteText)
         XCTAssertTrue(noteText.contains("apply the Profile"), noteText)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(waitUntilGone(note, timeout: 10), "the popover closes and the list is a list again")
 
         // A row offers its own Export — the stored Profile is the thing that is written out.
         let save = app.buttons["sidebar.profiles.save"]

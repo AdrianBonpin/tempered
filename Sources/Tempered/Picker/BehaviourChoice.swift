@@ -205,16 +205,25 @@ extension BehaviourParameterEditor {
 /// The behaviour-choice sheet's one set of numbers: how wide a square is, how many fit, and
 /// how big the sheet is.
 ///
-/// Written as data so a test can hold the sheet to its promises without a window. The squares
-/// are wider than a keycap's minimum because they hold **words** (`Previous`, `Bright +`)
-/// rather than two or three letters, and the sheet is narrower than the Key Selector's
-/// because a closed set is a dozen items rather than a catalogue of three hundred.
+/// Written as data so a test can hold the sheet to its promises without a window, and changed once
+/// when the owner looked at it: six commands were drawn as **one stretched row of six cramped
+/// tiles** whose labels were shrunk to about eight points and hugged the border, with a band of
+/// empty panel under them. What the numbers say now:
+///
+/// - a square is a square, at least `minimumSquare` across, and its label may wrap to **two
+///   lines** (`ChoiceGridSquare.labelLines`) so a command name is set as words rather than
+///   squeezed until it fits one line;
+/// - the column count is **balanced** against the set rather than "as many as fit"
+///   (`columns(fitting:optionCount:)`): six commands are three columns of two rows, not one row
+///   of six, and thirteen are five, five and three — the last row is never a widow;
+/// - the sheet's height follows the rows it draws, so the band under the grid is gone.
 enum BehaviourChoiceGridMetrics {
-    /// The smallest and largest square, in points. A word like `Disconnect` needs about 60
-    /// points of text at the caption size, which the 92-point minimum leaves room for inside
-    /// the square's three-point inset without shrinking; past 120 the squares are a wall.
+    /// The smallest and largest square, in points. A word like `Disconnect` needs about 60 points
+    /// of text at the caption size, which the 92-point minimum leaves room for inside the square's
+    /// three-point inset without shrinking; the maximum stops a set of six from growing tiles into
+    /// walls — the grid is then centred in the sheet's width instead.
     static let minimumSquare: Double = 92
-    static let maximumSquare: Double = 120
+    static let maximumSquare: Double = 150
 
     /// The smallest screen the app supports, and the margin a sheet leaves on it, so the
     /// picker never opens bigger than the display it is drawn on.
@@ -222,15 +231,15 @@ enum BehaviourChoiceGridMetrics {
     static let screenMargin: Double = 60
 
     /// The sheet's width: six 96-point squares across, which is the row width a command name
-    /// needs (`Previous FX`, `Disconnect`) and still a picker rather than a window.
+    /// needs (`Previous FX`, `Disconnect`) and still a picker rather than a window. The grid is
+    /// centred inside it, so a set that balances into fewer columns keeps air on both sides rather
+    /// than a hole on one.
     static let width: Double = 640
 
-    /// The sheet's shortest and tallest height. A short set — `&bt`'s six commands — is one
-    /// row of squares and a lot of sheet, so the sheet is sized to what it draws rather than
-    /// being one fixed box: the height is the chrome plus the grid's rows, between these two
-    /// bounds. The tallest is three rows (`&rgb_ug`'s thirteen commands) and still fits the
-    /// smallest supported screen with room for the menu bar and the dock, which a test holds
-    /// it to.
+    /// The sheet's shortest and tallest height. The height is the chrome plus the grid's rows
+    /// between these two bounds, so a two-row set and a three-row set get the sheets they need —
+    /// and the tallest still fits the smallest supported screen with room for the menu bar and the
+    /// dock, which a test holds it to.
     static let minimumHeight: Double = 260
     static let maximumHeight: Double = 520
 
@@ -241,22 +250,26 @@ enum BehaviourChoiceGridMetrics {
     /// compares this against the height the grid is actually given.
     static let chromeHeight: Double = 120
 
-    /// The sheet's size for a set of `optionCount` options: the width above, and the height
-    /// its rows need — one row for `&bt`'s six commands, three for `&rgb_ug`'s thirteen.
+    /// The sheet's size for a set of `optionCount` options: the width above, and the height its
+    /// balanced rows need — two rows for `&bt`'s six commands, three for `&rgb_ug`'s thirteen.
     static func sheetSize(forOptionCount optionCount: Int) -> CGSize {
         let content = width - 36
-        let columns = columns(fitting: content)
+        let columns = columns(fitting: content, optionCount: optionCount)
         let side = squareSide(fitting: content, columns: columns)
-        let rows = max(1, Int((Double(optionCount) / Double(columns)).rounded(.up)))
+        let rows = rowCount(forOptionCount: optionCount, columns: columns)
         let grid = Double(rows) * side + Double(max(0, rows - 1)) * ChoiceGridMetrics.gap
         let height = min(maximumHeight, max(minimumHeight, (chromeHeight + grid).rounded(.up)))
         return CGSize(width: width, height: height)
     }
 
-    /// How many squares fit across `width`: as many as fit at the smallest square, and never
-    /// so few that a square grows past the largest — the same rule as
-    /// `KeySelectorGridMetrics.columns(fitting:)`, with the wider square.
-    static func columns(fitting width: Double) -> Int {
+    /// How many rows a set of `optionCount` options draws at `columns`.
+    static func rowCount(forOptionCount optionCount: Int, columns: Int) -> Int {
+        max(1, Int((Double(max(optionCount, 0)) / Double(max(1, columns))).rounded(.up)))
+    }
+
+    /// How many squares fit across `width` at the smallest square — the ceiling the balanced count
+    /// is worked under, so a square never drops below `minimumSquare`.
+    static func fittingColumns(fitting width: Double) -> Int {
         guard width > 0, width.isFinite else { return 1 }
         let gap = ChoiceGridMetrics.gap
         let atSmallest = Int((width + gap) / (minimumSquare + gap))
@@ -264,10 +277,72 @@ enum BehaviourChoiceGridMetrics {
         return max(1, max(atSmallest, atLargest))
     }
 
-    /// One square's side at `width` with `columns` of them across: what is left after the
-    /// gaps, shared evenly — the number SwiftUI's flexible columns compute.
+    /// How many columns a set of `optionCount` options is drawn in, at a content width of `width`.
+    ///
+    /// The rule, in the owner's words: *a balanced grid rather than one stretched row*. Only a
+    /// column count that draws **at least two rows** is considered (one row of six is the shape
+    /// the owner saw), and of those the closest to a square grid wins — `columns / rows` nearest
+    /// 1, preferring more columns on a tie.
+    ///
+    /// A set that divides evenly is taken first, because a full rectangle beats an almost-full
+    /// one: ten commands are five by two, not four, four and a row of two. Only when no divisor
+    /// draws two rows — thirteen is prime — is a partial last row allowed, and then it must not be
+    /// a **widow** (fewer than half the columns), which is why thirteen is five, five and three
+    /// rather than four, four, four and one.
+    ///
+    /// A set that qualifies for none of that — four options at a narrow width — falls back to the
+    /// widest row that fits, which is what the grid drew before this rule and is never wrong, only
+    /// less even.
+    static func columns(fitting width: Double, optionCount count: Int) -> Int {
+        let fitting = fittingColumns(fitting: width)
+        let wanted = min(max(count, 1), fitting)
+        guard wanted > 2 else { return wanted }
+
+        func shape(_ columns: Int) -> Double {
+            abs(log(Double(columns) / Double(rowCount(forOptionCount: count, columns: columns))))
+        }
+
+        func best(_ candidates: (Int) -> Bool) -> Int? {
+            var winner: (columns: Int, shape: Double)?
+            for columns in stride(from: wanted, through: 2, by: -1) where candidates(columns) {
+                let measured = shape(columns)
+                guard let current = winner else {
+                    winner = (columns, measured)
+                    continue
+                }
+                if measured < current.shape - 0.0001 {
+                    winner = (columns, measured)
+                }
+            }
+            return winner?.columns
+        }
+
+        func drawsTwoRows(_ columns: Int) -> Bool {
+            rowCount(forOptionCount: count, columns: columns) >= 2
+        }
+
+        // A full rectangle: the set divides evenly into at least two rows.
+        if let even = best({ drawsTwoRows($0) && count % $0 == 0 }) {
+            return even
+        }
+        // Otherwise a partial last row, as long as it is not a widow.
+        if let ragged = best({ columns in
+            guard drawsTwoRows(columns) else { return false }
+            let rows = rowCount(forOptionCount: count, columns: columns)
+            let lastRow = count - (rows - 1) * columns
+            return Double(lastRow) * 2 >= Double(columns)
+        }) {
+            return ragged
+        }
+        return wanted
+    }
+
+    /// One square's side at `width` with `columns` of them across: what is left after the gaps,
+    /// shared evenly, and never wider than `maximumSquare` — a set that balances into few columns
+    /// gets air around its grid rather than tiles grown into walls.
     static func squareSide(fitting width: Double, columns: Int) -> Double {
         let columns = max(1, columns)
-        return max(0, (width - ChoiceGridMetrics.gap * Double(columns - 1)) / Double(columns))
+        let shared = max(0, (width - ChoiceGridMetrics.gap * Double(columns - 1)) / Double(columns))
+        return min(shared, maximumSquare)
     }
 }

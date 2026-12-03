@@ -46,6 +46,11 @@ extension ChoiceGridItem {
 enum ChoiceGridMetrics {
     /// The gap between neighbouring squares, and between rows.
     static let gap: Double = 6
+
+    /// The inset a square's label keeps from the square's own border, on each side. Not zero: a
+    /// label that reached the border read as if it were spilling out of the square, which is one
+    /// of the things the owner saw on a behaviour's options.
+    static let inset: Double = 3
 }
 
 /// Which way an arrow key moves the grid's cursor.

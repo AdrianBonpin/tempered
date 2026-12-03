@@ -234,10 +234,8 @@ struct KeySelectorSheet: View {
                     cursor: cursor,
                     onPick: { pick($0) }
                 )
-                // The board is a fixed size and the sheet is taller than it, so the
-                // slack goes below it: a centred board would float away from the
-                // search field that filters it.
-                Spacer(minLength: 0)
+                // No spacer: the sheet is sized to the board (`KeySelectorGridMetrics`), and the
+                // board fills the room this leaves, so there is no slack to place.
             }
 
             footer

@@ -183,12 +183,25 @@ struct BehaviourChoiceSheet: View {
     /// lands on.
     @State private var focused: UInt32?
 
-    /// How many squares fit a row at the width the sheet gives the grid. The arrow keys need
-    /// it too — ↓ is "the square one row down, same column" — so the sheet holds the number
-    /// the geometry pass measured.
-    @State private var columns = BehaviourChoiceGridMetrics.columns(
-        fitting: BehaviourChoiceGridMetrics.width - 36
-    )
+    /// How many squares a row holds at the width the sheet gives the grid, for **this** set —
+    /// the count is balanced against the number of options, so six commands are three columns of
+    /// two rather than one row of six. The arrow keys need it too — ↓ is "the square one row down,
+    /// same column" — so the sheet holds the number the geometry pass measured, seeded with the
+    /// answer for the sheet's own width so the first frame is already the grid a person sees.
+    @State private var columns: Int
+
+    init(choice: BehaviourChoice, identifier: String, current: UInt32, onPick: @escaping (UInt32) -> Void) {
+        self.choice = choice
+        self.identifier = identifier
+        self.current = current
+        self.onPick = onPick
+        _columns = State(
+            initialValue: BehaviourChoiceGridMetrics.columns(
+                fitting: BehaviourChoiceGridMetrics.width - 36,
+                optionCount: choice.options.count
+            )
+        )
+    }
 
     /// Guards the one pick a sheet is for: a Return that is both a button's activation and
     /// the container's key handler must still write one value.
@@ -279,7 +292,10 @@ struct BehaviourChoiceSheet: View {
 
     private var grid: some View {
         GeometryReader { proxy in
-            let columns = BehaviourChoiceGridMetrics.columns(fitting: proxy.size.width)
+            let columns = BehaviourChoiceGridMetrics.columns(
+                fitting: proxy.size.width,
+                optionCount: choice.options.count
+            )
             let side = BehaviourChoiceGridMetrics.squareSide(fitting: proxy.size.width, columns: columns)
 
             ChoiceGridView(
@@ -297,7 +313,10 @@ struct BehaviourChoiceSheet: View {
                 ),
                 onPointer: { hovered = $0 },
                 onFocus: { focused = $0 },
-                onPick: { pick($0) }
+                onPick: { pick($0) },
+                // A command name is a word, not a keycap: it may take two lines rather than being
+                // shrunk until it fits one (`ChoiceGridSquare.labelLines`).
+                labelLines: 2
             )
             .onAppear { self.columns = columns }
             .onChange(of: columns) { _, measured in self.columns = measured }

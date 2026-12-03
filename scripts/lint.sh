@@ -278,9 +278,34 @@ while IFS= read -r violation; do
     fail "only Sources/Tempered/KeyTest/CoreGraphicsEventTap.swift may create a keyboard event tap (found in ${file#"$REPO_ROOT"/}) — a second tap is one nobody stops when the test closes (ADR 0007)"
 done < <(grep -rnE "$TAP_CREATION_PATTERN" "$REPO_ROOT/Sources" || true)
 
+# ---------------------------------------------------------------------------
+# 8. A sidebar section's prose lives behind its ⓘ, not in the list.
+# ---------------------------------------------------------------------------
+# The owner's layout note: under **Profiles**, two paragraphs of explanation sat in the
+# sidebar and ate the rows' room. They moved verbatim into the section's ⓘ
+# (`EditorSidebarSection.info`, drawn by `SidebarSectionHeader`), and the rule that keeps
+# them there is this one — the copy has to be *in* the section's info value, and it may not
+# be drawn back into the section's list. Neither half can be checked by a test: the first
+# is a fact about which source file names the constant, and the second about a file's body,
+# and a test bundle that read either would read the checkout at run time (rule 2).
+#
+# Comment lines are skipped so the copies can be *named* in a doc comment where the reason
+# they are not drawn is explained.
+SIDEBAR_INFO="Sources/Tempered/Shell/EditorSidebar.swift"
+SIDEBAR_LIST="Sources/Tempered/UI/ProfilesSectionView.swift"
+for constant in ProfileSectionCopy.emptyDetail ProfileSectionCopy.importNote; do
+    if [[ -f "$REPO_ROOT/$SIDEBAR_INFO" ]] && ! grep -qF "$constant" "$REPO_ROOT/$SIDEBAR_INFO"; then
+        fail "$SIDEBAR_INFO does not carry $constant — a section's prose belongs in its ⓘ value (EditorSidebarSection.info), which is where the words and the header that draws them are kept together"
+    fi
+    while IFS= read -r violation; do
+        [[ -z "$violation" ]] && continue
+        fail "$SIDEBAR_LIST draws $constant in the list (line ${violation%%:*}) — the section's prose belongs behind the ⓘ in its heading, so the list is rows; see EditorSidebarSection.info"
+    done < <(awk -v constant="$constant" 'index($0, constant) && $0 !~ /^[[:space:]]*(\/\/|\/\*|\*)/ { print FNR }' "$REPO_ROOT/$SIDEBAR_LIST" 2>/dev/null || true)
+done
+
 if (( failures > 0 )); then
     echo "lint: $failures violation(s)" >&2
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve and hold distinct numbers, the drawn keyboard is authored data, no test name is declared twice in a class, the Keyboard Test never seizes, its decisions import no platform framework, and exactly one file creates the event tap"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve and hold distinct numbers, the drawn keyboard is authored data, no test name is declared twice in a class, the Keyboard Test never seizes, its decisions import no platform framework, exactly one file creates the event tap, and a sidebar section's prose lives behind its ⓘ"

@@ -14,8 +14,14 @@ enum ProfileSectionCopy {
     /// points at this button by name.
     static let saveAction = "Save current state as Profile…"
 
-    /// The empty state: what is missing, and what a Profile is.
+    /// The empty state's headline: what is missing. One line, because a section's list is for its
+    /// rows — the paragraph that explains what a Profile is sits in the section's ⓘ
+    /// (`emptyDetail`, `EditorSidebarSection.info`).
     static let emptyHeadline = "No Profiles yet"
+
+    /// What a Profile is, in full. Drawn in the Profiles section's ⓘ popover rather than under
+    /// the first row: the words are unchanged, and they are still on screen with the action they
+    /// qualify — one click away instead of in the list.
 
     static let emptyDetail = """
     A Profile is a snapshot of this keyboard's whole editable state — its keymap, combos and \
@@ -36,8 +42,9 @@ enum ProfileSectionCopy {
     /// An import validates the file against itself — its schema version and its internal
     /// consistency — and nothing else. Full device-level validation
     /// happens at apply time, through the same validated Import path as any other Profile. The
-    /// copy says so where the action is, on the panel, and in the report after an import, so
-    /// the structural check never implies more safety than it has.
+    /// copy says so where the action is — in the Profiles section's ⓘ, beside the heading that
+    /// names the list Import fills — on the panel, and in the report after an import, so the
+    /// structural check never implies more safety than it has.
     static let importNote = """
     A settings file is checked here against itself — that it is one keymap and that its version is one Tempered reads. Full validation against a keyboard happens when you apply the Profile, and a document that does not fit is refused whole then.
     """

@@ -1,35 +1,92 @@
 <table>
   <tr>
-    <td><img src="assets/icon/tempered-1024.png" alt="Tempered app icon" width="88" height="88"></td>
+    <td width="104"><img src="assets/icon/tempered-1024.png" alt="Tempered" width="88" height="88"></td>
     <td>
       <h1>Tempered</h1>
-      <p>A native macOS client for ZMK keyboards. No WebView.</p>
+      <p><strong>A native macOS client for ZMK keyboards.</strong><br>
+      Edit keymaps, combos and runtime behaviours over Bluetooth LE or USB — a real Mac
+      app, no WebView, no account, no telemetry.</p>
     </td>
   </tr>
 </table>
 
-**Tempered** edits ZMK keyboards over BLE or USB: keymaps, combos, and runtime
-behaviours, drawn against the keyboard's real Physical Layout, with
-quick-assign, plain-English behaviour tooltips, Export / Import / Reset of the
-full editable state as diffable JSON, **Profiles** that keep a named snapshot in
-the app, **battery** and a **Keyboard Test** read from channels the platform
-exposes but the protocol has no word for, and a **Demo Mode** that runs the whole
-editor against a synthetic Temper with no hardware attached.
+<img width="49%" alt="Connect screen: your keyboard, above a compact Demo Mode card" src="docs/screenshots/01-connect.png"> <img width="49%" alt="The editor: keymap canvas with layer-switch markers" src="docs/screenshots/02-editor-keymap.png">
 
-It is written in Swift 6 / SwiftUI with AppKit interop where the platform
-demands it (menus, the key canvas' accessibility escape hatch). There is no
-WebView and no web UI. The ZMK Studio wire protocol is unchanged — Tempered is a
-client, not a firmware change.
+Tempered edits a ZMK keyboard over **Bluetooth LE** or **USB serial**: the keymap on the
+keyboard's own Physical Layout, the combo pool, and runtime behaviours, with quick-assign,
+plain-English labels, whole-document validation before anything is written, and Export /
+Import / Reset of the entire editable state as diffable JSON. On top of that it keeps
+**Profiles** — named snapshots stored by the app, never on the keyboard — reads **battery**
+during a session, offers a **Keyboard Test** that lights up the canvas as you type, and runs
+the whole editor against a synthetic keyboard in **Demo Mode** with no hardware attached.
 
-Tempered is under active development and has no public release yet. The
-governing design documents are [the v1 spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md)
-and [the v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md); the
-vocabulary is in [GLOSSARY.md](GLOSSARY.md).
+It is Swift 6 / SwiftUI with AppKit where the platform demands it. The ZMK Studio wire
+protocol is unchanged: Tempered is a client, not a firmware change, so the same keyboard
+works here and in the web client.
 
----
+**[Download the latest release »](https://github.com/AdrianBonpin/tempered/releases/latest)** ·
+[Build from source](#build-from-source) ·
+[Why another ZMK client](#why-another-zmk-client)
+
+## Install
+
+Tempered needs **macOS 14 or later**. Download the `.dmg` from
+[Releases](https://github.com/AdrianBonpin/tempered/releases), open it, and drag **Tempered**
+into Applications. Release builds are Developer-ID signed, notarized and stapled, so they
+open without a Gatekeeper detour.
+
+To run from source instead, see [Build from source](#build-from-source).
+
+## First run, and the two permissions
+
+Tempered asks for nothing it does not use, and **both permissions are optional** — every
+surface except the ones named below works without them. The first run walks through them once
+and you can come back any time from **Settings → Permissions** (⌘,). Nothing is requested at
+launch by the app itself, and there is no entitlement behind either: they are macOS consents you
+can revoke in System Settings.
+
+| Permission | What it powers | Without it |
+| --- | --- | --- |
+| **Input Monitoring** | the **Keyboard Test** — macOS delivers the keystrokes of the keyboard you are testing, and the matching keycap lights up | everything else works; the test says the permission is off instead of watching nothing |
+| **Accessibility** | **capture** in the Keyboard Test — while capture is on, keystrokes are held back before they reach the app behind the window | the test still lights every key you press, but the keys also type into whatever is behind the window |
+
+Two things worth knowing before you grant the second one. Capture is **global for as long as it
+is on**, because macOS reports no per-keyboard attribution for an event tap: it holds keys back
+from every keyboard on the Mac, not only the one being tested. And it is **on only while the
+Keyboard Test is in front** — it ends when you click away, close the test, or press
+⌃⌥⌘⎋, which is always passed through. Tempered never seizes a device.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| <img alt="Key Selector: grouped squares with an explanation line" src="docs/screenshots/03-key-selector-grid.png"> <br>**Key Selector** — every keycode ZMK defines as grouped squares; hover or move onto one and the line beneath says what it does | <img alt="Key Selector keyboard view" src="docs/screenshots/04-key-selector-keyboard.png"> <br>**…or a drawn keyboard** — a reference HID layout authored for the picker, not the keyboard's physical layout |
+| <img alt="Behaviour options sheet for a Bluetooth command" src="docs/screenshots/05-behaviour-options.png"> <br>**Behaviour options** — a behaviour's fixed commands as squares, with its arguments when it has them | <img alt="Profiles section with a saved profile" src="docs/screenshots/06-profiles.png"> <br>**Profiles** — named snapshots kept by the app, applied through the same validated path as Import |
+| <img alt="Settings: modifier display and permissions" src="docs/screenshots/07-settings.png"> <br>**Settings** — one preference, and the live state of both consents | <img alt="Onboarding, ready step" src="docs/screenshots/08-onboarding.png"> <br>**First run** — what it is, the two permissions, and what to do next |
+
+Everything above is captured in **Demo Mode**, against a synthetic keyboard: the same screens,
+no hardware. Demo Mode is always banner-marked, so a synthetic keyboard can never be mistaken
+for yours. [The caption for every image](docs/screenshots/README.md) says which launch mode
+produced it.
+
+## What it will not do
+
+Worth stating plainly, because a keyboard app deserves a straight answer:
+
+- **No telemetry, no accounts, no analytics, no update pings.** Nothing leaves your Mac.
+- **The keyboard remains the only authority.** Profiles are input, never live state; nothing is
+  written to NVS without you pressing Save.
+- **No firmware changes.** The Studio protocol is untouched; no battery RPC, no key events.
+- **The Keyboard Test is usage-level**, not per-key matrix testing — the protocol carries no
+  position events. Layers shown there are **inferred** from the keys you press, and the surface
+  says so.
 
 ## Contents
 
+- [Install](#install)
+- [First run, and the two permissions](#first-run-and-the-two-permissions)
+- [Screenshots](#screenshots)
+- [What it will not do](#what-it-will-not-do)
 - [Why another ZMK client](#why-another-zmk-client)
 - [What Tempered does](#what-tempered-does)
 - [Profiles](#profiles)

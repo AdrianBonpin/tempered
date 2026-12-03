@@ -42,7 +42,7 @@ final class KeycodeNotesTests: XCTestCase {
         let volumeUp = try XCTUnwrap(model.option(for: 0x70080))
         XCTAssertNil(volumeUp.note)
         XCTAssertEqual(volumeUp.explanation, "VOL+ · Volume Up · Media")
-        XCTAssertEqual(volumeUp.actionHint, "Writes Volume Up")
+        XCTAssertEqual(volumeUp.actionHint(parameter: "Key Press"), "Writes Volume Up to Key Press")
 
         // A key whose short spelling is an abbreviation nobody reads: the note is the answer.
         let keypadSpace = try XCTUnwrap(model.option(for: 0x700CD))
@@ -52,8 +52,8 @@ final class KeycodeNotesTests: XCTestCase {
             "KPSPC · Keypad Space · Keypad — the space bar on the numeric keypad"
         )
         XCTAssertEqual(
-            keypadSpace.actionHint,
-            "Writes Keypad Space — the space bar on the numeric keypad",
+            keypadSpace.actionHint(parameter: "Key Press"),
+            "Writes Keypad Space to Key Press — the space bar on the numeric keypad",
             "the explanation is not only a line of text a screen reader skips over"
         )
 
@@ -177,7 +177,7 @@ final class KeycodeNotesTests: XCTestCase {
         let model = Self.model(Self.temperKeycode, usageEncoding: .bare, display: .macOS)
         let gui = try XCTUnwrap(model.option(for: 0xE3))
         XCTAssertEqual(gui.explanation, "⌘ · Modifiers")
-        XCTAssertEqual(gui.actionHint, "Writes ⌘")
+        XCTAssertEqual(gui.actionHint(parameter: "Modifiers"), "Writes ⌘ to Modifiers")
 
         let text = Self.model(Self.temperKeycode, usageEncoding: .bare, display: .text)
         XCTAssertEqual(text.option(for: 0xE3)?.explanation, "LGUI · Left GUI · Modifiers")

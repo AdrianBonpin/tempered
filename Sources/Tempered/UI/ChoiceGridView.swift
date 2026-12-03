@@ -1,14 +1,33 @@
+import AppKit
 import SwiftUI
+
+/// The accessibility names a grid's parts carry, built by the caller.
+///
+/// Both grids draw the same thing and each surface names its own: the Key Selector's squares
+/// are `keyselector.option.0x04` under `keyselector.group.Letters` because UI tests have read
+/// those names since the list, and a behaviour's are `picker.parameter.0.option.3` under
+/// `picker.parameter.0.sheet.group.Command`. One value rather than four parameters, so a
+/// caller cannot name its squares and forget its headings.
+struct ChoiceGridIdentifiers<Item> {
+    /// The grid itself.
+    let grid: String
+
+    /// One heading, by its title.
+    let group: (String) -> String
+
+    /// One square, by its item.
+    let square: (Item) -> String
+}
 
 /// What a square reports about its own drawing, for the layout test that pins "a square's
 /// label is one line tall".
 ///
 /// The seam exists for the same reason `ProfileRowMeasurement` does: a hosted SwiftUI view
 /// cannot be asked where it put one of its labels, and "this text wrapped" is a fact about
-/// a laid-out view that no pure value can answer. `KeySelectorSquare` reports it only when
-/// a caller asks, so the app pays nothing for the test.
-struct KeySelectorSquareMeasurement: Equatable, Sendable {
-    /// The square's own frame. A keycap is a square, so both sides are the same number.
+/// a laid-out view that no pure value can answer. `ChoiceGridSquare` reports it only when a
+/// caller asks, so the app pays nothing for the test.
+struct ChoiceGridSquareMeasurement: Equatable, Sendable {
+    /// The square's own frame. A square is a square, so both sides are the same number.
     var square: CGSize
 
     /// The drawn size of the label inside it. Its height is the line's height, which must
@@ -16,49 +35,57 @@ struct KeySelectorSquareMeasurement: Equatable, Sendable {
     var label: CGSize
 }
 
-/// One square of the Key Selector's grid: a keycap with the catalogue's short spelling on
-/// it, marked when it is the binding's keycode or the arrow cursor's.
+/// One square of a choice grid: a keycap with the item's short spelling on it, marked when
+/// it is the value the parameter holds or the arrow cursor's.
 ///
-/// It is a button like the list's rows were — Tab-reachable, Space-activatable, and
-/// announced through the platform's own button action — so nothing about the grid takes a
-/// pick out of VoiceOver's hands. The label is `option.voiceOverName` (both spellings), and
-/// the hint carries the key's note, because the detail line under the grid is a visual
+/// It is a button — Tab-reachable, Space-activatable, and announced through the platform's
+/// own button action — so nothing about the grid takes a pick out of VoiceOver's hands. The
+/// label is `item.voiceOverName`, and the hint names the parameter the pick writes
+/// (`item.actionHint(parameter:)`), because the detail line under the grid is a visual
 /// affordance and a screen-reader user must not depend on it.
 ///
-/// The square draws no rules of its own: whether it is live, and what a pick writes, are
-/// the model's answers (`KeySelectorOption` is only ever built for a value the parameter
-/// path admits). What is the view's own is how a selected and a cursored square look —
-/// and that is the drawn keyboard's own vocabulary, so the two modes mark one keycode one
-/// way: an accent ring for the cursor, the softer accent for the binding.
-struct KeySelectorSquare: View {
-    /// The keycode this square is, drawn and identified by the catalogue.
-    let option: KeySelectorOption
+/// The square draws no rules of its own: whether it is live, and what a pick writes, are the
+/// caller's answers. What is the view's own is how a selected and a cursored square look —
+/// and that is one vocabulary for both grids: an accent ring for the cursor, the softer
+/// accent for the value the parameter holds, a hover border for the square being described.
+struct ChoiceGridSquare<Item: ChoiceGridItem>: View {
+    /// The option this square is, drawn and identified by its caller.
+    let item: Item
 
-    /// The square's side, in points: `KeySelectorGridMetrics.squareSide(fitting:columns:)`,
-    /// so the label can be measured at exactly the width it is drawn at.
+    /// The square's side, in points, from the grid's own metrics, so the label can be
+    /// measured at exactly the width it is drawn at.
     let side: Double
 
-    /// Whether this is the keycode the binding holds.
+    /// The parameter or binding the pick writes, as the keyboard names it (`Key Press`,
+    /// `Command`): the hint says `Writes A to Key Press`, which is the sentence that lost its
+    /// parameter name when the squares arrived.
+    let parameterName: String
+
+    /// Whether this is the value the parameter holds.
     let isCurrent: Bool
 
     /// Whether the arrow cursor has landed here.
     let isCursor: Bool
 
-    /// Whether the pointer is over this square. The detail line under the grid is what
-    /// says what the square is; the border is what says *which* square is being described.
+    /// Whether the pointer is over this square. The detail line under the grid is what says
+    /// what the square is; the border is what says *which* square is being described.
     let isHovered: Bool
 
-    /// Where a pick goes — the same closure the model's other rendering calls.
+    /// The square's accessibility identifier, built by the caller so each surface names its
+    /// own squares (`keyselector.option.0x04`, `picker.parameter.0.option.3`).
+    let identifier: String
+
+    /// Where a pick goes — the closure the caller's write path already had.
     let action: () -> Void
 
     /// The layout test's seam; `nil` in the app.
-    var onMeasure: ((KeySelectorSquareMeasurement) -> Void)?
+    var onMeasure: ((ChoiceGridSquareMeasurement) -> Void)?
 
     @Environment(\.temperTheme) private var theme
 
     var body: some View {
         Button(action: action) {
-            Text(option.short)
+            Text(item.short)
                 .temperTechnical(
                     size: TemperTypeScale.caption,
                     weight: isCurrent ? .semibold : .regular
@@ -94,14 +121,14 @@ struct KeySelectorSquare: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("keyselector.option.\(option.identifier)")
-        .accessibilityLabel(Text(option.voiceOverName))
-        .accessibilityHint(Text(option.actionHint))
+        .accessibilityIdentifier(identifier)
+        .accessibilityLabel(Text(item.voiceOverName))
+        .accessibilityHint(Text(item.actionHint(parameter: parameterName)))
         .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
         // The tooltip for a pointer that lingers, and a supplement to the detail line
         // rather than the affordance itself: macOS tooltips arrive after a delay and
         // keyboard users never see one.
-        .help(option.explanation)
+        .help(item.explanation)
     }
 
     /// The label's own geometry, reported only to a caller that asked for it.
@@ -110,9 +137,9 @@ struct KeySelectorSquare: View {
         if let onMeasure {
             GeometryReader { proxy in
                 Color.clear
-                    .onAppear { onMeasure(KeySelectorSquareMeasurement(square: square, label: proxy.size)) }
+                    .onAppear { onMeasure(ChoiceGridSquareMeasurement(square: square, label: proxy.size)) }
                     .onChange(of: proxy.size) { _, size in
-                        onMeasure(KeySelectorSquareMeasurement(square: square, label: size))
+                        onMeasure(ChoiceGridSquareMeasurement(square: square, label: size))
                     }
             }
         }
@@ -123,40 +150,53 @@ struct KeySelectorSquare: View {
     private var square: CGSize { CGSize(width: side, height: side) }
 }
 
-/// The Key Selector's **List** view, drawn as a grid of keycap squares under the
-/// catalogue's own headings.
+/// A choice grid drawn as squares under their headings, with the pointer tracked by AppKit
+/// rather than by SwiftUI's `.onHover`.
 ///
-/// ## Why a grid and not a list
+/// ## What it is for
 ///
-/// A single column of 300-odd rows answers "what is this keycode called?" and makes a
-/// person scroll to answer it. The catalogue's groups are short lists — 26 letters, 10
-/// digits, a dozen editing keys — and a group that fits on three rows can be read at a
-/// glance instead of scrolled through, which is what the owner asked for: "its individual
-/// squares in the group". The scroller stays, because Media alone is a few hundred
-/// keycodes, and the search is the faster way in for anyone who knows the name.
+/// Both grids in the app want the same thing: a set of values that reads at a glance instead
+/// of a single column or a menu, with a line under it explaining whichever square a person
+/// is pointing at, tabbed onto, or arrowed to.
+///
+/// - The **Key Selector** draws the keycode catalogue's groups this way. A group that fits on
+///   three rows can be read instead of scrolled through, which is what its List view is for.
+/// - A **behaviour parameter's enumeration** draws its closed set this way when the set is too
+///   long for a menu (`BehaviourChoiceLayout`). A `&rgb_ug` command list is twelve effects and
+///   a brightness control; a menu of twelve is a list nobody reads.
+///
+/// The squares' words differ — a keycap's short spelling versus a firmware command's authored
+/// name — and nothing else does: one square, one row-chunking, one pointer, one detail line.
 ///
 /// ## Hovering, focusing, and the explanation
 ///
-/// The pointer over a square is tracked by `KeySelectorPointerOverlay` — an AppKit view with
-/// no hit testing, because SwiftUI's `.onHover` stops delivering once the search field has
-/// been typed into — and keyboard focus by `focusedSquare`. Either way the sheet draws the
-/// answer under the grid: the short spelling, the plain one, the group, and the authored note
-/// when the key has one (`KeySelectorOption.explanation`). Both routes are wired because a
-/// tooltip is not an affordance: it is late, it is invisible to a keyboard, and most people
-/// never wait for it. The square keeps `.help()` as well, so a person who does wait still
-/// gets one.
+/// The pointer over a square is tracked by `ChoiceGridPointerOverlay` — an AppKit view with no
+/// hit testing, because SwiftUI's `.onHover` stops delivering once a sibling search field has
+/// been typed into (the overlay's doc comment says how that was established) — and keyboard
+/// focus by `focusedSquare`. Either way the sheet draws the answer under the grid. Both routes
+/// are wired because a tooltip is not an affordance: it is late, it is invisible to a
+/// keyboard, and most people never wait for it. The square keeps `.help()` as well, so a
+/// person who does wait still gets one.
 ///
 /// Nothing here decides anything: what a square is, whether it is offered, and where the
-/// cursor goes are all `KeySelectorOption`, `KeySelectorModel` and `KeySelectorGrid` — the
-/// view is given a grid and a side and draws them.
-struct KeySelectorGridView: View {
-    /// The squares, chunked into rows of `columns` under the catalogue's headings.
-    let grid: KeySelectorGrid
+/// cursor goes are the caller's `ChoiceGrid` and its items — the view is given a grid and a
+/// side and draws them.
+struct ChoiceGridView<Item: ChoiceGridItem>: View {
+    /// The squares, chunked into rows of `columns` under their headings.
+    let grid: ChoiceGrid<Item>
 
     /// One square's side, from the width the sheet gave the grid.
     let squareSide: Double
 
-    /// The keycode the binding holds, drawn marked.
+    /// The name of the parameter or binding a pick writes, for each square's hint.
+    let parameterName: String
+
+    /// What the grid as a whole is announced as (`Keycode grid`, `Bluetooth options`): the
+    /// heading a screen reader hears before the squares, which is where the behaviour's name
+    /// belongs on a grid that draws no heading of its own.
+    var gridLabel: String = "Grid of choices"
+
+    /// The value the parameter holds, drawn marked.
     let current: UInt32
 
     /// The square the arrow keys last landed on, ringed; `nil` before the first arrow key.
@@ -166,13 +206,16 @@ struct KeySelectorGridView: View {
     /// describing.
     let hovered: UInt32?
 
+    /// What the grid and its parts are named, built by the caller.
+    let identifiers: ChoiceGridIdentifiers<Item>
+
     /// The square the pointer is over, or `nil` when it is over a gap or has left the grid —
     /// reported up to the sheet, which composes the detail line, so the composition is
     /// testable without a pointer.
     ///
-    /// Tracked by `KeySelectorPointerOverlay` rather than by `.onHover`, which stops
-    /// delivering the moment the search field is typed into (the overlay's own doc says how
-    /// that was established and why it matters).
+    /// Tracked by `ChoiceGridPointerOverlay` rather than by `.onHover`, which stops
+    /// delivering the moment a sibling search field is typed into (the overlay's own doc says
+    /// how that was established and why it matters).
     let onPointer: (UInt32?) -> Void
 
     /// The square that took or lost keyboard focus, reported the same way and kept apart
@@ -184,14 +227,14 @@ struct KeySelectorGridView: View {
     let onPick: (UInt32) -> Void
 
     /// The layout test's seam, handed to every square; `nil` in the app.
-    var onMeasure: ((KeySelectorSquareMeasurement) -> Void)?
+    var onMeasure: ((ChoiceGridSquareMeasurement) -> Void)?
 
     @Environment(\.temperTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Where each square was drawn, in the grid content's own space — what the pointer
     /// overlay turns a point into a square with.
-    @State private var frames = KeySelectorSquareFrames()
+    @State private var frames = ChoiceGridSquareFrames()
 
     /// Where the content's top-left is inside the scroll view, which is also the scroll
     /// offset: the pointer is reported in the scroll view's own space, and a square's frame
@@ -213,10 +256,12 @@ struct KeySelectorGridView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         ForEach(grid.sections) { section in
-                            heading(section)
-                            LazyVGrid(columns: columns, alignment: .leading, spacing: KeySelectorGridMetrics.gap) {
-                                ForEach(section.options) { option in
-                                    square(option)
+                            if !section.title.isEmpty {
+                                heading(section)
+                            }
+                            LazyVGrid(columns: columns, alignment: .leading, spacing: Self.gap) {
+                                ForEach(section.options) { item in
+                                    square(item)
                                 }
                             }
                         }
@@ -229,7 +274,7 @@ struct KeySelectorGridView: View {
                     .background { contentOriginRecorder }
                 }
 
-                KeySelectorPointerOverlay(squareAt: square(at:), onSquare: onPointer)
+                ChoiceGridPointerOverlay(squareAt: square(at:), onSquare: onPointer)
             }
             .coordinateSpace(name: Self.viewportSpace)
             // A cursor that moved off screen is not a visible cursor: the grid follows it,
@@ -243,44 +288,50 @@ struct KeySelectorGridView: View {
         }
         .onChange(of: focusedSquare) { _, focused in
             // Leaving the grid says `nil` rather than keeping the last square: a person
-            // who tabbed back to the search field is no longer being told about a key.
+            // who tabbed away is no longer being told about one of them.
             onFocus(focused)
         }
-        .accessibilityIdentifier("keyselector.grid")
-        .accessibilityLabel(Text("Keycode grid"))
+        .accessibilityIdentifier(identifiers.grid)
+        .accessibilityLabel(Text(gridLabel))
     }
+
+    /// The gap between neighbouring squares, and between rows — the one number both grids
+    /// draw with, so a sheet's column arithmetic and its squares agree.
+    static var gap: Double { 6 }
 
     /// One column per square, all the same width: the sheet computed how many fit, so the
     /// grid's columns and the cursor's arithmetic cannot disagree.
     private var columns: [GridItem] {
         Array(
-            repeating: GridItem(.flexible(), spacing: KeySelectorGridMetrics.gap),
+            repeating: GridItem(.flexible(), spacing: Self.gap),
             count: grid.columns
         )
     }
 
-    private func heading(_ section: KeySelectorGrid.Section) -> some View {
+    private func heading(_ section: ChoiceGridSection<Item>) -> some View {
         Text(section.title)
             .temperMicro()
             .tracking(0.6)
             .foregroundStyle(theme.color(.textMuted))
             .padding(.top, 6)
-            .accessibilityIdentifier("keyselector.group.\(section.title)")
+            .accessibilityIdentifier(identifiers.group(section.title))
     }
 
-    private func square(_ option: KeySelectorOption) -> some View {
-        KeySelectorSquare(
-            option: option,
+    private func square(_ item: Item) -> some View {
+        ChoiceGridSquare(
+            item: item,
             side: squareSide,
-            isCurrent: option.value == current,
-            isCursor: option.value == cursor,
-            isHovered: option.value == hovered,
-            action: { onPick(option.value) },
+            parameterName: parameterName,
+            isCurrent: item.value == current,
+            isCursor: item.value == cursor,
+            isHovered: item.value == hovered,
+            identifier: identifiers.square(item),
+            action: { onPick(item.value) },
             onMeasure: onMeasure
         )
-        .id(option.value)
-        .focused($focusedSquare, equals: option.value)
-        .background { frameRecorder(option.value) }
+        .id(item.value)
+        .focused($focusedSquare, equals: item.value)
+        .background { frameRecorder(item.value) }
     }
 
     /// Where this square was drawn, reported to the frames the pointer overlay hit-tests.
@@ -313,33 +364,8 @@ struct KeySelectorGridView: View {
     }
 
     /// The name of the grid content's coordinate space — the one the squares are measured in.
-    private static let contentSpace = "keyselector.grid.content"
+    private static var contentSpace: String { "choicegrid.grid.content" }
 
     /// The name of the scroll view's coordinate space — the one the pointer is reported in.
-    private static let viewportSpace = "keyselector.grid.viewport"
-}
-
-// MARK: - Previews
-
-#Preview("Grid") {
-    KeySelectorGridView(
-        grid: KeySelectorGrid(
-            sections: KeySelectorModel(
-                editor: .hidUsage(keyboardMax: 0xE7, consumerMax: 0x29C),
-                usageEncoding: .bare,
-                modifierDisplay: .macOS
-            ).sections,
-            columns: 12
-        ),
-        squareSide: KeySelectorGridMetrics.squareSide(fitting: 784, columns: 12),
-        current: 0x04,
-        cursor: nil,
-        hovered: nil,
-        onPointer: { _ in },
-        onFocus: { _ in },
-        onPick: { _ in }
-    )
-    .padding(18)
-    .frame(width: 820, height: 620)
-    .temperTheme()
+    private static var viewportSpace: String { "choicegrid.grid.viewport" }
 }

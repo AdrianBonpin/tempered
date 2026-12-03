@@ -225,10 +225,11 @@ struct KeySelectorSheet: View {
             switch model.mode {
             case .list:
                 grid
-                explanationLine
+                ChoiceGridDetailLine(detail: detail, identifier: "keyselector.detail")
             case .keyboard:
                 KeySelectorKeyboardView(
                     model: model,
+                    parameterName: name,
                     current: current,
                     cursor: cursor,
                     onPick: { pick($0) }
@@ -302,12 +303,19 @@ struct KeySelectorSheet: View {
                 if model.isEmpty {
                     noMatch
                 } else {
-                    KeySelectorGridView(
-                        grid: KeySelectorGrid(sections: model.sections, columns: columns),
+                    ChoiceGridView(
+                        grid: KeySelectorGrid(sections: model.sections, columns: columns).content,
                         squareSide: side,
+                        parameterName: name,
+                        gridLabel: "Keycode grid",
                         current: current,
                         cursor: cursor,
                         hovered: hovered,
+                        identifiers: ChoiceGridIdentifiers(
+                            grid: "keyselector.grid",
+                            group: { "keyselector.group.\($0)" },
+                            square: { "keyselector.option.\($0.identifier)" }
+                        ),
                         onPointer: { hovered = $0 },
                         onFocus: { focused = $0 },
                         onPick: { pick($0) }
@@ -321,45 +329,17 @@ struct KeySelectorSheet: View {
 
     // MARK: - The explanation line
 
-    /// Which square the line is describing, and the words it draws: the pointer first, then
-    /// keyboard focus, then the arrow cursor, and the binding when nothing has claimed the
-    /// line. Four states, one height.
-    private var explanation: (label: String, text: String) {
-        if let hovered, let option = model.option(for: hovered) {
-            return ("HOVER", option.explanation)
-        }
-        if let focused, let option = model.option(for: focused) {
-            return ("FOCUS", option.explanation)
-        }
-        if let cursor, let option = model.option(for: cursor) {
-            return ("CURSOR", option.explanation)
-        }
-        return ("CURRENT", model.restingExplanation(for: current))
-    }
-
-    /// The line under the grid: the primary explanation affordance, with `.help()` on each
-    /// square as the supplement rather than the other way round.
-    ///
-    /// Its height is fixed and its text is one line with a tail truncation, so the line can
-    /// never push the grid around when a person moves the pointer across it.
-    private var explanationLine: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(explanation.label)
-                .temperMicro()
-                .tracking(0.6)
-                .foregroundStyle(theme.color(.accentMuted))
-                .frame(width: 58, alignment: .leading)
-
-            Text(explanation.text)
-                .temperCaption()
-                .foregroundStyle(theme.color(.text))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .accessibilityIdentifier("keyselector.detail")
-
-            Spacer(minLength: 0)
-        }
-        .frame(height: 16)
+    /// What the line under the grid says: the pointer first, then keyboard focus, then the
+    /// arrow cursor, and the binding when nothing has claimed the line. Four states, one
+    /// height — resolved by `ChoiceGrid` so both grids answer the same way.
+    private var detail: ChoiceGridDetail {
+        KeySelectorGrid(sections: model.sections, columns: columns)
+            .detail(
+                hovered: hovered,
+                focused: focused,
+                cursor: cursor,
+                resting: model.restingExplanation(for: current)
+            )
     }
 
     // MARK: - Header

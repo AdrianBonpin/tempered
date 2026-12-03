@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The pointer over the Key Selector's grid, tracked by AppKit rather than by SwiftUI's
+/// The pointer over the choice grid, tracked by AppKit rather than by SwiftUI's
 /// `.onHover`.
 ///
 /// ## Why this is not `.onHover`
@@ -15,7 +15,7 @@ import SwiftUI
 /// loss is SwiftUI's hover machinery, not the pointer. `.onContinuousHover`, a grid rebuild
 /// (`.id`), and `acceptsMouseMovedEvents` were each tried and none of them restored it.
 ///
-/// The explanation line is the Key Selector's primary affordance, and the case where it
+/// The explanation line is the grid's primary affordance, and the case where it
 /// matters most is exactly the one that broke: search for a keycode, then read what the
 /// squares mean. So the pointer is tracked where the events are — a plain `NSView` with a
 /// local monitor for mouse moves — and the sheet is told which square is under it.
@@ -32,10 +32,10 @@ import SwiftUI
 /// outlive the pointer being over the grid.
 ///
 /// Its own coordinate space is flipped (top-left origin, y down) so it speaks SwiftUI's, and
-/// the squares' frames are measured in the content's space: `KeySelectorGridView` reports
+/// the squares' frames are measured in the content's space: `ChoiceGridView` reports
 /// where the content sits inside the viewport (the scroll offset, by another name) and
 /// subtracts it, which is what keeps a scrolled grid naming the square the pointer is over.
-struct KeySelectorPointerOverlay: NSViewRepresentable {
+struct ChoiceGridPointerOverlay: NSViewRepresentable {
     /// Which square is at a point in this view's coordinate space (top-left origin, y down,
     /// the grid content's own space), or `nil` for a gap between squares.
     let squareAt: (CGPoint) -> UInt32?
@@ -60,7 +60,7 @@ struct KeySelectorPointerOverlay: NSViewRepresentable {
     }
 }
 
-/// The `NSView` behind `KeySelectorPointerOverlay`: a monitor for mouse moves plus a tracking
+/// The `NSView` behind `ChoiceGridPointerOverlay`: a monitor for mouse moves plus a tracking
 /// area for entering and leaving, and no drawing at all.
 final class PointerTrackingView: NSView {
     var squareAt: ((CGPoint) -> UInt32?)?
@@ -78,6 +78,13 @@ final class PointerTrackingView: NSView {
     override var isFlipped: Bool { true }
 
     /// The overlay is invisible and must never stand between the pointer and a square.
+    ///
+    /// Both grids' squares are buttons drawn underneath this view, so a `hitTest` that
+    /// answered with `self` (or with a subview) would swallow the click that was meant for
+    /// the square, and a grid whose every square is unclickable is the whole affordance
+    /// gone. It is `nil` unconditionally, and `PointerTrackingHitTestTests` pins it:
+    /// `NSView`'s default would otherwise inherit the view's own frame as a hit target, and
+    /// a later refactor could give it one without anything failing.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func viewDidMoveToWindow() {
@@ -145,7 +152,7 @@ final class PointerTrackingView: NSView {
 /// has no frame and cannot be reported: it is not on screen, so the pointer cannot be over
 /// it.
 @MainActor
-final class KeySelectorSquareFrames {
+final class ChoiceGridSquareFrames {
     private var frames: [UInt32: CGRect] = [:]
 
     func record(_ frame: CGRect, for value: UInt32) {

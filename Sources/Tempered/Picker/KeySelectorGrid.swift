@@ -1,55 +1,22 @@
 import Foundation
 
-/// Which way an arrow key moves the Key Selector's cursor over the grid of squares.
-///
-/// A direction rather than a delta because the grid is not a list: ↓ moves to the square
-/// *below* (same column) and holds at the last row, while ←/→ move in reading order and
-/// hold at the ends. `KeySelectorGrid` is the only place that arithmetic lives, so the
-/// sheet's key handler is three lines and a test can drive the movement without a window.
-enum KeySelectorGridDirection: Sendable, Equatable {
-    case up
-    case down
-    case left
-    case right
-}
-
 /// The Key Selector's **List** view laid out as a grid of keycap squares: the catalogue's
 /// headings, each with its rows of squares, and the arithmetic that moves the cursor
 /// through them.
 ///
-/// Pure data — the same relationship `KeySelectorKeyboardLayout` has to its drawn board.
-/// It holds no view state and draws nothing: it is what a test can ask "which square is
-/// below this one?" and "how many squares fit this width?" without a window, which is the
-/// only way the cursor's movement can be pinned. The view supplies the one number this
-/// cannot know (`columns`, from the sheet's width) and renders what it is given.
-///
-/// ## Why sections become rows here
-///
-/// The model's `sections` are the catalogue's groups with their matching options, and the
-/// sheet draws each group under its own heading. A heading costs a row, so a group's last
-/// row can be short: with eight columns, a group of ten squares is one full row and one of
-/// two, and the square *below* the second of the two is the next group's second square —
-/// not the tenth square of the flattened list. Chunking the options into rows per section
-/// is what makes ↓ land where a person sees it land; arithmetic over a flat array would
-/// drift by one row per short group, which is how a cursor ends up under a square that is
-/// not under it.
+/// The grid itself is `ChoiceGrid` — the same arrangement, squares, cursor arithmetic and
+/// detail-line resolution a behaviour parameter's enumeration uses, because a keycap and a
+/// firmware command are the same *square* whatever their words mean. What is left here is
+/// the one thing the shared grid cannot know: which catalogue **group** each row belongs to,
+/// so a test can say "these are the Letters" and the view can print the heading the
+/// catalogue gives it. The Key Selector's behaviour is unchanged by that move, and its tests
+/// (`KeySelectorGridTests`, `KeySelectorGridLayoutTests`) hold it to the same rows, the same
+/// cursor and the same square sizes it had before.
 struct KeySelectorGrid: Equatable, Sendable {
-    /// One drawn row of squares.
-    struct Row: Identifiable, Equatable, Sendable {
-        /// The row's place in the whole grid, in reading order — unique across sections,
-        /// which is what a `ForEach` needs because two groups' first rows are both row 0
-        /// of their own section.
-        let id: Int
-
-        /// The squares in this row, left to right. Only the grid's last row and each
-        /// group's last row can be short.
-        let options: [KeySelectorOption]
-    }
-
     /// One heading, and the rows filed under it.
     struct Section: Identifiable, Equatable, Sendable {
         let group: KeycodeCatalogue.Group
-        let rows: [Row]
+        let rows: [ChoiceGrid<KeySelectorOption>.Row]
 
         var id: String { group.rawValue }
         var title: String { group.title }
@@ -58,87 +25,63 @@ struct KeySelectorGrid: Equatable, Sendable {
         var options: [KeySelectorOption] { rows.flatMap(\.options) }
     }
 
+    /// The arrangement the shared grid draws.
+    let content: ChoiceGrid<KeySelectorOption>
+
+    /// The catalogue group each section came from, in the same order as `content.sections`.
+    private let groups: [KeycodeCatalogue.Group]
+
+    init(sections: [KeySelectorSection], columns: Int) {
+        content = ChoiceGrid(
+            sections: sections.map { choice in
+                (id: choice.id, title: choice.title, options: choice.options)
+            },
+            columns: columns
+        )
+        groups = sections.map(\.group)
+    }
+
     /// How many squares a row holds at the width the sheet currently is
     /// (`KeySelectorGridMetrics.columns(fitting:)`).
-    let columns: Int
+    var columns: Int { content.columns }
 
     /// The headings, in the catalogue's order, with no empty one — exactly the model's
     /// `sections`, chunked.
-    let sections: [Section]
-
-    init(sections: [KeySelectorSection], columns: Int) {
-        let columns = max(1, columns)
-        var nextRow = 0
-        self.columns = columns
-        self.sections = sections.map { section in
-            var rows: [Row] = []
-            var start = section.options.startIndex
-            while start < section.options.endIndex {
-                let end = min(start + columns, section.options.endIndex)
-                rows.append(Row(id: nextRow, options: Array(section.options[start..<end])))
-                nextRow += 1
-                start = end
-            }
-            return Section(group: section.group, rows: rows)
+    var sections: [Section] {
+        zip(groups, content.sections).map { group, section in
+            Section(group: group, rows: section.rows)
         }
     }
 
     /// Every row of every section, in reading order — the list ↓/←/→ walk.
-    var rows: [[KeySelectorOption]] { sections.flatMap { $0.rows.map(\.options) } }
+    var rows: [[KeySelectorOption]] { content.rows }
 
     /// Every square, in reading order. Equal to `KeySelectorModel.matches` for the same
     /// search: the grid is the list, arranged.
-    var options: [KeySelectorOption] { sections.flatMap(\.options) }
+    var options: [KeySelectorOption] { content.options }
 
     /// Where the cursor goes from `cursor` — or where the first arrow lands, when nothing
-    /// has moved it yet.
-    ///
-    /// The ends **hold** rather than wrapping, as the list's did: a ↓ at the bottom of the
-    /// grid stays put instead of jumping to the top, because a cursor that teleports picks
-    /// the wrong key for anyone holding the arrow down. A `nil` cursor lands on the first
-    /// square for ↓/→ and the last for ↑/←, so the first arrow key is always a visible
-    /// move rather than a no-op.
-    func value(moving direction: KeySelectorGridDirection, from cursor: UInt32?) -> UInt32? {
-        let rows = self.rows
-        guard let first = rows.first?.first else { return nil }
-        guard let cursor, let position = position(of: cursor) else {
-            switch direction {
-            case .up, .left: return rows.last?.last?.value
-            case .down, .right: return first.value
-            }
-        }
-
-        switch direction {
-        case .left, .right:
-            // Reading order, which crosses a heading the way reading does.
-            let ordered = rows.flatMap { $0 }
-            guard let index = ordered.firstIndex(where: { $0.value == position.value }) else {
-                return position.value
-            }
-            let next = index + (direction == .right ? 1 : -1)
-            // The ends hold rather than wrap.
-            guard ordered.indices.contains(next) else { return position.value }
-            return ordered[next].value
-        case .up, .down:
-            let target = position.row + (direction == .down ? 1 : -1)
-            guard rows.indices.contains(target) else { return position.value }
-            // A short row (a group's last, or the grid's) has no square in the cursor's
-            // column: the square under that column is the row's last, as it looks.
-            let row = rows[target]
-            return row[min(position.column, row.count - 1)].value
-        }
+    /// has moved it yet. `ChoiceGrid`'s arithmetic, which is the same for both grids.
+    func value(moving direction: ChoiceGridDirection, from cursor: UInt32?) -> UInt32? {
+        content.value(moving: direction, from: cursor)
     }
 
-    /// Where one square is, as a row and a column in the whole grid.
-    private func position(of value: UInt32) -> (row: Int, column: Int, value: UInt32)? {
-        for (rowIndex, row) in rows.enumerated() {
-            if let column = row.firstIndex(where: { $0.value == value }) {
-                return (rowIndex, column, value)
-            }
-        }
-        return nil
+    /// What the line under the grid says: the pointer, then focus, then the cursor, then the
+    /// binding's resting explanation.
+    func detail(
+        hovered: UInt32?,
+        focused: UInt32?,
+        cursor: UInt32?,
+        resting: String
+    ) -> ChoiceGridDetail {
+        content.detail(hovered: hovered, focused: focused, cursor: cursor, resting: resting)
     }
 }
+
+/// The Key Selector's arrow directions are the shared grid's: the sheet imports one name,
+/// and a test that drives `KeySelectorGrid.value(moving:from:)` never has to know the key
+/// selector is not the only grid in the app.
+typealias KeySelectorGridDirection = ChoiceGridDirection
 
 /// The grid's one set of numbers: how wide a square is, how many fit the sheet, and how
 /// big the sheet itself is per view mode.

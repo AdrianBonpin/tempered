@@ -45,14 +45,14 @@ final class OnboardingTests: XCTestCase {
 
     // MARK: - The step machine
 
-    /// A first run starts at Welcome, is not complete, and has written nothing.
+    /// A first run starts at Welcome, has recorded nothing, and presents nothing on its own:
+    /// the launch asks, and `presentOnFirstRun` is what answers.
     func testAFirstRunStartsAtWelcomeWithNothingRecorded() {
         let store = InMemoryPreferenceStore()
         let model = model(store: store)
 
         XCTAssertEqual(model.step, .welcome)
         XCTAssertFalse(model.hasCompleted)
-        XCTAssertNil(store.string(forKey: OnboardingModel.stepKey))
         XCTAssertNil(store.string(forKey: OnboardingModel.completedKey))
         XCTAssertFalse(model.isPresented, "the model alone does not present anything")
     }
@@ -82,9 +82,10 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(model.step, .welcome)
     }
 
-    /// The last step's primary action (Done) finishes the flow instead of walking off the
-    /// end: the completion flag is written and the index returns to the start.
-    func testAdvancingPastReadyFinishesTheFlow() {
+    /// The last step's primary action (Done) closes the flow instead of walking off the end.
+    /// Nothing is written there: the show was recorded when the flow appeared, so closing is
+    /// not what records it and cannot be what forgets it.
+    func testAdvancingPastReadyClosesTheFlow() {
         let store = InMemoryPreferenceStore()
         let model = model(store: store)
 
@@ -95,69 +96,94 @@ final class OnboardingTests: XCTestCase {
 
         model.advance()
 
-        XCTAssertTrue(model.hasCompleted)
         XCTAssertFalse(model.isPresented)
         XCTAssertEqual(model.step, .welcome)
-        XCTAssertEqual(store.string(forKey: OnboardingModel.completedKey), OnboardingModel.completedValue)
+        XCTAssertNil(store.string(forKey: OnboardingModel.completedKey), "closing is not what records the show")
     }
 
-    /// Skip finishes from any step, records the completion, and grants nothing.
-    func testSkipRecordsCompletionFromAnyStep() {
+    // MARK: - At most once per install
+
+    /// **The rule.** The show is written when the flow is *presented*, so what the store holds
+    /// means "this install has shown the flow", not "this person finished it".
+    func testPresentingTheFlowRecordsItImmediately() {
         let store = InMemoryPreferenceStore()
-        let access = FakeInputMonitoringAccess(current: .notDetermined)
-        let model = model(store: store, access: access)
-        model.advance()
+        let model = model(store: store)
 
-        model.finish()
+        XCTAssertTrue(model.presentOnFirstRun())
 
+        XCTAssertTrue(model.isPresented)
         XCTAssertTrue(model.hasCompleted)
-        XCTAssertEqual(store.string(forKey: OnboardingModel.completedKey), "true")
-        XCTAssertEqual(access.requestCalls, 0, "leaving the flow is not a consent decision")
+        XCTAssertEqual(store.string(forKey: OnboardingModel.completedKey), OnboardingModel.completedValue)
+        XCTAssertEqual(model.step, .welcome, "presenting does not move the flow")
     }
 
-    /// **The relaunch case.** The step index is persisted as it changes, so quitting on
-    /// step 2 and reopening resumes on step 2 — which is exactly what macOS forces when a
-    /// consent is granted mid-flow.
-    func testTheStepIndexSurvivesARelaunch() {
+    /// A second model over the same store *is* the next launch: it presents nothing, and
+    /// writes nothing further.
+    func testASecondLaunchPresentsNothing() {
+        let store = InMemoryPreferenceStore()
+        XCTAssertTrue(model(store: store).presentOnFirstRun())
+
+        let nextLaunch = model(store: store)
+
+        XCTAssertTrue(nextLaunch.hasCompleted)
+        XCTAssertFalse(nextLaunch.presentOnFirstRun(), "the flow is shown once per install")
+        XCTAssertFalse(nextLaunch.isPresented)
+    }
+
+    /// **The nag this rule exists to prevent.** Quitting on step 2 — or a relaunch in the
+    /// middle of the flow — is not a reason to meet the flow again, and it does not resume
+    /// where it left off either: the next launch is simply onboarded. Nothing about a step is
+    /// persisted, so there is no index for a relaunch to read.
+    func testQuittingMidFlowNeverBringsTheFlowBack() {
         let store = InMemoryPreferenceStore()
         let first = model(store: store)
+        first.presentOnFirstRun()
         first.advance()
         XCTAssertEqual(first.step, .inputMonitoring)
-
-        let relaunched = model(store: store)
-
-        XCTAssertEqual(relaunched.step, .inputMonitoring)
-        XCTAssertFalse(relaunched.hasCompleted)
-    }
-
-    /// A stored value this build cannot read — a future step, a hand-edited preference —
-    /// reads as Welcome, not as a crash or a blank sheet.
-    func testAnUnreadableStoredStepReadsAsWelcome() {
-        for stored in [nil, "", "-1", "3", "later", "1.5"] as [String?] {
-            XCTAssertEqual(OnboardingStep(persisted: stored), .welcome, "stored: \(stored ?? "nil")")
-        }
-        XCTAssertEqual(OnboardingStep(persisted: "1"), .inputMonitoring)
-        XCTAssertEqual(OnboardingStep(persisted: "2"), .ready)
-    }
-
-    /// A completed flow is remembered by whichever route ended it: the next model over the
-    /// same store knows, so the flow never reappears on its own.
-    func testAFinishedFlowIsRemembered() {
-        let store = InMemoryPreferenceStore()
-        let first = model(store: store)
-        first.advance()
-        first.finish()
+        // No finish and no skip: the app is quit here.
 
         let relaunched = model(store: store)
 
         XCTAssertTrue(relaunched.hasCompleted)
-        XCTAssertEqual(relaunched.step, .welcome)
+        XCTAssertFalse(relaunched.presentOnFirstRun())
+        XCTAssertEqual(relaunched.step, .welcome, "nothing resumes across launches")
+        XCTAssertFalse(relaunched.isPresented)
     }
 
-    /// Reopening from Settings starts at Welcome, presents the flow, and does not clear or
-    /// change the completion it was already given.
+    /// Every route out of the flow — Skip from any step, Escape (the same `finish`), Ready's
+    /// Done — takes it off screen, leaves the recorded show where it was, and grants nothing.
+    func testEveryRouteOutClosesTheFlowAndGrantsNothing() {
+        let access = FakeInputMonitoringAccess(current: .notDetermined)
+
+        for step in OnboardingStep.allCases {
+            let store = InMemoryPreferenceStore()
+            let model = model(store: store, access: access)
+            model.presentOnFirstRun()
+            while model.step != step { model.advance() }
+
+            model.finish()
+
+            XCTAssertFalse(model.isPresented, "finish closes the flow from \(step)")
+            XCTAssertTrue(model.hasCompleted)
+            XCTAssertEqual(store.string(forKey: OnboardingModel.completedKey), OnboardingModel.completedValue)
+        }
+
+        XCTAssertEqual(access.requestCalls, 0, "leaving the flow is not a consent decision")
+
+        // The sheet's own dismissal is the same outcome — and never a second write.
+        let store = InMemoryPreferenceStore()
+        let dismissed = model(store: store)
+        dismissed.presentOnFirstRun()
+        dismissed.dismissed()
+
+        XCTAssertFalse(dismissed.isPresented)
+        XCTAssertEqual(store.string(forKey: OnboardingModel.completedKey), OnboardingModel.completedValue)
+    }
+
+    /// Reopening from Settings presents the flow at Welcome, keeps the completion, and closing
+    /// it leaves the app exactly as onboarded as it found it.
     func testReopeningStartsAtWelcomeAndKeepsTheCompletion() {
-        let store = InMemoryPreferenceStore(["onboarding.completed": "true", "onboarding.step": "2"])
+        let store = InMemoryPreferenceStore([OnboardingModel.completedKey: OnboardingModel.completedValue])
         let model = model(store: store)
 
         model.present()
@@ -165,7 +191,16 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(model.isPresented)
         XCTAssertEqual(model.step, .welcome)
         XCTAssertTrue(model.hasCompleted)
-        XCTAssertEqual(store.string(forKey: OnboardingModel.completedKey), "true")
+        XCTAssertEqual(store.string(forKey: OnboardingModel.completedKey), OnboardingModel.completedValue)
+
+        model.finish()
+
+        XCTAssertFalse(model.isPresented)
+        XCTAssertEqual(
+            store.string(forKey: OnboardingModel.completedKey),
+            OnboardingModel.completedValue,
+            "closing a reopened flow leaves the install onboarded"
+        )
     }
 
     // MARK: - The permission card
@@ -258,7 +293,7 @@ final class OnboardingTests: XCTestCase {
     func testTheOnboardingArgumentsDecideWhetherTheFlowAppears() {
         let requested = OnboardingModel.forLaunch(arguments: ["Tempered", UITestLaunch.onboardingArgument])
         XCTAssertTrue(requested.isPresented)
-        XCTAssertFalse(requested.hasCompleted)
+        XCTAssertTrue(requested.hasCompleted, "the launch records the show as it presents it")
 
         let demo = OnboardingModel.forLaunch(
             arguments: ["Tempered", UITestLaunch.demoArgument, DemoDeviceOption.temper.id]

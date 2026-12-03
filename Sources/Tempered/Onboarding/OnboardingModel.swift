@@ -2,21 +2,23 @@ import Foundation
 import Observation
 
 /// The first-run flow's state machine: which step is on screen, whether the flow has
-/// been finished, and the live Input Monitoring consent its permission step shows.
+/// been shown, and the live Input Monitoring consent its permission step shows.
 ///
 /// It is a plain `@Observable` model over an injected `PreferenceStore`, for the same
-/// reason `TemperedSettings` is: the step index survives a relaunch (macOS relaunches the
-/// app when Input Monitoring is granted mid-flow), and a test that proves it must not
-/// touch this Mac's preferences. The store is the *only* persisted state besides the
-/// completion flag, and both keys are spelled out because the key is the persisted
-/// contract a person can remove with `defaults delete`.
+/// reason `TemperedSettings` is: a test that proves the flow must not touch this Mac's
+/// preferences. There is exactly **one** persisted key — the flag saying the flow has been
+/// shown — and it is spelled out here because it is the persisted contract a person can
+/// remove with `defaults delete`.
 ///
 /// ## What it is
 ///
 /// A screen, not a gate (ADR 0006):
 ///
-/// - it appears once, and after Skip, Ready or Escape it records that it has been shown;
-/// - it is re-openable from Settings, where the same model starts at Welcome again;
+/// - it appears **at most once per install**: the flag is written when the flow is
+///   *presented*, not when it is dismissed, so every way out (Skip, Escape, Ready's action,
+///   or quitting the app mid-flow) ends it for good and no launch resumes it;
+/// - it is re-openable from Settings, where the same model starts at Welcome again and the
+///   completion is neither cleared nor rewritten;
 /// - nothing in the app is blocked by it, and leaving it never grants or denies anything
 ///   except by the one button on the permission card.
 ///
@@ -30,12 +32,11 @@ import Observation
 @MainActor
 @Observable
 final class OnboardingModel {
-    /// The key recording that the flow has been finished or skipped. A person can see the
-    /// flow again with `defaults delete com.adrianbonpin.tempered onboarding.completed`.
+    /// The key recording that the flow has been **shown**. Written the moment it is
+    /// presented, which is what makes it appear at most once per install. A person can see
+    /// the flow again with `defaults delete com.adrianbonpin.tempered onboarding.completed`
+    /// or, without leaving the app, from Settings › Permissions › Open Setup.
     static let completedKey = "onboarding.completed"
-
-    /// The key holding the step index, so a relaunch mid-flow resumes on the same step.
-    static let stepKey = "onboarding.step"
 
     /// The UI-test suite used by `--ui-test-onboarding`, cleared as that launch starts.
     /// A flow that completes in a test must not record that on the Mac running it.
@@ -48,11 +49,13 @@ final class OnboardingModel {
     private let store: any PreferenceStore
     private let accessChecker: any InputMonitoringAccessChecking
 
-    /// The step on screen.
+    /// The step on screen. It starts at Welcome on every presentation and is *not*
+    /// persisted: the flow never resumes across launches, so there is no stored index for a
+    /// relaunch to read.
     private(set) var step: OnboardingStep
 
-    /// Whether the flow has been finished or skipped — the flag that keeps it from
-    /// reappearing on its own.
+    /// Whether the flow has been shown — the flag that keeps it from reappearing on its own.
+    /// It is written at presentation, so "shown" is what it means, not "finished".
     private(set) var hasCompleted: Bool
 
     /// Whether the flow is on screen. The two hosts (`RootView` for the first run,
@@ -69,7 +72,7 @@ final class OnboardingModel {
     ) {
         self.store = store
         self.accessChecker = accessChecker
-        step = OnboardingStep(persisted: store.string(forKey: Self.stepKey))
+        step = .welcome
         hasCompleted = store.string(forKey: Self.completedKey) == Self.completedValue
     }
 
@@ -130,50 +133,61 @@ final class OnboardingModel {
             return
         }
         step = next
-        persistStep()
     }
 
     /// One step back, clamped at Welcome.
     func back() {
         guard let previous = OnboardingStep(rawValue: step.rawValue - 1) else { return }
         step = previous
-        persistStep()
     }
 
-    /// Ends the flow: Skip, Escape, or the last step's Done. Records that it has been shown
-    /// so it never appears on its own again.
-    func finish() {
-        markComplete()
-        isPresented = false
-    }
-
-    /// The sheet's `onDismiss`: a dismissal by any route is still a finished flow. Kept
-    /// separate from `finish()` so an already-recorded completion is not rewritten.
-    func dismissed() {
-        if !hasCompleted { markComplete() }
-        isPresented = false
-    }
-
-    /// Re-opens the flow from Settings at Welcome. The completion flag is untouched — the
-    /// flow was already finished — but the step index starts over so the way back is the
-    /// whole explanation, not the screen the person happened to leave.
-    func present() {
-        step = .welcome
-        persistStep()
-        isPresented = true
-    }
-
-    // MARK: - Persistence
-
-    private func persistStep() {
-        store.set(String(step.rawValue), forKey: Self.stepKey)
-    }
-
-    private func markComplete() {
+    /// Presents the flow on a launch whose store says it has not been shown, and records
+    /// that it has been — **at this moment**, not when it is dismissed.
+    ///
+    /// That ordering is the whole "at most once per install" rule: a person who quits on
+    /// step 2, or whose Mac restarts mid-flow, has still seen it, and the next launch does
+    /// not show it again. It returns whether it presented anything, which is what the
+    /// launch reads; a store that already recorded the show is left alone.
+    @discardableResult
+    func presentOnFirstRun() -> Bool {
+        guard !hasCompleted else { return false }
         hasCompleted = true
         store.set(Self.completedValue, forKey: Self.completedKey)
+        isPresented = true
+        return true
+    }
+
+    /// Ends the flow: Skip, Escape, or the last step's Done. Nothing is recorded here — it
+    /// was recorded when the flow was presented — so any exit from any step, at any time, is
+    /// the same exit as far as the flag is concerned.
+    func finish() {
+        close()
+    }
+
+    /// The sheet's `onDismiss`: the flow left the screen by some route of its own. Kept
+    /// separate from `finish()` because a dismissal SwiftUI performs is not a grant, a
+    /// denial, a completion or a Skip, and this must never write the flag a second time.
+    func dismissed() {
+        close()
+    }
+
+    /// Takes the flow off screen and puts it back at the start, so the next presentation —
+    /// from Settings, or on an install whose flag was removed — never opens on the step the
+    /// last one happened to end on.
+    private func close() {
+        isPresented = false
         step = .welcome
-        persistStep()
+    }
+
+    /// Re-opens the flow from Settings, at Welcome.
+    ///
+    /// The way back is deliberate, and it must leave the app exactly as onboarded as it
+    /// found it: the completion flag is neither cleared nor rewritten, and the step index
+    /// starts over so the return trip is the whole explanation rather than the screen the
+    /// person happened to leave.
+    func present() {
+        step = .welcome
+        isPresented = true
     }
 
     // MARK: - The launches
@@ -186,7 +200,12 @@ final class OnboardingModel {
     /// (`--ui-test-onboarding`).
     static func forLaunch(arguments: [String] = ProcessInfo.processInfo.arguments) -> OnboardingModel {
         let model = OnboardingModel(store: launchStore(arguments: arguments))
-        model.isPresented = !UITestLaunch.suppressesOnboarding(arguments: arguments) && !model.hasCompleted
+        // A launch that suppressed the flow (Demo Mode, or the explicit skip flag) must not
+        // record a show it never made: a UI test would otherwise consume the first run of the
+        // Mac it runs on.
+        if !UITestLaunch.suppressesOnboarding(arguments: arguments) {
+            model.presentOnFirstRun()
+        }
         return model
     }
 

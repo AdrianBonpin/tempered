@@ -9,8 +9,14 @@ report the dead end — not help someone out of it.
 
 **Design reference:** Vorssaint's onboarding (fixed sheet, scrollable content over a pinned
 navigation bar, capsule page dots, per-step header tile, permission cards with a live status pill,
-persisted step index, re-enterable from Settings). Tempered keeps its own visual language and
-vocabulary; see the ticket for which of those decisions were adopted and why.
+re-enterable from Settings). Tempered keeps its own visual language and vocabulary; see the ticket
+for which of those decisions were adopted and why.
+
+**One decision changed after the owner used it on hardware:** the flow is shown **at most once per
+install**, and records that it has been shown when it *presents* rather than when it is dismissed.
+The persisted step index was dropped with it — nothing about a step is stored — because the two
+together let an interrupted flow greet a person again on every launch. See the ticket's
+"Once, and only once" section.
 
 ## Governing documents
 

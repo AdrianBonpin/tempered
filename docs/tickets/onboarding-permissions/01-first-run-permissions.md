@@ -25,7 +25,7 @@ because each one is there for a reason it earned:
 | Vorssaint's decision | Why it exists | What Tempered does |
 | --- | --- | --- |
 | Fixed window, **content in a `ScrollView`**, nav bar pinned outside it | a step taller than the window would otherwise clip the nav bar and look stuck | same: a fixed frame, content scrolls, nav bar never moves |
-| **Step index persisted** (`@AppStorage`) | macOS *relaunches the app* when Screen Recording is granted mid-flow; the flow must resume | same, and it matters more here: granting Input Monitoring needs a relaunch before it takes effect |
+| **Step index persisted** (`@AppStorage`) | Vorssaint resumes a flow interrupted by the relaunch macOS performs when Screen Recording is granted mid-flow | **not adopted** (changed after the owner used the shipped flow): a persisted index plus a completion written at dismissal means an interrupted flow greets the person on every launch. The show is recorded when the flow *presents*, and nothing about a step is stored (see "Once, and only once") |
 | Nav bar = Back · **capsule page dots** (current widens in the accent) · primary button (`.defaultAction`, `.borderedProminent`) | tells you where you are in one glance without a numbered list | same, three steps |
 | Steps are **data** (`enum OnboardingStep` + array) | the flow is a state machine, testable without a view | same |
 | Each step headed by a **tile + title + subtitle** (56 pt tile, 19 pt bold title, 12 pt secondary subtitle) | one consistent anchor per screen | same, with Tempered's tokens |
@@ -48,9 +48,34 @@ theatre.
    (everything else still works; the test says so instead). Buttons: **Grant** when the state
    allows a request, **Open System Settings** when denied, nothing when granted. A restart note
    appears once it is granted.
-3. **Ready** — one line, and the two things the connect screen offers: *Connect a keyboard* and
-   *Try Demo Mode*, either of which closes the flow and lands on the connect screen. Skipping
-   lands there too.
+3. **Ready** — a summary of what is true at that moment (the live Input Monitoring state from the
+   same `InputMonitoringConsent` the permission step draws, and whether a keyboard is connected),
+   then three "what next" rows with SF Symbols — *Edit a keymap*, *Explore the editor in Demo Mode*,
+   *Open the Keyboard Test* (which needs the permission) — and then the step's ending, the two
+   things the connect screen offers: *Connect a keyboard* and *Try Demo Mode*, either of which
+   closes the flow and lands on the connect screen. Skipping lands there too.
+
+## Once, and only once
+
+Decided after the flow had been used on hardware. The first build recorded completion when the flow
+was **finished or skipped**, and persisted the step index so an interrupted flow resumed. Together
+those nagged: someone who quit on step 2, or whose app relaunched mid-flow, met the flow again on
+every launch until they finished it.
+
+The rule now:
+
+- the flow appears **at most once per install**, and the flag is written the moment it is
+  **presented** — every exit (Skip, Escape, Ready's action, quitting the app mid-flow) is final;
+- **nothing about a step is persisted**, so a relaunch cannot resume or reopen the flow. The
+  in-session step machine (Back and Continue within one presentation) is unchanged;
+- the only way back is **deliberate**: Settings › Permissions › *Open Setup*, and the Keyboard
+  Test's own in-context consent card. Neither clears the flag, so closing a reopened flow leaves the
+  app as onboarded as it found it.
+
+`OnboardingTests` pins each clause: presented-once records immediately, a second model over the same
+store presents nothing, quitting mid-flow (or a mid-flow relaunch) never brings it back, every exit
+closes the flow and grants nothing, and reopening keeps the completion. `--ui-test-onboarding` still
+shows the flow on every run because its suite is cleared as the launch starts.
 
 ## Non-negotiables for this ticket
 
@@ -80,8 +105,9 @@ theatre.
       never reappears on its own, and the recorded flag is persisted outside the checkout.
 - [ ] Every step is skippable: Skip closes the flow, Esc closes the flow, and neither grants nor
       denies anything.
-- [ ] The step index survives a relaunch mid-flow — quit on step 2, reopen, and the flow resumes
-      on step 2 (this is the macOS-relaunches-on-grant case).
+- [ ] **At most once per install.** The show is recorded when the flow is *presented*, so quitting
+      on step 2 (or a relaunch mid-flow, the macOS-relaunches-on-grant case) never brings it back;
+      the next launch is simply onboarded, and no step resumes.
 - [ ] The Input Monitoring step shows the live state, updates within ~2 s of a change made in
       System Settings, offers **Grant** when a request can still be made and **Open System
       Settings** when the state is denied, and says a relaunch may be needed once granted.

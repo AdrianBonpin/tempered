@@ -17,12 +17,13 @@ and a spec disagree, the spec wins.
 | [ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md) | Battery and the Keyboard Test read platform channels, under honest-degradation rules |
 | [ADR 0005](docs/adr/0005-offline-import-consequence-retired.md) | ADR 0003's decision stands; its "offline import" consequence is retired, because the file actions live in a session |
 | [ADR 0006](docs/adr/0006-first-run-permission-onboarding.md) | Input Monitoring is offered once at first run, and the Settings pane gains a Permissions section — without becoming a gate, a second preference or a launch-time ask |
+| [ADR 0007](docs/adr/0007-keyboard-test-capture.md) | The Keyboard Test may capture keys while it is open, under a second (Accessibility) consent, scoped in time rather than by device — never a seized device |
 | [Design tokens](docs/design-tokens.md) | The token table with its gridline sources, the font fallbacks, and the generated app icon |
 | [v1 spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md) | Problem, solution, constraints, testing seams, open questions |
 | [v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md) | Profiles, Settings, battery, the Keyboard Test, and the editor's rough edges |
 | [v1 tickets](docs/tickets/tempered-native-client/README.md) | The v1 build order and per-ticket scope |
 | [v2 tickets](docs/tickets/tempered-v2/README.md) | The v2 build order and per-ticket scope |
-| [Onboarding tickets](docs/tickets/onboarding-permissions/README.md) | The first-run flow and the Settings Permissions section |
+| [Onboarding tickets](docs/tickets/onboarding-permissions/README.md) | The first-run flow, both consents it offers, and the Settings Permissions section |
 
 Naming: the application is **Tempered**. `zmk-studio-native` is a retired working
 title — do not reintroduce it in code, docs, bundles, or commit messages. The

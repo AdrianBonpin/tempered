@@ -1,8 +1,9 @@
 # 01: First-run permissions onboarding
 
-**What to build:** A first-run flow that explains Tempered, offers the one permission it can
-need (**Input Monitoring**), and lands on the connect screen — plus a **Permissions** section in
-Settings that shows the current state and reopens the same flow.
+**What to build:** A first-run flow that explains Tempered, offers the permissions it can
+need (**Input Monitoring**, and **Accessibility** once [ticket 02](02-keyboard-test-capture.md)
+added capture), and lands on the connect screen — plus a **Permissions** section in Settings that
+shows each consent's current state and reopens the same flow.
 
 The design follows **Vorssaint's** onboarding (the owner's reference) for its *shape*; the content
 and visual language are Tempered's.
@@ -26,7 +27,7 @@ because each one is there for a reason it earned:
 | --- | --- | --- |
 | Fixed window, **content in a `ScrollView`**, nav bar pinned outside it | a step taller than the window would otherwise clip the nav bar and look stuck | same: a fixed frame, content scrolls, nav bar never moves |
 | **Step index persisted** (`@AppStorage`) | Vorssaint resumes a flow interrupted by the relaunch macOS performs when Screen Recording is granted mid-flow | **not adopted** (changed after the owner used the shipped flow): a persisted index plus a completion written at dismissal means an interrupted flow greets the person on every launch. The show is recorded when the flow *presents*, and nothing about a step is stored (see "Once, and only once") |
-| Nav bar = Back · **capsule page dots** (current widens in the accent) · primary button (`.defaultAction`, `.borderedProminent`) | tells you where you are in one glance without a numbered list | same, three steps |
+| Nav bar = Back · **capsule page dots** (current widens in the accent) · primary button (`.defaultAction`, `.borderedProminent`) | tells you where you are in one glance without a numbered list | same, four steps |
 | Steps are **data** (`enum OnboardingStep` + array) | the flow is a state machine, testable without a view | same |
 | Each step headed by a **tile + title + subtitle** (56 pt tile, 19 pt bold title, 12 pt secondary subtitle) | one consistent anchor per screen | same, with Tempered's tokens |
 | Permission rows as **cards** with a status pill, an explainer, and *"used by …"* | the person can see what is on and what it is for | same, and *"if you say no"* copy — Tempered's in-context card already has this voice |
@@ -35,25 +36,33 @@ because each one is there for a reason it earned:
 | A restart note where macOS needs one | permission changes may need a relaunch | say so plainly when the grant lands |
 | Re-enterable later from Settings | first-run flows are skipped; the way back must exist | Settings gains a **Permissions** section |
 
-**Three steps, not four.** Vorssaint needs a "purpose" step because it ships 80 selectable
-features; Tempered has one preference and one permission, so a feature-picking step would be
-theatre.
+**Four steps, not more.** Vorssaint needs a "purpose" step because it ships 80 selectable
+features; Tempered has one preference and two permissions, so a feature-picking step would be
+theatre. This ticket shipped three steps, and [ticket 02](02-keyboard-test-capture.md) made it
+four: capture needs a second, separate consent (**Accessibility** beside **Input Monitoring**),
+and each consent is its own step because they are separate decisions with different
+consequences (ADR 0007).
 
 1. **Welcome** — what Tempered is in one sentence (a native macOS client for ZMK Studio: edit
    keymaps, combos and behaviours over Bluetooth or USB), plus three short rows with SF Symbols:
    *Edits land in the keyboard* / *Profiles stay on this Mac* / *Demo Mode needs no keyboard*.
    The hero band carries the app icon and the name.
-2. **Input Monitoring** — the one permission. A card showing the live state (Granted / Not
+2. **Input Monitoring** — the first permission. A card showing the live state (Granted / Not
    granted / Not yet asked), what it powers (the Keyboard Test only), and what happens without it
    (everything else still works; the test says so instead). Buttons: **Grant** when the state
    allows a request, **Open System Settings** when denied, nothing when granted. A restart note
    appears once it is granted.
-3. **Ready** — a summary of what is true at that moment (the live Input Monitoring state from the
-   same `InputMonitoringConsent` the permission step draws, and whether a keyboard is connected),
-   then three "what next" rows with SF Symbols — *Edit a keymap*, *Explore the editor in Demo Mode*,
-   *Open the Keyboard Test* (which needs the permission) — and then the step's ending, the two
-   things the connect screen offers: *Connect a keyboard* and *Try Demo Mode*, either of which
-   closes the flow and lands on the connect screen. Skipping lands there too.
+3. **Accessibility** — the second permission, in the same card and with the same three states,
+   its own request and its own System Settings path ([ticket 02](02-keyboard-test-capture.md)).
+   It is the consent **capture** needs, and the card says so: watching a keyboard is not the same
+   as holding its keys back from the app behind the window.
+4. **Ready** — a summary of what is true at that moment (the live state of **both** consents, from
+   the same `InputMonitoringConsent` and `AccessibilityConsent` their steps drew, and whether a
+   keyboard is connected), then three "what next" rows with SF Symbols — *Edit a keymap*,
+   *Explore the editor in Demo Mode*, *Open the Keyboard Test* (which needs the permissions) —
+   and then the step's ending, the two things the connect screen offers: *Connect a keyboard* and
+   *Try Demo Mode*, either of which closes the flow and lands on the connect screen. Skipping
+   lands there too.
 
 ## Once, and only once
 

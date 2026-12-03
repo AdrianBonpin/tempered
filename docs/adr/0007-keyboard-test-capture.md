@@ -50,7 +50,10 @@ keyboards' keystrokes are swallowed too, and a person who cannot type must be gi
 does not depend on typing — which is why the Stop button is visible and focus loss releases. The
 "no global capture" property is gone, so the risk is documented in the README and stated on the
 surface instead of being assumed away. Two permissions now appear in onboarding and Settings, each
-explained by what it powers and what happens without it.
+explained by what it powers and what happens without it. That last point supersedes the commitment
+in [ADR 0006](0006-first-run-permission-onboarding.md) to a flow of "one permission, three steps":
+the flow is four steps, and ADR 0006's decision — a screen, not a gate, offered once and re-openable
+from Settings — stands unchanged.
 
 **We are committed to** capture staying inside the open test, to the lint guard that keeps device
 seizing absent, and to the honest sentence on the surface. If a future version cannot keep those,

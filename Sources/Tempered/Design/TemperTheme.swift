@@ -311,6 +311,18 @@ extension TemperMotion {
     static func curve() -> Animation {
         .easeOut(duration: duration)
     }
+
+    /// The onboarding flow's one *introduction* curve: a small spring, for the header tile
+    /// settling and the Ready step's seal. The app's state changes stay on `curve()`; this
+    /// exists because a flow introducing itself is not a state change, and a spring is what
+    /// makes a tile settle rather than snap. Restraint still binds it: one beat, once per
+    /// step, and nothing at all when Reduce Motion is on.
+    static func settle() -> Animation {
+        .spring(response: duration * 2, dampingFraction: 0.72)
+    }
+
+    /// The gap between one row's entrance and the next: 40 ms.
+    static let stagger: Double = 0.04
 }
 
 // MARK: - Type helpers

@@ -25,7 +25,6 @@ enum KeySelectorViewMode: String, CaseIterable, Sendable {
 
 /// One row of the Key Selector: a row of the keycode catalogue, and the value
 /// picking it writes in this device's spelling.
-///
 /// The two are not the same number on every keyboard. A page-prefixed device writes
 /// the catalogue's own value (`0x700E3`); the Synthetic Temper writes the flat id
 /// (`0xE3`). Carrying both is what lets the row be *filed and identified* by the
@@ -58,6 +57,11 @@ struct KeySelectorOption: Identifiable, Equatable, Sendable {
     /// two names.
     var id: UInt32 { value }
 
+    /// The value as the UI tests name a square by: `0x04`, `0xE3`, `0x700E8`. The
+    /// keycode's own number, padded to two digits so the keyboard page's first keys read
+    /// as ZMK writes them, so a test that names a square names the value it writes.
+    var identifier: String { String(format: "0x%02X", value) }
+
     /// The catalogue's own value, which the row is filed and identified by.
     var usage: UInt32 { entry.usage }
 
@@ -84,6 +88,48 @@ struct KeySelectorOption: Identifiable, Equatable, Sendable {
     var voiceOverName: String {
         short == plain ? short : "\(short), \(plain)"
     }
+
+    /// The authored explanation for this keycode, when the two spellings above do not
+    /// say what pressing it does (`KeycodeNotes`). `nil` for the keys whose keycap and
+    /// plain name already answer the question — `VOL+` is not improved by a sentence.
+    var note: String? { entry.note }
+
+    /// The one line the sheet draws under the grid when this square is the one being
+    /// explained: **`VOL+ · Volume Up · Media`**, and
+    /// **`KPSPC · Keypad Space · Keypad — the space bar on the numeric keypad`** when
+    /// there is a note.
+    ///
+    /// A row whose two spellings are the same word is named once (`A · Letters`) rather
+    /// than twice: the pair exists to show the keycap and the sentence side by side, and
+    /// `A · A · Letters` says nothing the shorter line does not.
+    var explanation: String {
+        let identity = short == plain
+            ? "\(short) · \(group.title)"
+            : "\(short) · \(plain) · \(group.title)"
+        guard let note else { return identity }
+        return "\(identity) — \(note)"
+    }
+
+    /// What activating this square does, and — when it has one — what the key means, so
+    /// the explanation is not only a line of text under the grid that VoiceOver skips
+    /// over. The note is the same sentence the detail line draws.
+    ///
+    /// The **parameter's own name** is part of the sentence, and it is the caller's because
+    /// only the caller knows it: the squares are shared, and `Writes A` alone lost the fact
+    /// that the write goes to `Key Press` (or `Modifiers`, or `Hold`) — the one thing the
+    /// hint was for.
+    func actionHint(parameter: String) -> String {
+        guard let note else { return "Writes \(plain) to \(parameter)" }
+        return "Writes \(plain) to \(parameter) — \(note)"
+    }
+}
+
+// MARK: - One square of the shared choice grid
+
+extension KeySelectorOption: ChoiceGridItem {
+    // `value`, `short`, `explanation` and `voiceOverName` are already this row's own
+    // answers — the same ones the list drew and the squares draw — so the conformance is
+    // the statement that a keycap *is* a choice-grid item, not a second spelling of one.
 }
 
 /// One heading of the Key Selector's list, and the rows filed under it.
@@ -201,6 +247,15 @@ struct KeySelectorModel: Equatable, Sendable {
 
     /// Whether the search found nothing — the sheet's own no-match state.
     var isEmpty: Bool { matches.isEmpty }
+
+    /// What the sheet's explanation line reads when nothing is hovered and the cursor
+    /// has not landed on a square: the binding's own explanation, or — for a value this
+    /// parameter would not read back as itself — a sentence saying so, because the line
+    /// must never be blank and its height must never move.
+    func restingExplanation(for value: UInt32) -> String {
+        option(for: value)?.explanation
+            ?? "\(HIDUsageName.label(value, display: modifierDisplay)) · not one of the keycodes offered here"
+    }
 
     /// The row a Return in the search field picks: the first the search found.
     var firstMatch: KeySelectorOption? { matches.first }

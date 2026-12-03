@@ -134,21 +134,39 @@ final class IOKitSerialDriver: SerialPortDriving {
     ///
     /// The product name and the USB evidence are read from the node's **ancestors**
     /// up to the USB device, because a tty node itself states neither: it knows
-    /// its device path and the driver it matched. The walk stops when the chain
-    /// ends, and is depth-bounded so a malformed registry cannot make it run away.
+    /// its device path and the driver it matched. Reading them is all this does —
+    /// which ancestor is the device, and whose ids the join is made on, is
+    /// `SerialAncestry`'s decision, so it is exercised by tests that never touch a
+    /// cable.
     private static func description(of service: io_registry_entry_t) -> SerialPortDescription? {
         guard let callout = string(of: service, Self.calloutDeviceKey), !callout.isEmpty else {
             return nil
         }
 
-        var productName: String?
-        var interfaceClasses: [UInt8] = []
-        var driverClassNames: [String] = []
-        var usb = USBDeviceIdentity()
-        var foundUSBDevice = false
+        let ancestry = SerialAncestry.reading(ancestors(of: service))
 
+        return SerialPortDescription(
+            calloutDevice: callout,
+            dialinDevice: string(of: service, Self.dialinDeviceKey),
+            deviceType: string(of: service, Self.deviceTypeKey),
+            productName: ancestry.productName,
+            interfaceClasses: ancestry.interfaceClasses,
+            driverClassNames: ancestry.driverClassNames,
+            usb: ancestry.usb
+        )
+    }
+
+    /// The entries above `service`, nearest first, up to the depth bound.
+    ///
+    /// The walk stops at the bound rather than as soon as it has enough, because "enough" is a
+    /// decision (`SerialAncestry.reading`), and a decision belongs with the tested type. What
+    /// is left here is the registry call that follows a parent link.
+    private static func ancestors(of service: io_registry_entry_t) -> [SerialAncestor] {
+        var ancestors: [SerialAncestor] = []
         var entry = service
         IOObjectRetain(entry)
+        defer { IOObjectRelease(entry) }
+
         for _ in 0 ..< Self.maximumAncestorDepth {
             var parent: io_registry_entry_t = 0
             guard IORegistryEntryGetParentEntry(entry, kIOServicePlane, &parent) == KERN_SUCCESS,
@@ -156,59 +174,41 @@ final class IOKitSerialDriver: SerialPortDriving {
             else { break }
             IOObjectRelease(entry)
             entry = parent
-
-            let driverClass = string(of: entry, Self.driverClassKey)
-            if let driverClass {
-                driverClassNames.append(driverClass)
-            }
-            for key in Self.interfaceClassKeys {
-                guard let number = number(of: entry, key) else { continue }
-                let value = number.intValue
-                guard value >= 0, value <= Int(UInt8.max) else { continue }
-                let interfaceClass = UInt8(value)
-                if !interfaceClasses.contains(interfaceClass) {
-                    interfaceClasses.append(interfaceClass)
-                }
-            }
-            if productName == nil, let name = string(of: entry, Self.productNameKey), !name.isEmpty {
-                productName = name
-            }
-            // The USB device's own identity, for the Keyboard Test's HID join (ticket
-            // 16). Read from the **device** entry and nothing else: a hub further up the
-            // tree is a USB device too and states a location id of its own, so reading
-            // "whatever is nearest that states one" would scope the test to the hub.
-            // The USB-interfaces between the tty and the device are not devices.
-            if !foundUSBDevice, let driverClass, Self.isUSBDeviceClass(driverClass) {
-                foundUSBDevice = true
-                if let location = number(of: entry, Self.locationIDKey) {
-                    usb.locationID = UInt32(truncatingIfNeeded: location.uint64Value)
-                }
-                if let vendor = number(of: entry, Self.vendorIDKey) {
-                    usb.vendorID = UInt32(truncatingIfNeeded: vendor.uint64Value)
-                }
-                if let product = number(of: entry, Self.productIDKey) {
-                    usb.productID = UInt32(truncatingIfNeeded: product.uint64Value)
-                }
-            }
-            if productName != nil, !interfaceClasses.isEmpty, foundUSBDevice { break }
+            ancestors.append(ancestor(of: entry))
         }
-        IOObjectRelease(entry)
+        return ancestors
+    }
 
-        return SerialPortDescription(
-            calloutDevice: callout,
-            dialinDevice: string(of: service, Self.dialinDeviceKey),
-            deviceType: string(of: service, Self.deviceTypeKey),
-            productName: productName,
+    /// One ancestor's facts, as the registry states them.
+    private static func ancestor(of entry: io_registry_entry_t) -> SerialAncestor {
+        var interfaceClasses: [UInt8] = []
+        for key in Self.interfaceClassKeys {
+            guard let number = number(of: entry, key) else { continue }
+            let value = number.intValue
+            guard value >= 0, value <= Int(UInt8.max) else { continue }
+            let interfaceClass = UInt8(value)
+            if !interfaceClasses.contains(interfaceClass) {
+                interfaceClasses.append(interfaceClass)
+            }
+        }
+
+        return SerialAncestor(
+            registryClass: className(of: entry),
+            ioClass: string(of: entry, Self.driverClassKey),
+            providerClass: string(of: entry, Self.providerClassKey),
             interfaceClasses: interfaceClasses,
-            driverClassNames: driverClassNames,
-            usb: usb.isUsable ? usb : nil
+            productName: string(of: entry, Self.productNameKey),
+            locationID: uint32(of: entry, Self.locationIDKey),
+            vendorID: uint32(of: entry, Self.vendorIDKey),
+            productID: uint32(of: entry, Self.productIDKey)
         )
     }
 
-    /// Whether an `IOClass` names a USB **device** rather than an interface or a driver:
-    /// `IOUSBHostDevice` in current macOS, `IOUSBDevice` in the older stack.
-    private static func isUSBDeviceClass(_ className: String) -> Bool {
-        className == "IOUSBHostDevice" || className == "IOUSBDevice"
+    /// What the entry is, which is the fact a USB device node always states: a
+    /// `IOUSBHostDevice` carries no `IOClass` and no `IOProviderClass` property.
+    private static func className(of entry: io_registry_entry_t) -> String? {
+        guard let name = IOObjectCopyClass(entry) else { return nil }
+        return name.takeRetainedValue() as String
     }
 
     private static func string(of entry: io_registry_entry_t, _ key: String) -> String? {
@@ -217,6 +217,11 @@ final class IOKitSerialDriver: SerialPortDriving {
 
     private static func number(of entry: io_registry_entry_t, _ key: String) -> NSNumber? {
         property(of: entry, key) as? NSNumber
+    }
+
+    private static func uint32(of entry: io_registry_entry_t, _ key: String) -> UInt32? {
+        guard let number = number(of: entry, key) else { return nil }
+        return UInt32(truncatingIfNeeded: number.uint64Value)
     }
 
     private static func property(of entry: io_registry_entry_t, _ key: String) -> Any? {
@@ -266,6 +271,11 @@ final class IOKitSerialDriver: SerialPortDriving {
 
     /// `IOClass` of each ancestor driver, so a CDC-ACM stack names itself.
     private static let driverClassKey = "IOClass"
+
+    /// `IOProviderClass`: the class a matched driver attached to. A composite device's node —
+    /// a keyboard whose USB configuration is CDC-ACM plus HID — wears its driver's class name
+    /// and says `IOUSBHostDevice` here, which is how it is recognised as the device.
+    private static let providerClassKey = "IOProviderClass"
 
     /// How far up the registry to look for the USB device above a tty node. A tty
     /// sits under four or five entries (driver, interface, device, hub, root hub);

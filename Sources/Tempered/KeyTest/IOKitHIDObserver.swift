@@ -74,7 +74,9 @@ final class IOKitHIDObserver: HIDObserverDriving {
 
     /// macOS's current answer, as the pure layer's three states.
     private static func access() -> InputMonitoringAccess {
-        InputMonitoringAccess(accessType: Int(IOHIDCheckAccess(kIOHIDRequestTypeListenEvent).rawValue))
+        // The platform call is shared with the first-run flow, so the two surfaces can
+        // never read the same consent differently (`InputMonitoringAccessService`).
+        InputMonitoringAccessService.current()
     }
 
     // MARK: - The registry

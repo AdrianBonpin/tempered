@@ -62,9 +62,14 @@ import Foundation
 /// - A **layer** renders by the display name the keymap reports (`NAV`, `CTL`),
 ///   falling back to `Layer <id>` when the layer is not in the document — the
 ///   number is the truth, so it is what is said.
-/// - A **number** renders as itself. The metadata carries no names for a range's
-///   values (the protocol has no such field), so naming `&bt`'s commands would
-///   mean inventing them here.
+/// - A **number** renders as itself, or as the keyboard's own name for that value where
+///   the metadata carried one: `&bt BT_SEL 1` reads `Select Profile` and not `3`, because
+///   `BehaviorParameterValueDescription.name` names a constant. A value the keyboard never
+///   named is written as its number rather than given a word this app invented.
+/// - The **shape** the sentence describes is the binding's own alternative: a `&bt` holding
+///   `BT_SEL 1` reads both of its cells ("Command = Select Profile, Profile = 1"), while one
+///   holding `BT_CLR` reads the single cell its set declares. The alternatives are
+///   `BehaviourMetadata.shape(matching:)`'s question, asked once, here and in the draft.
 /// - A usage of **0** is the wire's "no key in this cell". A one-parameter
 ///   binding then reads as its behaviour's name rather than as a bare hex zero.
 enum BindingPhrase {
@@ -94,10 +99,11 @@ enum BindingPhrase {
             return "Behaviour #\(binding.behaviorID)"
         }
 
-        let cells = metadata.parameters.enumerated().compactMap { index, parameter in
+        let shape = metadata.shape(matching: [binding.param1, binding.param2])
+        let cells = shape.enumerated().compactMap { index, parameter in
             cell(
                 parameter,
-                name: name(of: parameter, index: index),
+                name: name(of: parameter, index: index, behaviour: metadata, shape: shape),
                 value: value(at: index, of: binding),
                 layerNames: layerNames,
                 display: display
@@ -157,7 +163,7 @@ enum BindingPhrase {
         return Cell(
             kind: kind,
             name: name,
-            value: render(value, kind: kind, layerNames: layerNames, display: display)
+            value: render(value, of: parameter, kind: kind, layerNames: layerNames, display: display)
         )
     }
 
@@ -178,6 +184,7 @@ enum BindingPhrase {
     /// is the wire's "no key here".
     private static func render(
         _ value: UInt32,
+        of parameter: BehaviourParameter,
         kind: BindingParameterKind,
         layerNames: [UInt32: String],
         display: ModifierDisplay
@@ -190,22 +197,23 @@ enum BindingPhrase {
         case .layer:
             return layerNames[value] ?? "Layer \(value)"
         case .number:
-            return "\(value)"
+            // The keyboard's own name for a fixed value, where it sent one; the number
+            // itself where it did not, which is the truth and not a placeholder.
+            return parameter.valueName(value) ?? "\(value)"
         }
     }
 
-    /// What a parameter is called: the keyboard's own word for it when it gave
-    /// one, and otherwise a word derived from the domain it declared — the same
-    /// derivation `BehaviourCatalog` groups by, so a behaviour listed under "Key"
-    /// also reads "Key = …".
-    private static func name(of parameter: BehaviourParameter, index: Int) -> String {
-        if !parameter.name.isEmpty {
-            return parameter.name
-        }
-        switch parameter.kind {
-        case .usage: return "Key"
-        case .layer: return "Layer"
-        case .number, .none: return "Value \(index + 1)"
-        }
+    /// What a parameter is called: the keyboard's own word for the cell when it gave
+    /// one, this app's word for a command set it knows, and otherwise a word derived
+    /// from the domain it declared — the same resolution `BehaviourMetadata` uses, so a
+    /// behaviour listed under "Key" also reads "Key = …".
+    private static func name(
+        of parameter: BehaviourParameter,
+        index: Int,
+        behaviour: BehaviourMetadata,
+        shape: [BehaviourParameter]
+    ) -> String {
+        let name = behaviour.parameterName(at: index, in: shape)
+        return name.isEmpty ? "Value \(index + 1)" : name
     }
 }

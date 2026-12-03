@@ -125,7 +125,10 @@ struct KeycodeParameterControl: View {
 /// values):
 ///
 /// - **List** — the catalogue's own headings (Letters / Digits / … / Media / Power /
-///   Language), each with the rows this parameter admits.
+///   Language), each with a grid of keycap squares for the keycodes this parameter
+///   admits (`KeySelectorGridView`). A square is a key, so a group of twenty-six
+///   letters is read at a glance instead of scrolled through, and hovering or
+///   tabbing onto one explains it in the line under the grid.
 /// - **Keyboard** — a drawn HID keyboard (`KeySelectorKeyboardView`) where a keycode
 ///   is found by its place. Its geometry is authored data, and the board says so.
 ///
@@ -143,12 +146,23 @@ struct KeycodeParameterControl: View {
 /// ## Keyboard and VoiceOver
 ///
 /// The modal opens with the caret in the search field: typing is how a keycode is
-/// found, and Return picks the first match. ↓/↑ move a cursor through the matches
-/// (from the search field or from the list), Return picks the cursor, and every row is
-/// a button — so Tab-reachability, Space, and VoiceOver's "press" all work through the
-/// platform's own button action. Each row announces both of its spellings (`LGUI, Left
-/// GUI`), the toggle is two buttons that say which mode is showing, and Escape closes
-/// the sheet (`keyselector.close`, the sheet's cancel action).
+/// found, and Return picks the first match. ↑/↓ move the cursor a row at a time and
+/// ←/→ a square at a time (in reading order), Return picks the cursor, and every square
+/// is a button — so Tab-reachability, Space, and VoiceOver's "press" all work through
+/// the platform's own button action. Each square announces both of its spellings (`LGUI,
+/// Left GUI`) and carries its key's note as a hint, the toggle is two buttons that say
+/// which mode is showing, and Escape closes the sheet (`keyselector.close`, the sheet's
+/// cancel action).
+///
+/// ## The explanation line
+///
+/// Under the grid, one line says what the square a person is pointing at (or has Tabbed
+/// onto, or arrowed to) actually does: **`VOL+ · Volume Up · Media`**, or
+/// **`KPSPC · Keypad Space · Keypad — the space bar on the numeric keypad`** when the
+/// catalogue's two spellings do not say it (`KeycodeNotes`). A tooltip alone would not
+/// do: it arrives late, and neither a keyboard user nor VoiceOver ever sees one. With
+/// nothing pointed at, the line describes the binding the parameter holds, so it is never
+/// blank and never changes height.
 struct KeySelectorSheet: View {
     /// The parameter's own name, so the header says what the choice is for.
     let name: String
@@ -164,9 +178,24 @@ struct KeySelectorSheet: View {
 
     @State private var model: KeySelectorModel
 
-    /// The row ↓/↑ has landed on. `nil` until the first arrow key, so a search's first
-    /// match is what Return picks rather than a cursor the user never moved.
+    /// The square ↓/↑/←/→ has landed on. `nil` until the first arrow key, so a search's
+    /// first match is what Return picks rather than a cursor the user never moved.
     @State private var cursor: UInt32?
+
+    /// The square the pointer is over, if any — the first thing the explanation line
+    /// describes.
+    @State private var hovered: UInt32?
+
+    /// The square that holds keyboard focus, if any: Tab through the grid explains what
+    /// it lands on, because a cursor nobody can see is not navigation.
+    @State private var focused: UInt32?
+
+    /// How many squares fit a row at the width the sheet gives the grid. The arrow keys
+    /// need it too — ↓ is "the square one row down, same column" — so the sheet holds the
+    /// number the geometry pass measured rather than each caller recomputing it.
+    @State private var columns = KeySelectorGridMetrics.columns(
+        fitting: KeySelectorGridMetrics.sheetSize(for: .list).width - 36
+    )
 
     /// Guards the one pick a sheet is for: a Return that is both the search field's
     /// submit and the container's key handler must still write one keycode.
@@ -195,29 +224,29 @@ struct KeySelectorSheet: View {
 
             switch model.mode {
             case .list:
-                list
+                grid
+                ChoiceGridDetailLine(detail: detail, identifier: "keyselector.detail")
             case .keyboard:
                 KeySelectorKeyboardView(
                     model: model,
+                    parameterName: name,
                     current: current,
                     cursor: cursor,
                     onPick: { pick($0) }
                 )
-                // The board is a fixed size and the sheet is taller than it, so the
-                // slack goes below it: a centred board would float away from the
-                // search field that filters it.
-                Spacer(minLength: 0)
+                // No spacer: the sheet is sized to the board (`KeySelectorGridMetrics`), and the
+                // board fills the room this leaves, so there is no slack to place.
             }
 
             footer
         }
         .padding(18)
-        // Each mode sizes to what it draws: the drawn board is wider than the list and
-        // shorter, and a sheet that kept one size would either clip keys or leave a
-        // hand's width of empty panel under them.
+        // Each mode sizes to what it draws, as a picker rather than a popover: the grid of
+        // squares wants width, and the drawn board is wider and shorter than the grid. Both
+        // sizes are held to the smallest supported screen by `KeySelectorGridMetrics`.
         .frame(
-            width: model.mode == .keyboard ? 700 : 560,
-            height: model.mode == .keyboard ? 420 : 560
+            width: KeySelectorGridMetrics.sheetSize(for: model.mode).width,
+            height: KeySelectorGridMetrics.sheetSize(for: model.mode).height
         )
         .background(theme.color(.surface))
         .onAppear {
@@ -225,46 +254,90 @@ struct KeySelectorSheet: View {
             isSearchFieldAccessibilityFocused = true
         }
         // Key events rise from whatever has focus. The search field consumes the keys
-        // it needs (letters, Return → `onSubmit`), and the two that move the cursor and
+        // it needs (letters, Return → `onSubmit`), and the four that move the cursor and
         // the one that picks bubble here — so they work from the search field, from the
-        // list, and from the drawn board alike.
-        .onKeyPress(.downArrow) { moveCursor(by: 1); return .handled }
-        .onKeyPress(.upArrow) { moveCursor(by: -1); return .handled }
+        // grid, and from the drawn board alike.
+        .onKeyPress(.downArrow) { moveCursor(.down); return .handled }
+        .onKeyPress(.upArrow) { moveCursor(.up); return .handled }
+        // The horizontal arrows are how a person edits what they typed, so the search
+        // field keeps them while it has the caret; the grid owns them the rest of the
+        // time. A key handler that swallowed them would eat the correction.
+        .onKeyPress(.leftArrow) {
+            guard !isSearchFocused else { return .ignored }
+            moveCursor(.left)
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            guard !isSearchFocused else { return .ignored }
+            moveCursor(.right)
+            return .handled
+        }
         .onKeyPress(.return) { pickCursorOrFirstMatch(); return .handled }
         .onChange(of: model.query) { _, _ in
-            // A search is a different list: the cursor it had landed on is gone.
+            // A search is a different grid: the square the cursor had landed on is gone,
+            // and so is the one the pointer was over.
             cursor = nil
+            hovered = nil
+            focused = nil
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("keyselector")
         .accessibilityLabel(Text("Key Selector"))
     }
 
-    private var list: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    if model.isEmpty {
-                        noMatch
-                    } else {
-                        ForEach(model.sections) { section in
-                            heading(section)
-                            ForEach(section.options) { option in
-                                optionRow(option)
-                            }
-                        }
-                    }
+    /// The grid of squares, at the width the sheet gives it.
+    ///
+    /// The one number the grid cannot know is how many squares fit a row, so the geometry
+    /// pass measures it here and hands it to both halves that need it: the grid draws that
+    /// many columns, and the arrow keys do their arithmetic on the same count (which is why
+    /// it is `@State`, not a local). A square's side comes from the same width, so the
+    /// label the layout test measures is the width the label is drawn at.
+    private var grid: some View {
+        GeometryReader { proxy in
+            let columns = KeySelectorGridMetrics.columns(fitting: proxy.size.width)
+            let side = KeySelectorGridMetrics.squareSide(fitting: proxy.size.width, columns: columns)
+
+            Group {
+                if model.isEmpty {
+                    noMatch
+                } else {
+                    ChoiceGridView(
+                        grid: KeySelectorGrid(sections: model.sections, columns: columns).content,
+                        squareSide: side,
+                        parameterName: name,
+                        gridLabel: "Keycode grid",
+                        current: current,
+                        cursor: cursor,
+                        hovered: hovered,
+                        identifiers: ChoiceGridIdentifiers(
+                            grid: "keyselector.grid",
+                            group: { "keyselector.group.\($0)" },
+                            square: { "keyselector.option.\($0.identifier)" }
+                        ),
+                        onPointer: { hovered = $0 },
+                        onFocus: { focused = $0 },
+                        onPick: { pick($0) }
+                    )
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 2)
             }
-            .onChange(of: cursor) { _, landed in
-                guard let landed else { return }
-                withAnimation(.easeOut(duration: 0.1)) {
-                    proxy.scrollTo(landed, anchor: .center)
-                }
-            }
+            .onAppear { self.columns = columns }
+            .onChange(of: columns) { _, measured in self.columns = measured }
         }
+    }
+
+    // MARK: - The explanation line
+
+    /// What the line under the grid says: the pointer first, then keyboard focus, then the
+    /// arrow cursor, and the binding when nothing has claimed the line. Four states, one
+    /// height — resolved by `ChoiceGrid` so both grids answer the same way.
+    private var detail: ChoiceGridDetail {
+        KeySelectorGrid(sections: model.sections, columns: columns)
+            .detail(
+                hovered: hovered,
+                focused: focused,
+                cursor: cursor,
+                resting: model.restingExplanation(for: current)
+            )
     }
 
     // MARK: - Header
@@ -366,72 +439,6 @@ struct KeySelectorSheet: View {
         Binding(get: { model.query }, set: { model.setQuery($0) })
     }
 
-    // MARK: - The list
-
-    private func heading(_ section: KeySelectorSection) -> some View {
-        Text(section.title)
-            .temperMicro()
-            .tracking(0.6)
-            .foregroundStyle(theme.color(.textMuted))
-            .padding(.top, 6)
-            .padding(.bottom, 1)
-            .accessibilityIdentifier("keyselector.group.\(section.title)")
-    }
-
-    private func optionRow(_ option: KeySelectorOption) -> some View {
-        let isCurrent = option.value == current
-        let isCursor = option.value == cursor
-
-        return Button {
-            pick(option.value)
-        } label: {
-            HStack(spacing: 8) {
-                Text(option.short)
-                    .temperTechnical(size: TemperTypeScale.caption, weight: isCurrent ? .semibold : .regular)
-                    .foregroundStyle(theme.color(.text))
-                    .frame(minWidth: 72, alignment: .leading)
-
-                if option.plain != option.short {
-                    Text(option.plain)
-                        .temperCaption()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
-                if isCurrent {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: TemperTypeScale.micro, weight: .semibold))
-                        .foregroundStyle(theme.color(.accent))
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .background {
-                RoundedRectangle(cornerRadius: theme.radius(.input), style: .continuous)
-                    .fill(theme.color(.surfaceRaised))
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: theme.radius(.input), style: .continuous)
-                    .strokeBorder(
-                        theme.color(isCursor ? .accent : .border),
-                        lineWidth: isCursor ? 2 : TemperBorder.width
-                    )
-            }
-        }
-        .buttonStyle(.plain)
-        .id(option.value)
-        .accessibilityIdentifier("keyselector.option.\(Self.hex(option.value))")
-        .accessibilityLabel(Text(option.voiceOverName))
-        .accessibilityHint(Text("Writes \(option.plain) to \(name)"))
-        .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
-        .help(option.voiceOverName)
-    }
-
     private var noMatch: some View {
         Text("No keycode matches “\(model.query.trimmingCharacters(in: .whitespacesAndNewlines))”.")
             .temperMicro()
@@ -452,7 +459,7 @@ struct KeySelectorSheet: View {
             Text(
                 model.mode == .keyboard
                     ? "Type to search · ↑ ↓ to move · Return to pick · click a key"
-                    : "Type to search · ↑ ↓ to move · Return to pick"
+                    : "Type to search · ↑ ↓ ← → to move · Return to pick · hover a square to read it"
             )
             .temperMicro()
             .foregroundStyle(theme.color(.textMuted))
@@ -462,23 +469,18 @@ struct KeySelectorSheet: View {
 
     // MARK: - Keyboard
 
-    /// ↓/↑ through the matches the search left. The first arrow lands on the first (or
-    /// last) match, and the ends hold rather than wrapping — a cursor that jumped from
-    /// the bottom to the top would pick the wrong key for anyone holding the key down.
-    private func moveCursor(by delta: Int) {
-        let matches = model.matches
-        guard !matches.isEmpty else { return }
-
-        let index: Int
-        if let cursor, let position = matches.firstIndex(where: { $0.value == cursor }) {
-            index = min(max(position + delta, 0), matches.count - 1)
-        } else {
-            index = delta > 0 ? 0 : matches.count - 1
-        }
-        cursor = matches[index].value
+    /// One arrow key, answered by `KeySelectorGrid` rather than by this view: ↓ is the
+    /// square one row down in the same column, ←/→ are reading order, and the ends hold
+    /// rather than wrapping — a cursor that jumped from the bottom to the top would pick
+    /// the wrong key for anyone holding the key down. The arithmetic is the grid's because
+    /// a heading costs a row, and only the grid knows which row a square is really on.
+    private func moveCursor(_ direction: KeySelectorGridDirection) {
+        let grid = KeySelectorGrid(sections: model.sections, columns: columns)
+        guard let landed = grid.value(moving: direction, from: cursor) else { return }
+        cursor = landed
     }
 
-    /// Return: the row the cursor is on, or the first match when nothing has moved it.
+    /// Return: the square the cursor is on, or the first match when nothing has moved it.
     private func pickCursorOrFirstMatch() {
         pick(cursor ?? model.firstMatch?.value)
     }
@@ -490,12 +492,6 @@ struct KeySelectorSheet: View {
         dismiss()
     }
 
-    /// A value's identifier spelling: `0x04`, `0xE3`, `0x700E8`. The keycode's own number,
-    /// so a test that names a row names the value it writes. Padded to two digits so the
-    /// keyboard page's first keys read like ZMK writes them (`0x04`, not `0x4`).
-    private static func hex(_ value: UInt32) -> String {
-        String(format: "0x%02X", value)
-    }
 }
 
 // MARK: - Previews
@@ -511,5 +507,39 @@ struct KeySelectorSheet: View {
         current: 0x04,
         onPick: { _ in }
     )
+    .temperTheme()
+}
+
+/// The List view on its own — the shared squares this sheet draws by default, without the
+/// sheet's chrome. It is the one preview that shows `ChoiceGridView` with the *catalogue's*
+/// headings rather than a behaviour's closed set, so a change to the shared grid that only
+/// suits a command list would be visible here.
+#Preview("Key Selector grid") {
+    let model = KeySelectorModel(
+        editor: .hidUsage(keyboardMax: 0xE7, consumerMax: 0x29C),
+        usageEncoding: .bare,
+        modifierDisplay: .macOS
+    )
+    let width = KeySelectorGridMetrics.sheetSize(for: .list).width - 36
+    let columns = KeySelectorGridMetrics.columns(fitting: width)
+
+    return ChoiceGridView(
+        grid: KeySelectorGrid(sections: model.sections, columns: columns).content,
+        squareSide: KeySelectorGridMetrics.squareSide(fitting: width, columns: columns),
+        parameterName: "Key",
+        gridLabel: "Keycode grid",
+        current: 0x04,
+        cursor: nil,
+        hovered: nil,
+        identifiers: ChoiceGridIdentifiers(
+            grid: "keyselector.grid",
+            group: { "keyselector.group.\($0)" },
+            square: { "keyselector.option.\($0.identifier)" }
+        ),
+        onPointer: { _ in },
+        onFocus: { _ in },
+        onPick: { _ in }
+    )
+    .frame(width: width)
     .temperTheme()
 }

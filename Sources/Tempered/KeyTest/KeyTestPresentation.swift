@@ -6,8 +6,11 @@ import Foundation
 /// The surface has exactly one job and one honesty rule: whatever is happening, say it.
 /// A blank canvas is never an answer, so every state of the machine — checking consent,
 /// needing consent, refused consent, no HID interface, two candidates, seized, failed,
-/// observing — has a headline and a paragraph, and the observing state additionally has
-/// the glow.
+/// observing — has a headline and a reason, and the observing state additionally has the glow.
+///
+/// How *much* of it is on screen at once is the chrome's business (`KeyTestChrome`): the header
+/// says the state in a headline and two pills, the footer says only what changed, and the prose
+/// that explains the limits is one click away in **About this test** — where it is still whole.
 struct KeyTestPresentation: Equatable, Sendable {
     /// Where the test is. The raw value is also the accessibility identifier, so a
     /// screenshot or a UI tree says which state was drawn.
@@ -50,10 +53,17 @@ struct KeyTestPresentation: Equatable, Sendable {
     /// The stage, for tests and for the accessibility identifier.
     let stage: Stage
 
-    /// The card's headline.
+    /// The header's headline. It is the state in a few words, and the header is never without
+    /// one: a state that said nothing would be indistinguishable from a broken surface.
     let headline: String
 
-    /// The paragraph under it.
+    /// The reason, in full.
+    ///
+    /// The pane shows it on the header's note line (two lines, truncated at the column's width)
+    /// whenever the state is one a person has to understand to act — consent, a seized device, a
+    /// platform failure, a keyboard with no HID node, a keymap still loading — and it is the
+    /// header's spoken value in every state. In **About this test** it is the situation's
+    /// paragraph, whole and untruncated (`KeyTestPresentation.about(keymapFailure:)`).
     let detail: String
 
     /// The consent plan, when this stage is about consent.
@@ -68,13 +78,25 @@ struct KeyTestPresentation: Equatable, Sendable {
     /// The live observation, when something is being watched.
     let observation: KeyTestObservation?
 
+    /// What capture is doing and offers (ADR 0007): the header's pill and control, and the copy
+    /// **About this test** shows. Present in every state, because the header is a fixed region of
+    /// the surface — a state that appeared only while capturing would move the canvas under the
+    /// person the moment they turned it on.
+    let capture: KeyTestCaptureSurface
+
+    /// What the canvas and the layer strip draw, whenever the keymap has been read — even when
+    /// nothing is being watched, in which case it is drawn unlit. `nil` only when there is no
+    /// keymap either, because then there is genuinely nothing to draw.
+    let canvas: KeyTestCanvas?
+
     /// The card, with the two pieces of copy and everything a stage does not have defaulted
     /// away.
     ///
     /// Most stages are a headline and a paragraph and nothing else, so the initialiser
-    /// defaults `consent`, `action`, `code` and `observation` to `nil`: `nil` is said once
-    /// here instead of at every call site that has none of them. A stage that has one of them
-    /// still passes it by name, and nothing at a call site has to spell out an absence.
+    /// defaults `consent`, `action`, `code`, `observation`, `canvas` and `capture` to `nil` or
+    /// to the machine's resting state: `nil` is said once here instead of at every call site
+    /// that has none of them. A stage that has one of them still passes it by name, and
+    /// nothing at a call site has to spell out an absence.
     init(
         stage: Stage,
         headline: String,
@@ -82,7 +104,12 @@ struct KeyTestPresentation: Equatable, Sendable {
         consent: InputMonitoringConsent? = nil,
         action: KeyTestAction? = nil,
         code: String? = nil,
-        observation: KeyTestObservation? = nil
+        observation: KeyTestObservation? = nil,
+        canvas: KeyTestCanvas? = nil,
+        capture: KeyTestCaptureSurface = KeyTestCaptureSurface.make(
+            machine: KeyTestCaptureMachine(),
+            deviceName: nil
+        )
     ) {
         self.stage = stage
         self.headline = headline
@@ -91,12 +118,31 @@ struct KeyTestPresentation: Equatable, Sendable {
         self.action = action
         self.code = code
         self.observation = observation
+        self.canvas = canvas
+        self.capture = capture
+    }
+
+    /// The same card with the canvas the keymap supplies and the capture bar the machine
+    /// supplies. Used by `KeyTestReporter.present`, which decides the card's words first and
+    /// then attaches what there is to draw.
+    func with(canvas: KeyTestCanvas?, capture: KeyTestCaptureSurface? = nil) -> KeyTestPresentation {
+        KeyTestPresentation(
+            stage: stage,
+            headline: headline,
+            detail: detail,
+            consent: consent,
+            action: action,
+            code: code,
+            observation: observation,
+            canvas: canvas,
+            capture: capture ?? self.capture
+        )
     }
 
     /// The stage as an accessibility identifier: `keytest.stage.observing`.
     var accessibilityIdentifier: String { "keytest.stage.\(stage.rawValue)" }
 
-    /// What VoiceOver reads for the status card.
+    /// What VoiceOver reads for the header: the state, then the whole reason.
     var accessibilityValue: String { "\(headline). \(detail)" }
 
     /// Whether the surface is watching anything.
@@ -188,9 +234,10 @@ struct KeyTestObservation: Equatable, Sendable {
             let names = unresolved.map { $0.name(display) }
             parts.append("\(Self.list(names)) \(names.count == 1 ? "is" : "are") not bound on this keymap.")
         }
-        if let summary = unobservable.summary {
-            parts.append(summary)
-        }
+        // The rule and this layer's own hidden keys, not only the keys: the surface's footer
+        // carries a count now, so the reading a screen reader hears has to be the one that
+        // explains the count. Nothing about what the test cannot see lives only in the popover.
+        parts.append(unobservable.accessibilityValue(includeStanding: true))
         return parts.joined(separator: " ")
     }
 
@@ -214,6 +261,80 @@ struct KeyTestObservation: Equatable, Sendable {
     }
 }
 
+/// What the canvas and the layer strip draw: the layer, the chips, the unobservable bindings
+/// named — and, **only while something is being observed**, the glow.
+///
+/// A canvas is not an observation. A keymap can be read while nothing is being watched —
+/// consent has not been granted, this Mac publishes no Bluetooth HID node, a candidate set is
+/// waiting for its confirming press, a locked session's keymap read was refused — and the
+/// surface draws that keymap **unlit** rather than blank. A pane that shows nothing while the
+/// card explains why is indistinguishable from one that is broken, which is the failure the
+/// view's own doc comment warns about. Drawing it is honest as long as nothing is claimed:
+/// `observation` is `nil`, so no key glows, no layer is inferred, and no "held open by"
+/// sentence is invented from a keymap nobody is watching. The status card still says why.
+struct KeyTestCanvas: Equatable, Sendable {
+    /// The layer drawn.
+    let layer: KeyTestLayerView
+
+    /// The layer chips, in the keyboard's order.
+    let layers: [KeyTestObservation.LayerChip]
+
+    /// The unobservable bindings on the drawn layer, named.
+    let unobservable: KeyTestUnobservable
+
+    /// The live reading. `nil` means nothing is being watched: the canvas is drawn unlit.
+    let observation: KeyTestObservation?
+
+    /// The canvas for a live observation: the layer and chips are the observation's own, so the
+    /// strip, the canvas and the spoken reading cannot disagree.
+    init(observation: KeyTestObservation) {
+        layer = observation.layer
+        layers = observation.layers
+        unobservable = observation.unobservable
+        self.observation = observation
+    }
+
+    /// The canvas for a keymap with nothing being watched: one layer, no glow.
+    init(
+        layer: KeyTestLayerView,
+        layers: [KeyTestObservation.LayerChip],
+        unobservable: KeyTestUnobservable
+    ) {
+        self.layer = layer
+        self.layers = layers
+        self.unobservable = unobservable
+        observation = nil
+    }
+
+    /// Whether a live observation is lighting this canvas.
+    var isLit: Bool { observation != nil }
+
+    /// The positions on the drawn layer that glow — none while nothing is being watched.
+    var glowingPositions: [Int] { observation?.glowingPositions ?? [] }
+
+    /// One entry per pressed usage a key produces — none while nothing is being watched.
+    var glows: [KeyTestGlow] { observation?.glows ?? [] }
+
+    /// Why the drawn layer could not be kept (several layers would explain the press).
+    var ambiguityNote: String? { observation?.ambiguityNote }
+
+    /// The shared-binding sentences: every glow that hit more than one key names them.
+    var ambiguityNotes: [String] { observation?.ambiguityNotes ?? [] }
+
+    /// What VoiceOver reads for the canvas. A live canvas reads the observation's own sentence;
+    /// an unlit one says that nothing is being watched, so the absence of a glow is never read
+    /// as a keymap with nothing bound. Both end with the unobservable rule and this layer's own
+    /// hidden keys, because the footer that used to print the rule now prints a count.
+    var accessibilityValue: String {
+        guard let observation else {
+            var parts = [layer.accessibilityValue, "Nothing is being watched, so no key is lit."]
+            parts.append(unobservable.accessibilityValue(includeStanding: true))
+            return parts.joined(separator: " ")
+        }
+        return observation.accessibilityValue
+    }
+}
+
 /// Builds the presentation from the state and the keymap — the one place the surface's
 /// words are decided, so a unit test can read exactly what a person will.
 enum KeyTestReporter {
@@ -221,7 +342,75 @@ enum KeyTestReporter {
     ///
     /// `index` is the keymap, classified; it is `nil` while the keymap is still loading,
     /// which is also a state worth saying (the glow has nothing to glow).
+    ///
+    /// The card's words are decided first (`card(state:index:display:)`), then the canvas the
+    /// keymap supplies is attached: a live observation while one is running, and otherwise the
+    /// keymap drawn unlit so a degraded state still shows what it has instead of a blank pane.
     static func present(
+        state: KeyTestState,
+        index: KeyTestBindingIndex?,
+        display: ModifierDisplay = .appDefault
+    ) -> KeyTestPresentation {
+        let presentation = card(state: state, index: index, display: display)
+        let capture = KeyTestCaptureSurface.make(
+            machine: state.captureMode,
+            deviceName: state.offer.device?.name
+        )
+        guard let canvas = canvas(for: presentation, state: state, index: index) else {
+            return presentation.with(canvas: nil, capture: capture)
+        }
+        return presentation.with(canvas: canvas, capture: capture)
+    }
+
+    /// The canvas a keymap supplies, whatever the card says — plus the live observation's glow
+    /// when there is one.
+    ///
+    /// Two honest cases, and one that draws nothing:
+    ///
+    /// - **observing**: the canvas *is* the observation, so the strip, the glow and the spoken
+    ///   reading all come from one value;
+    /// - **a keymap read while nothing is watched**: the layer the person pinned, or the
+    ///   keymap's own first — the same layer `KeyTestLayerChoice` draws with no press — with
+    ///   nothing lit and nothing inferred;
+    /// - **no keymap**: `nil`, because a locked or refused read genuinely leaves nothing to draw
+    ///   and the card already says why. The view keeps its old behaviour for that case.
+    private static func canvas(
+        for presentation: KeyTestPresentation,
+        state: KeyTestState,
+        index: KeyTestBindingIndex?
+    ) -> KeyTestCanvas? {
+        guard let index else { return nil }
+        if let observation = presentation.observation {
+            return KeyTestCanvas(observation: observation)
+        }
+
+        let pinned = state.pinnedLayerID.flatMap { index.layerIDs.contains($0) ? $0 : nil }
+        guard let layerID = pinned ?? index.layerIDs.first else { return nil }
+
+        let layer = KeyTestLayerView(
+            layerID: layerID,
+            layerName: index.layerName(layerID),
+            isInferred: false,
+            reason: nil
+        )
+        let layers = index.layerIDs.map { id in
+            KeyTestObservation.LayerChip(
+                layerID: id,
+                name: index.layerName(id),
+                isDrawn: id == layerID,
+                isInferred: false
+            )
+        }
+        return KeyTestCanvas(
+            layer: layer,
+            layers: layers,
+            unobservable: index.unobservable(onLayer: layerID)
+        )
+    }
+
+    /// The card's words for this state — the presentation without a canvas, which
+    /// `present(state:index:display:)` attaches.
+    private static func card(
         state: KeyTestState,
         index: KeyTestBindingIndex?,
         display: ModifierDisplay = .appDefault

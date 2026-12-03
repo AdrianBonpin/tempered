@@ -25,6 +25,12 @@ struct RootView: View {
     /// the read below is observed, which is what re-renders every label when the
     /// pane writes.
     let settings: TemperedSettings
+
+    /// This window's first-run flow. It presents itself only on a launch the store says is
+    /// a first run; a UI-test launch suppresses it (`UITestLaunch.suppressesOnboarding`).
+    /// Settings builds its own instance of the same state machine when it reopens the flow
+    /// from its pane, so only one window ever presents the sheet.
+    let onboarding: OnboardingModel
     @State private var route: AppRoute = .keymap
 
     /// The app's stored Profiles. Created once, at the root, because a Profile outlives a
@@ -37,12 +43,20 @@ struct RootView: View {
     @State private var profiles = ProfilesModel()
 
     var body: some View {
+        @Bindable var onboarding = onboarding
+
         RootContent(session: session, route: $route, profiles: profiles)
             .temperTheme()
             // The modifier convention, injected once at the window's root: every
             // surface that names a modifier reads it from here
             // (`EnvironmentValues.modifierDisplay`), so none can hold its own.
             .environment(\.modifierDisplay, settings.modifierDisplay)
+            // The first-run flow covers the connect screen from this window, and only
+            // from this window: the Settings scene presents the same view from its own
+            // pane when the person reopens it there.
+            .sheet(isPresented: $onboarding.isPresented, onDismiss: { onboarding.dismissed() }) {
+                OnboardingFlowView(model: onboarding, session: session)
+            }
             // The UI test affordance, and the only caller of it: `--ui-test-demo
             // <persona-id>` opens Demo Mode on launch (see `UITestLaunch`), which
             // is what lets a test that only cares about the editor skip the
@@ -102,6 +116,7 @@ private struct RootContent: View {
 #Preview {
     RootView(
         session: EditorSession(),
-        settings: TemperedSettings(store: InMemoryPreferenceStore())
+        settings: TemperedSettings(store: InMemoryPreferenceStore()),
+        onboarding: OnboardingModel(store: InMemoryPreferenceStore())
     )
 }

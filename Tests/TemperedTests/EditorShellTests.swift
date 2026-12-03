@@ -67,6 +67,48 @@ final class EditorShellTests: XCTestCase {
         XCTAssertTrue(EditorSidebarSection.profiles.routes.isEmpty)
     }
 
+    // MARK: - A section's prose lives behind its ⓘ
+
+    /// The owner's layout note: two paragraphs explained Profiles *in the list*, where they ate
+    /// the rows' room. They are the section's now — same words, behind the ⓘ in its heading —
+    /// and this pins both halves: the copy is the copy the rest of the app reads
+    /// (`ProfileSectionCopy`), and it is the section's `info` value, not something a view wrote
+    /// for itself. The lint stage refuses a copy of either constant drawn back into the list.
+    func testTheProfilesProseIsTheSectionsOwnAndItIsVerbatim() throws {
+        let info = try XCTUnwrap(
+            EditorSidebarSection.profiles.info,
+            "Profiles carries the ⓘ the owner asked for: what a Profile is, and what an import checks"
+        )
+
+        XCTAssertEqual(info.title, "About Profiles")
+        XCTAssertEqual(
+            info.paragraphs.map(\.text),
+            [ProfileSectionCopy.emptyDetail, ProfileSectionCopy.importNote],
+            "the words are the ones the app already reads, not a summary of them"
+        )
+        XCTAssertEqual(
+            info.paragraphs.map(\.id),
+            ["sidebar.profiles.empty.detail", "sidebar.profiles.import.note"],
+            "each paragraph keeps the identifier it was drawn under in the list, so VoiceOver and the UI tests reach it"
+        )
+
+        // The one-line empty state stays in the list beside the rows: it is short, and it names
+        // what is missing rather than explaining what a Profile is.
+        XCTAssertEqual(ProfileSectionCopy.emptyHeadline, "No Profiles yet")
+        XCTAssertFalse(
+            info.paragraphs.contains { $0.text == ProfileSectionCopy.emptyHeadline },
+            "the headline is not what the ⓘ is for"
+        )
+    }
+
+    /// …and no section whose heading is only a heading grows one: an ⓘ over nothing is a promise
+    /// the app has not kept.
+    func testOnlyASectionWithProseCarriesAnInfoValue() {
+        XCTAssertNil(EditorSidebarSection.session.info)
+        XCTAssertNil(EditorSidebarSection.editor.info)
+        XCTAssertNotNil(EditorSidebarSection.profiles.info)
+    }
+
     // MARK: - "Routes" is retired from user-facing copy
 
     /// The glossary's flagged ambiguity, resolved by the v2 spec: the section is
@@ -152,53 +194,59 @@ final class EditorShellTests: XCTestCase {
 
     // MARK: - The document rail
 
-    /// The rail starts open, and the one toggle is the only way it moves.
-    func testTheDocumentRailStartsOpenAndCollapsesOnTheOneToggle() async {
+    /// The rail starts **collapsed**, and the one toggle is the only way it moves.
+    ///
+    /// The owner's layout note: the canvas is what the editor is for, so a session opens
+    /// with the rail away and one toolbar click brings it back. The state is still the
+    /// session's, and the toggle still the only thing that writes it.
+    func testTheDocumentRailStartsCollapsedAndOpensOnTheOneToggle() async {
         let session = EditorSession()
         await session.startDemo(.temper)
 
-        XCTAssertFalse(session.isDocumentRailCollapsed, "a session opens with the rail showing")
-
-        session.toggleDocumentRail()
-        XCTAssertTrue(session.isDocumentRailCollapsed)
+        XCTAssertTrue(session.isDocumentRailCollapsed, "a session opens with the rail put away")
 
         session.toggleDocumentRail()
         XCTAssertFalse(session.isDocumentRailCollapsed)
+
+        session.toggleDocumentRail()
+        XCTAssertTrue(session.isDocumentRailCollapsed)
     }
 
     /// "The collapse state is per session" (spec, Implementation Decisions): a
-    /// route change, a re-read or an unlock must not restore the rail, because the
-    /// person put it away and the shell should not undo that while they work.
-    func testTheCollapseHoldsThroughReadsAndAnUnlock() async {
+    /// route change, a re-read or an unlock must not move the rail, because the
+    /// person set it and the shell should not undo that while they work.
+    func testTheRailHoldsItsStateThroughReadsAndAnUnlock() async {
         let session = EditorSession()
         await session.startDemo(.lockedTemper)
+        // The session opens collapsed; the per-session half is the *opened* rail staying
+        // opened, which is the state a read could restore away.
         session.toggleDocumentRail()
-        XCTAssertTrue(session.isDocumentRailCollapsed)
+        XCTAssertFalse(session.isDocumentRailCollapsed)
 
         // The two facts that re-run every route's load in a live session.
         session.documentStateDidChange()
         await session.runSyntheticUnlock()
 
         XCTAssertEqual(session.lockState, .unlocked)
-        XCTAssertTrue(
+        XCTAssertFalse(
             session.isDocumentRailCollapsed,
             "a read or an unlock is not a reason to undo the person's layout choice"
         )
     }
 
     /// …and it does not outlive the session it belonged to: a different keyboard is
-    /// a different editor, and a rail left collapsed from the last one would be a
-    /// preference nobody chose for this one.
-    func testANewSessionStartsWithTheRailOpen() async {
+    /// a different editor, so the next session starts collapsed whether the last one
+    /// was opened or closed.
+    func testANewSessionStartsWithTheRailCollapsed() async {
         let session = EditorSession()
         await session.startDemo(.temper)
         session.toggleDocumentRail()
-        XCTAssertTrue(session.isDocumentRailCollapsed)
+        XCTAssertFalse(session.isDocumentRailCollapsed)
 
         session.leave()
-        XCTAssertFalse(session.isDocumentRailCollapsed, "leaving the editor puts the rail back")
+        XCTAssertTrue(session.isDocumentRailCollapsed, "leaving the editor puts the rail away")
 
         await session.startDemo(.temper)
-        XCTAssertFalse(session.isDocumentRailCollapsed)
+        XCTAssertTrue(session.isDocumentRailCollapsed)
     }
 }

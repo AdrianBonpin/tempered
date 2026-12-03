@@ -39,6 +39,15 @@ enum UITestSupport {
     /// state starts from an empty one. Inert the same way: honoured only with Demo Mode.
     static let profileDirectoryArgument = "--ui-test-profile-directory"
 
+    /// The two first-run affordances (`UITestLaunch`). `--ui-test-onboarding` asks for the
+    /// first-run flow over a store of its own; `--ui-test-skip-onboarding` asks a launch
+    /// that must land on the connect screen not to meet the flow first. They exist as a
+    /// pair because the flow's own UI test must launch *without* `--ui-test-demo` (the flow
+    /// is the connect screen's predecessor), while every test that proves the connect
+    /// screen itself must not be covered by a sheet on a clean Mac.
+    static let onboardingArgument = "--ui-test-onboarding"
+    static let skipOnboardingArgument = "--ui-test-skip-onboarding"
+
     /// The demo card's persona picker, and its one button: the two controls that
     /// replaced the connect screen's three persona rows (ticket 03).
     ///
@@ -144,6 +153,34 @@ extension XCUIApplication {
         if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
         return app
     }
+
+    /// Launches the app on the **connect screen**, with the first-run flow suppressed.
+    ///
+    /// This is the ordinary launch (`no --ui-test-demo`), plus the one thing a test needs
+    /// from the first-run state: that a clean Mac's first run does not put a sheet over the
+    /// screen the test is asserting on. It starts no session and changes no other behaviour,
+    /// so the connect screen's own controls are exactly what a person sees after finishing
+    /// the flow.
+    @MainActor
+    static func connectScreen() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += [UITestSupport.skipOnboardingArgument]
+        app.launch()
+        if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
+        return app
+    }
+
+    /// Launches the app into the **first-run flow**, over a store of its own and with no
+    /// session started: the one launch that may not use `--ui-test-demo`, because the flow
+    /// covers the connect screen and the test has to drive it away.
+    @MainActor
+    static func firstRun() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += [UITestSupport.onboardingArgument]
+        app.launch()
+        if let note = UITestSupport.windowPlacementNote(app) { XCTFail(note) }
+        return app
+    }
 }
 
 extension XCTestCase {
@@ -167,6 +204,26 @@ extension XCTestCase {
         row.click()
 
         return waitUntil(timeout: timeout) { (picker.value as? String) == title }
+    }
+
+    /// Opens the document rail, which every session starts with **collapsed**.
+    ///
+    /// The owner's layout note: the canvas is what the editor is for, so a session opens with
+    /// the rail away and one toolbar click brings it back. Every test that presses a rail verb
+    /// therefore starts here rather than assuming the rail is on screen — and the toggle is
+    /// asserted to be there whether or not the rail is, because it is the only way back.
+    ///
+    /// Returns whether `rail.export` is on screen afterwards, which is the rail's own proof that
+    /// it opened. Nothing is clicked when the rail is already open, so a test can call this to
+    /// say "the rail is open" rather than "toggle it".
+    @discardableResult
+    func openDocumentRail(in app: XCUIApplication, timeout: TimeInterval = 15) -> Bool {
+        let toggle = app.buttons["shell.rail.toggle"]
+        guard waitUntilExists(toggle, timeout: timeout) else { return false }
+        if !app.buttons["rail.export"].exists {
+            toggle.click()
+        }
+        return waitUntilExists(app.buttons["rail.export"], timeout: timeout)
     }
 
     /// Waits, by polling, for `element` to exist. Returns whether it did.

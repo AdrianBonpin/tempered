@@ -134,5 +134,25 @@ enum CriticalFlows {
             name: "profiles: create from a session, apply, refuse on mismatch",
             test: "ProfilesUITests/testProfilesCreateApplyAndRefuseOnMismatch"
         ),
+        // The onboarding ticket's flow, and the second one (after flow 1) that may not use
+        // `--ui-test-demo`: the first-run flow covers the connect screen, so the launch that
+        // drives it uses `--ui-test-onboarding` instead and lands on that screen when the
+        // flow closes. Slot 10 is the next free number; flow 1 remains the only one proving
+        // the connect screen's **own** button starts Demo Mode, which this flow never clicks.
+        Flow(
+            number: 10,
+            name: "first-run onboarding — welcome, both permission steps, Ready, Skip to the connect screen",
+            test: "OnboardingUITests/testFirstLaunchDrivesWelcomeThroughThePermissionStepAndSkipToTheConnectScreen"
+        ),
+        // The choice grid: a behaviour's fixed choices, the sheet that shows all of them, the
+        // write a pick makes and its undo, and the second cell a command brings with it. Slot
+        // 11 is the next free number. It had no UI coverage when the sheet landed, because the
+        // Synthetic Temper described no enumeration — `&bt` now reports the two alternative
+        // sets the firmware does, so the sheet is reachable in Demo Mode at all.
+        Flow(
+            number: 11,
+            name: "a behaviour's fixed choices — the grid, the write and its undo, and the profile argument",
+            test: "BehaviourChoiceUITests/testTheChoiceGridPicksWritesUndoesAndRevealsTheProfileArgument"
+        ),
     ]
 }

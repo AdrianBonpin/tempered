@@ -874,7 +874,8 @@ private struct ComboBindingPicker: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(draft.visibleParameters) { parameter in
                     parameterControl(
-                        name: parameterName(draft, index: parameter.index),
+                        name: draft.parameterName(at: parameter.index),
+                        behaviourName: draft.metadata.displayName,
                         parameter: parameter,
                         usageEncoding: draft.usageEncoding
                     )
@@ -894,16 +895,10 @@ private struct ComboBindingPicker: View {
         }
     }
 
-    private func parameterName(_ draft: BehaviourDraft, index: Int) -> String {
-        let name = draft.metadata.parameters.indices.contains(index)
-            ? draft.metadata.parameters[index].name
-            : ""
-        return name.isEmpty ? "Value \(index + 1)" : name
-    }
-
     @ViewBuilder
     private func parameterControl(
         name: String,
+        behaviourName: String,
         parameter: VisibleParameter,
         usageEncoding: HIDUsageEncoding
     ) -> some View {
@@ -936,7 +931,10 @@ private struct ComboBindingPicker: View {
                     .foregroundStyle(theme.color(.textMuted))
             }
 
-        case .enumeration, .layer:
+        case .layer:
+            // A layer keeps its menu: it is a list of the names the keymap reported, not a
+            // closed set of commands, and a square reading `NAV` explains nothing a menu row
+            // does not (`BehaviourChoiceLayout`).
             let options = parameter.editor.options(
                 layerIDs: model.document?.layers.map(\.id) ?? [],
                 layerNames: model.document?.layerNames ?? [:],
@@ -962,6 +960,22 @@ private struct ComboBindingPicker: View {
                 .accessibilityLabel(Text(name))
 
                 Spacer(minLength: 0)
+            }
+
+        case .enumeration:
+            // A closed set of fixed values: a menu for a short one, the Key Selector's
+            // squares for a long one — the same control the Behaviour Picker uses, writing
+            // through this route's `setParameter` so the pick joins the form's Save.
+            if let choice = parameter.editor.choice(behaviourName: behaviourName, parameterName: name) {
+                BehaviourChoiceControl(
+                    name: name,
+                    identifier: "combos.draft.parameter.\(parameter.index)",
+                    choice: choice,
+                    value: parameter.value,
+                    labelWidth: 80
+                ) { picked in
+                    model.setParameter(at: parameter.index, to: picked)
+                }
             }
 
         case .hidUsage:

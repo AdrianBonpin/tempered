@@ -231,10 +231,15 @@ PURE_KEYTEST_FILES=(
     "Sources/Tempered/KeyTest/KeyTestUnobservable.swift"
     "Sources/Tempered/KeyTest/KeyTestLayerInference.swift"
     "Sources/Tempered/KeyTest/KeyTestCapture.swift"
+    "Sources/Tempered/KeyTest/KeyTestCaptureMode.swift"
+    "Sources/Tempered/KeyTest/KeyboardEventTap.swift"
     "Sources/Tempered/KeyTest/KeyTestScope.swift"
     "Sources/Tempered/KeyTest/KeyTestState.swift"
     "Sources/Tempered/KeyTest/KeyTestPresentation.swift"
     "Sources/Tempered/KeyTest/InputMonitoringConsent.swift"
+    "Sources/Tempered/KeyTest/AccessibilityConsent.swift"
+    "Sources/Tempered/KeyTest/PermissionConsentCopy.swift"
+    "Sources/Tempered/KeyTest/AccessibilityAccessChecking.swift"
     "Sources/Tempered/KeyTest/HIDObservation.swift"
 )
 for file in "${PURE_KEYTEST_FILES[@]}"; do
@@ -245,8 +250,57 @@ for file in "${PURE_KEYTEST_FILES[@]}"; do
     fi
     while IFS= read -r violation; do
         [[ -z "$violation" ]] && continue
-        fail "$file must import no IOKit — the decisions are tested with the HID driver absent (found: ${violation#*:})"
-    done < <(grep -nE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]+(IOKit|IOKit\.hid|AppKit|CoreBluetooth)' "$path" || true)
+        fail "$file must import no IOKit, AppKit, CoreBluetooth, CoreGraphics or ApplicationServices — the decisions are tested with the HID driver and the event tap absent (found: ${violation#*:})"
+    done < <(grep -nE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]+(IOKit|IOKit\.hid|AppKit|CoreBluetooth|CoreGraphics|ApplicationServices|Carbon)' "$path" || true)
+done
+
+# ---------------------------------------------------------------------------
+# 7. Exactly one production file creates a keyboard event tap.
+# ---------------------------------------------------------------------------
+# Ticket 02's capture mode is a modifying `CGEventTap`. Ticket 02's seam is the
+# injectable driver, so the platform call lives in one file the decisions never see
+# (`CoreGraphicsEventTap`), exactly as `IOKitHIDObserver` is the only file importing
+# IOKit. A second creation site is how "capture only while the test is open" becomes
+# false: two taps, one of them nobody stops on close. The grep is the same style as
+# the seize rule above, and it also fails if the allowed file loses the call — the
+# guard must not pass because the feature was deleted by accident.
+TAP_CREATION_PATTERN='CGEvent\.tapCreate|CGEventTapCreate'
+TAP_DRIVER="$REPO_ROOT/Sources/Tempered/KeyTest/CoreGraphicsEventTap.swift"
+if [[ ! -f "$TAP_DRIVER" ]]; then
+    fail "expected the Keyboard Test's event-tap driver at ${TAP_DRIVER#"$REPO_ROOT"/} — capture has one platform file, and it is missing"
+elif ! grep -qE "$TAP_CREATION_PATTERN" "$TAP_DRIVER"; then
+    fail "${TAP_DRIVER#"$REPO_ROOT"/} no longer creates an event tap — the guard cannot pass vacuously, so either restore capture or delete this rule with the feature"
+fi
+while IFS= read -r violation; do
+    [[ -z "$violation" ]] && continue
+    file="${violation%%:*}"
+    [[ "$file" == "$TAP_DRIVER" ]] && continue
+    fail "only Sources/Tempered/KeyTest/CoreGraphicsEventTap.swift may create a keyboard event tap (found in ${file#"$REPO_ROOT"/}) — a second tap is one nobody stops when the test closes (ADR 0007)"
+done < <(grep -rnE "$TAP_CREATION_PATTERN" "$REPO_ROOT/Sources" || true)
+
+# ---------------------------------------------------------------------------
+# 8. A sidebar section's prose lives behind its ⓘ, not in the list.
+# ---------------------------------------------------------------------------
+# The owner's layout note: under **Profiles**, two paragraphs of explanation sat in the
+# sidebar and ate the rows' room. They moved verbatim into the section's ⓘ
+# (`EditorSidebarSection.info`, drawn by `SidebarSectionHeader`), and the rule that keeps
+# them there is this one — the copy has to be *in* the section's info value, and it may not
+# be drawn back into the section's list. Neither half can be checked by a test: the first
+# is a fact about which source file names the constant, and the second about a file's body,
+# and a test bundle that read either would read the checkout at run time (rule 2).
+#
+# Comment lines are skipped so the copies can be *named* in a doc comment where the reason
+# they are not drawn is explained.
+SIDEBAR_INFO="Sources/Tempered/Shell/EditorSidebar.swift"
+SIDEBAR_LIST="Sources/Tempered/UI/ProfilesSectionView.swift"
+for constant in ProfileSectionCopy.emptyDetail ProfileSectionCopy.importNote; do
+    if [[ -f "$REPO_ROOT/$SIDEBAR_INFO" ]] && ! grep -qF "$constant" "$REPO_ROOT/$SIDEBAR_INFO"; then
+        fail "$SIDEBAR_INFO does not carry $constant — a section's prose belongs in its ⓘ value (EditorSidebarSection.info), which is where the words and the header that draws them are kept together"
+    fi
+    while IFS= read -r violation; do
+        [[ -z "$violation" ]] && continue
+        fail "$SIDEBAR_LIST draws $constant in the list (line ${violation%%:*}) — the section's prose belongs behind the ⓘ in its heading, so the list is rows; see EditorSidebarSection.info"
+    done < <(awk -v constant="$constant" 'index($0, constant) && $0 !~ /^[[:space:]]*(\/\/|\/\*|\*)/ { print FNR }' "$REPO_ROOT/$SIDEBAR_LIST" 2>/dev/null || true)
 done
 
 if (( failures > 0 )); then
@@ -254,4 +308,4 @@ if (( failures > 0 )); then
     exit 1
 fi
 
-echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve and hold distinct numbers, the drawn keyboard is authored data, no test name is declared twice in a class, the Keyboard Test never seizes and its decisions import no IOKit"
+echo "==> lint passed: Frame codec imports nothing, no test reads the checkout, the critical flows resolve and hold distinct numbers, the drawn keyboard is authored data, no test name is declared twice in a class, the Keyboard Test never seizes, its decisions import no platform framework, exactly one file creates the event tap, and a sidebar section's prose lives behind its ⓘ"

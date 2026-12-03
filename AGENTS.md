@@ -16,11 +16,14 @@ and a spec disagree, the spec wins.
 | [ADR 0003](docs/adr/0003-profiles-stored-app-side.md) | Profiles are app-stored data, and never the keyboard's live state |
 | [ADR 0004](docs/adr/0004-non-rpc-device-surfaces.md) | Battery and the Keyboard Test read platform channels, under honest-degradation rules |
 | [ADR 0005](docs/adr/0005-offline-import-consequence-retired.md) | ADR 0003's decision stands; its "offline import" consequence is retired, because the file actions live in a session |
+| [ADR 0006](docs/adr/0006-first-run-permission-onboarding.md) | Input Monitoring is offered once at first run, and the Settings pane gains a Permissions section — without becoming a gate, a second preference or a launch-time ask |
+| [ADR 0007](docs/adr/0007-keyboard-test-capture.md) | The Keyboard Test may capture keys while it is open, under a second (Accessibility) consent, scoped in time rather than by device — never a seized device |
 | [Design tokens](docs/design-tokens.md) | The token table with its gridline sources, the font fallbacks, and the generated app icon |
 | [v1 spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md) | Problem, solution, constraints, testing seams, open questions |
 | [v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md) | Profiles, Settings, battery, the Keyboard Test, and the editor's rough edges |
 | [v1 tickets](docs/tickets/tempered-native-client/README.md) | The v1 build order and per-ticket scope |
 | [v2 tickets](docs/tickets/tempered-v2/README.md) | The v2 build order and per-ticket scope |
+| [Onboarding tickets](docs/tickets/onboarding-permissions/README.md) | The first-run flow, both consents it offers, and the Settings Permissions section |
 
 Naming: the application is **Tempered**. `zmk-studio-native` is a retired working
 title — do not reintroduce it in code, docs, bundles, or commit messages. The
@@ -74,14 +77,17 @@ Notes:
   there *and* in `.github/workflows/ci.yml`, which runs the individual scripts
   rather than `check.sh` so each stage keeps its own name in the CI log; the two
   are kept stage for stage. Do not weaken a stage to make CI green.
-  The lint stage is not a style pass: it runs **six source guards**, each a grep
+  The lint stage is not a style pass: it runs **seven source guards**, each a grep
   or awk over source that a test bundle could not make. In order: the Frame codec
   imports nothing; no file under `Tests/` reads the checkout; every
   `CriticalFlows` entry resolves to a test method that exists, and no two entries
   claim the same number; the Key Selector's
   drawn keyboard records its provenance and reads no firmware layout; no test
-  class declares the same `func test…` name twice; and the Keyboard Test never
-  names `kIOHIDOptionsTypeSeizeDevice` and its decision files import no IOKit.
+  class declares the same `func test…` name twice; the Keyboard Test never
+  names `kIOHIDOptionsTypeSeizeDevice` and its decision files import no platform
+  framework; and exactly one production file creates the keyboard event tap
+  (`CoreGraphicsEventTap.swift`) — the guard also fails if that file loses the
+  call, so capture cannot be deleted by accident and leave a green rule behind.
   Each rule carries its reason above it in `scripts/lint.sh` — read that before
   changing one.
 - Generated artefacts — `Tempered.xcodeproj`, `build/`, `DerivedData`, `.pb.swift`
@@ -136,9 +142,9 @@ Tests may read the built product through `Bundle.main` (it lives in DerivedData,
 outside any protected folder) and nothing else: no `#filePath`, no
 `FileManager`, no `contentsOf:`. A guard that needs the source text as text
 belongs in `scripts/lint.sh`, where the grep runs as your shell and needs no
-folder consent. `scripts/lint.sh` enforces that rule and five others — the six
+folder consent. `scripts/lint.sh` enforces that rule and six others — the seven
 stages are listed under the gate above — including the Frame codec importing
-nothing at all.
+nothing at all, and the one production file the event tap may live in.
 
 **Test runs are serialised machine-wide.** Every worktree builds an app with the
 same bundle id (`com.adrianbonpin.tempered`), so two `xcodebuild test` runs at
@@ -188,13 +194,15 @@ Consequences worth remembering:
   **That viability is settled below, and it is not "no".**
 - XCUITest targets Demo Mode, not hardware. Never add a UI test that requires a
   real keyboard, and note that the Keyboard Test is deliberately outside this list:
-  Demo Mode has no HID device, so its coverage is unit tests behind the injectable
-  HID seam. There are **nine critical flows**, named in
+  Demo Mode has no HID device, so its coverage — including capture, which never
+  installs a real tap in a test — is unit tests behind the injectable HID and
+  event-tap seams. There are **eleven critical flows**, named in
   `Tests/TemperedUITests/CriticalFlows.swift`, which resolves each to the one test
   that proves it (`scripts/lint.sh` fails the gate if a named test is renamed or
   deleted, so a flow cannot quietly retire):
-  1. connect to Demo Mode — the connect screen's own button, the one flow that may
-     not use `--ui-test-demo`;
+  1. connect to Demo Mode — the connect screen's own button, pressed on a launch that
+     started no session. Flow 10 also may not use `--ui-test-demo` (the first-run flow
+     covers the connect screen) and launches with `--ui-test-onboarding` instead;
   2. quick-assign and auto-advance;
   3. combo add and edit;
   4. the unsaved-changes flow;
@@ -205,13 +213,23 @@ Consequences worth remembering:
   7. the Key Selector (open, search, pick);
   8. the settings scene — switching the modifier convention relabels the keycaps
      live;
-  9. profiles: create from a session, apply, refuse on mismatch.
+  9. profiles: create from a session, apply, refuse on mismatch;
+  10. the first-run onboarding — Welcome → the Input Monitoring step → the Accessibility step →
+      Ready → Skip → the connect screen, launched with `--ui-test-onboarding` so a test never
+      records a completion on the Mac it runs on;
+  11. a behaviour's fixed choices — the grid of squares, the write a pick makes and its ⌘Z, and
+      the profile argument that choosing `BT_SEL` reveals beside it. It runs on the CTL layer,
+      whose keys carry `&bt`, and it is the one flow that depends on the Synthetic Temper
+      describing an **enumeration**: `&bt` reports the two alternative parameter sets the
+      firmware does, so the sheet is reachable in Demo Mode at all.
 - App launch dominates the suite's cost, so a test that needs nothing from the
   connect screen launches with `XCUIApplication.demo("temper")` — the app's
   `--ui-test-demo <persona-id>` argument (`Sources/Tempered/App/UITestLaunch.swift`),
   which starts the same `EditorSession.startDemo` the connect screen's button
   starts. It is inert without the argument, so a test that asserts the connect
-  screen uses a plain `launch()` and no arguments. Waits go through
+  screen launches with `--ui-test-skip-onboarding` and no `--ui-test-demo`: the flag only
+  suppresses the first-run sheet, so the screen and its own controls are the ones a person
+  sees after finishing it. Waits go through
   `UITestSupport`'s poll helpers rather than `waitForExistence`, which costs a
   second even when the element is already there.
 - A run that times out waiting for an element that is plainly on screen is
@@ -311,13 +329,25 @@ quibble.
   drift; the protocol messages are regenerated from pinned protos; and the Key
   Selector's drawn keyboard is the opposite case, authored data whose provenance
   note says so — never presented as firmware geometry.
-- **Input Monitoring is a consent asked in context, never an entitlement.** The
-  Keyboard Test asks for `kTCCServiceListenEvent` only when its route opens,
-  pre-flighted, with a path to System Settings — never at launch and never at
-  connect. Tempered keeps no entitlement for it (the entitlement set stays empty,
-  as the Releases section says), and the test observes: it never seizes a device,
-  never captures device-blind, and its decision files import no IOKit — a lint
-  stage, not a convention.
+- **Permissions are consents asked in context, never entitlements.** The
+  Keyboard Test asks for `kTCCServiceListenEvent` (Input Monitoring) when its
+  route opens, and for Accessibility when a person starts capture there —
+  pre-flighted, with a path to System Settings, never at launch and never at
+  connect. Tempered keeps no entitlement for either (the entitlement set stays
+  empty, as the Releases section says), and the test observes: it never seizes a
+  device, and its decision files import no IOKit or Core Graphics — a lint stage,
+  not a convention.
+- **Capture is scoped in time, not by device.** The Keyboard Test's optional
+  capture is a modifying event tap in front of the focused app, and macOS reports
+  no per-device attribution for one, so while it is on it holds keys back from
+  **every** keyboard on the Mac — the surface says so, beside the name of the
+  keyboard being tested. It is off by default, off whenever the test is not open,
+  and never on while another app is frontmost. Every escape releases it: the
+  visible Stop control, window deactivation, the test closing, the session
+  ending, app termination, macOS disabling the tap, and the always-passed chord
+  ⌃⌥⌘⎋. A tap that cannot install leaves the test observer-only and says why; it
+  is never silently re-armed. Only `CoreGraphicsEventTap` may create a tap
+  (`scripts/lint.sh`), and nothing seizes a device ([ADR 0007](docs/adr/0007-keyboard-test-capture.md)).
 - **No secrets in-tree.** The Apple signing and notarization secrets exist only
   as CI variables — never in a file, a test fixture, or a commit message. See
   [SECURITY.md](SECURITY.md) for disclosure, and the spec for release.

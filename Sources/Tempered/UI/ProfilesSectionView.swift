@@ -4,9 +4,17 @@ import SwiftUI
 /// the keyboard, or from a file), and the ones each row offers.
 ///
 /// It renders `ProfilesModel`'s four states, `ProfileApplyModel`'s report and
-/// `ProfileFileReport` — an empty list explains itself and points at "Save current state as
-/// Profile…", a store that could not be read says so by name, a save in flight is visible, and a
-/// row shows the profile's colour, its icon and its title beside its **Apply** verb.
+/// `ProfileFileReport` — an empty list explains itself in one line and points at "Save current
+/// state as Profile…", a store that could not be read says so by name, a save in flight is
+/// visible, and a row shows the profile's colour, its icon and its title beside its **Apply** verb.
+///
+/// ## What is *not* drawn here
+///
+/// The section's prose — what a Profile is, and the sentence about what an imported settings file
+/// was checked against — is beside the section's name in the sidebar's heading, behind the ⓘ
+/// (`EditorSidebarSection.info`, `SidebarSectionHeader`). The words are unchanged and still on
+/// screen with the actions they qualify; they are one click away rather than a paragraph in the
+/// list, because the list is where the rows go.
 ///
 /// ## What a row's Apply does
 ///
@@ -29,14 +37,17 @@ import SwiftUI
 /// They live here because this is where the list is, and the list exists only inside a session
 /// (spec, [Amendment 1](../../../docs/superpowers/specs/2026-12-02-tempered-v2.md#amendments)):
 /// importing a file with no keyboard connected was the original promise, and it was amended
-/// rather than built. Under the import action sits the sentence that keeps the structural
-/// check honest (`ProfileSectionCopy.importNote`): the file was checked against itself, and the
-/// check against a keyboard happens when the Profile is applied.
+/// rather than built. The sentence that keeps the structural check honest
+/// (`ProfileSectionCopy.importNote`) — the file was checked against itself, and the check against
+/// a keyboard happens when the Profile is applied — is one of the two paragraphs behind this
+/// section's ⓘ, so it is still on screen with the action it qualifies without sitting in the list.
 ///
 /// So the view itself implements none of the verbs: applying is `ProfileApplyModel`'s, managing
-/// is the popover's, and the file verbs are `ProfilesModel`'s. A row's actions are composed
-/// rather than owned — the manage button, the apply button and the export button are three
-/// affordances in one trailing `HStack`, so no ticket's verb replaces another's.
+/// is the popover's, and the file verbs are `ProfilesModel`'s. A row's actions are composed rather
+/// than owned — `ProfileRowView` draws the manage button, the apply button and the export button
+/// as three affordances in one trailing group, so no ticket's verb replaces another's, and it is
+/// there (not here) that the group is revealed, kept on one line, and degraded to a `⋯` menu when
+/// the sidebar cannot hold it.
 struct ProfilesSection: View {
     let profiles: ProfilesModel
     let session: EditorSession
@@ -91,18 +102,15 @@ struct ProfilesSection: View {
             .accessibilityIdentifier("sidebar.profiles.reading")
 
         case .empty:
+            // The empty state is a line, not a paragraph: what a Profile *is* lives behind the
+            // ⓘ in this section's heading (`EditorSidebarSection.info`), with the sentence the
+            // import action owes, so the section shows its rows and nothing else.
             Text(ProfileSectionCopy.emptyHeadline)
                 .temperBody()
                 .accessibilityIdentifier("sidebar.profiles.empty.headline")
 
-            Text(ProfileSectionCopy.emptyDetail)
-                .temperMicro()
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("sidebar.profiles.empty.detail")
-
             saveRow
             importRow
-            importNoteRow
 
             // A refusal can happen on a list that is still empty — that is the first-run case
             // this ticket exists for — so the report is drawn here too, not only under a list
@@ -118,7 +126,6 @@ struct ProfilesSection: View {
 
             saveRow
             importRow
-            importNoteRow
 
             if let failure = profiles.saveFailure {
                 failureRow(failure)
@@ -160,79 +167,38 @@ struct ProfilesSection: View {
 
     // MARK: - Rows
 
-    /// One stored profile: its colour, its icon, its title — and its **Apply** verb, beside the
-    /// manage popover ticket 12 gave it.
-    ///
-    /// The colour is a dot *and* the icon's tint, because a colour alone is not a difference a
-    /// colour-blind person can read — and the row's accessibility label names all three, so the
-    /// tree says what the pixels do.
+    /// One stored profile: its colour, its icon, its title — and its verbs, in `ProfileRowView`,
+    /// which is where the row's own state and its no-wrap rule live.
     private func row(_ profile: Profile) -> some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(profile.color.rgb.color)
-                .frame(width: 8, height: 8)
-                .accessibilityHidden(true)
-
-            Image(systemName: profile.icon.symbolName)
-                .font(.system(size: TemperTypeScale.small))
-                .foregroundStyle(profile.color.rgb.color)
-                .accessibilityHidden(true)
-
-            Text(profile.title)
-                .temperBody()
-                .lineLimit(1)
-                .truncationMode(.tail)
-                // The row's whole meaning in the tree: the glyph and the swatch beside it
-                // are decorative and hidden, so the title carries all three facts a person
-                // reads — and every row shares one identifier, which is what lets a test
-                // count them.
-                .accessibilityLabel(ProfileSectionCopy.rowLabel(profile))
-                .accessibilityIdentifier("sidebar.profile.title")
-
-            Spacer(minLength: 4)
-
-            // The row's actions, composed rather than owned: ticket 13's apply, ticket 12's
-            // manage popover and ticket 14's export are three affordances in one HStack, and
-            // no one of them replaces another.
-            HStack(spacing: 2) {
-                applyButton(profile)
-                ProfileManageButton(profile: profile, profiles: profiles)
-                exportButton(profile)
-            }
-        }
-        .padding(.vertical, 1)
-        .help(ProfileSectionCopy.rowHelp(profile))
+        ProfileRowView(
+            profile: profile,
+            session: session,
+            profiles: profiles,
+            applying: applying,
+            availability: ProfileApplyAvailability(session: session, applying: applying),
+            onApply: apply,
+            onExport: export
+        )
     }
 
-    /// The row's **Apply**: one click, the validated path, the Unsaved Changes flow.
+    /// The row's **Apply**, as a click path: the Unsaved Changes question first, then the
+    /// validated write.
     ///
-    /// Disabled — with the reason in its tooltip — when there is no keyboard to validate
-    /// against, when the keyboard is locked (an apply writes, and the lock refuses writes), or
-    /// while another apply is running.
-    private func applyButton(_ profile: Profile) -> some View {
-        let hasKeyboard = session.studioClient != nil
-        let isAvailable = hasKeyboard && !session.isLocked && !applying.isBusy
+    /// A clean keyboard applies on the click; one with unsaved changes gets a confirmation that
+    /// names what the Profile would replace, and `confirmApply` finishes the job when the person
+    /// says yes.
+    private func apply(_ profile: Profile) {
+        // The verb is disabled when it cannot run, and this is the same answer for the paths that
+        // are not a click on that button — the row's `⋯` menu and its VoiceOver actions.
+        guard ProfileApplyAvailability(session: session, applying: applying).isAvailable else { return }
+        let unsaved = session.unsavedChanges.isClean ? nil : session.unsavedChanges.summary
+        guard applying.requestApply(profile, overUnsavedChanges: unsaved) else { return }
+        run(profile)
+    }
 
-        return Button(ProfileApplyCopy.actionLabel) {
-            let unsaved = session.unsavedChanges.isClean ? nil : session.unsavedChanges.summary
-            // A clean keyboard applies on the click; one with unsaved changes gets a
-            // confirmation that names what the Profile would replace, and `confirmApply`
-            // finishes the job when the person says yes.
-            guard applying.requestApply(profile, overUnsavedChanges: unsaved) else { return }
-            run(profile)
-        }
-        .buttonStyle(.borderless)
-        .controlSize(.small)
-        .disabled(!isAvailable)
-        .accessibilityLabel("Apply \(profile.title)")
-        .accessibilityIdentifier("sidebar.profile.apply")
-        .help(
-            ProfileApplyCopy.actionHelp(
-                profile,
-                isLocked: session.isLocked,
-                hasKeyboard: hasKeyboard
-            )
-        )
+    /// The row's **Export**, as a click path: the Profile written out as a settings file.
+    private func export(_ profile: Profile) {
+        Task { await profiles.export(profile) }
     }
 
     /// The one action that fills the list. Disabled — with the reason in its tooltip — when
@@ -313,41 +279,6 @@ struct ProfilesSection: View {
         .disabled(!isAvailable)
         .accessibilityIdentifier("sidebar.profiles.import")
         .help(ProfileSectionCopy.importHelp(storeIsUnreadable: isUnreadable) ?? "")
-    }
-
-    /// **The sentence this ticket cannot leave unsaid**, under the action it qualifies: an
-    /// imported file has been checked against itself, and the check against a keyboard is the
-    /// apply. It is always on screen with the action, not only in a tooltip, because a tooltip
-    /// is not where a person decides whether to trust a file.
-    private var importNoteRow: some View {
-        Text(ProfileSectionCopy.importNote)
-            .temperMicro()
-            .foregroundStyle(theme.color(.textMuted))
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, 1)
-            .accessibilityIdentifier("sidebar.profiles.import.note")
-    }
-
-    /// **Export…**, on the row it exports: a Profile written out as a settings file, title,
-    /// icon, colour, origin and payload. Never asks a keyboard anything, so it is always
-    /// offered.
-    private func exportButton(_ profile: Profile) -> some View {
-        Button {
-            Task { await profiles.export(profile) }
-        } label: {
-            if profiles.isExporting {
-                ProgressView().controlSize(.mini)
-            } else {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: TemperTypeScale.micro, weight: .semibold))
-                    .foregroundStyle(theme.color(.textMuted))
-            }
-        }
-        .buttonStyle(.plain)
-        .disabled(profiles.isExporting)
-        .accessibilityLabel("Export \(profile.title) to a settings file")
-        .accessibilityIdentifier("sidebar.profile.export")
-        .help(ProfileSectionCopy.exportHelp(profile))
     }
 
     /// What the last file verb did, under the list it changed or did not change: the headline,

@@ -14,8 +14,14 @@ enum ProfileSectionCopy {
     /// points at this button by name.
     static let saveAction = "Save current state as Profile…"
 
-    /// The empty state: what is missing, and what a Profile is.
+    /// The empty state's headline: what is missing. One line, because a section's list is for its
+    /// rows — the paragraph that explains what a Profile is sits in the section's ⓘ
+    /// (`emptyDetail`, `EditorSidebarSection.info`).
     static let emptyHeadline = "No Profiles yet"
+
+    /// What a Profile is, in full. Drawn in the Profiles section's ⓘ popover rather than under
+    /// the first row: the words are unchanged, and they are still on screen with the action they
+    /// qualify — one click away instead of in the list.
 
     static let emptyDetail = """
     A Profile is a snapshot of this keyboard's whole editable state — its keymap, combos and \
@@ -36,8 +42,9 @@ enum ProfileSectionCopy {
     /// An import validates the file against itself — its schema version and its internal
     /// consistency — and nothing else. Full device-level validation
     /// happens at apply time, through the same validated Import path as any other Profile. The
-    /// copy says so where the action is, on the panel, and in the report after an import, so
-    /// the structural check never implies more safety than it has.
+    /// copy says so where the action is — in the Profiles section's ⓘ, beside the heading that
+    /// names the list Import fills — on the panel, and in the report after an import, so the
+    /// structural check never implies more safety than it has.
     static let importNote = """
     A settings file is checked here against itself — that it is one keymap and that its version is one Tempered reads. Full validation against a keyboard happens when you apply the Profile, and a document that does not fit is refused whole then.
     """
@@ -105,6 +112,34 @@ enum ProfileSectionCopy {
         never makes the profile the keyboard's state.
         """
     }
+
+    // MARK: - A row's verbs
+
+    /// A row's **Apply** as it is spoken: the verb and the Profile it acts on, so a list of
+    /// identical buttons is a list a person can tell apart. The verb is drawn as a glyph at a
+    /// sidebar's width, so this label is the only place the word appears in the tree.
+    static func applyVerbLabel(_ profile: Profile) -> String {
+        "Apply \(profile.title)"
+    }
+
+    /// **Manage** inside the verbs' `⋯` fallback, and as the row's VoiceOver action: the ellipsis
+    /// promises the popover, and the row it belongs to is already named by the element it is an
+    /// action on.
+    static let manageVerbLabel = "Manage…"
+
+    /// A row's **Export** as it is spoken, with what it writes.
+    static func exportVerbLabel(_ profile: Profile) -> String {
+        "Export \(profile.title) to a settings file"
+    }
+
+    /// The `⋯` a row draws when three verbs do not fit, as it is spoken: the verbs are not named
+    /// one by one, so the label has to promise them and name the row they belong to.
+    static func moreVerbsLabel(_ profile: Profile) -> String {
+        "More actions for \(profile.title)"
+    }
+
+    /// The `⋯`'s tooltip.
+    static let moreVerbsHelp = "Apply, manage or export this Profile."
 
     // MARK: - The manage popover (ticket 12)
 

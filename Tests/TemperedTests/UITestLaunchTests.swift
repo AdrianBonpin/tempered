@@ -162,4 +162,37 @@ final class UITestLaunchTests: XCTestCase {
     func testTheProfileDirectoryFlagIsNotAnOrdinaryLaunchArgument() {
         XCTAssertNil(UITestLaunch.demoOption(arguments: [profileDirectoryFlag, "/tmp/profiles"]))
     }
+
+    // MARK: - The first-run onboarding affordances
+
+    /// An ordinary launch asks for neither: no `--ui-test-demo`, no skip flag and no
+    /// first-run request, so the flow's own persisted state decides whether it appears.
+    func testAnOrdinaryLaunchSuppressesNothingAndRequestsNoFirstRun() {
+        XCTAssertFalse(UITestLaunch.onboardingRequested(arguments: []))
+        XCTAssertFalse(UITestLaunch.onboardingRequested(arguments: ["/path/to/Tempered.app/Contents/MacOS/Tempered"]))
+        XCTAssertFalse(UITestLaunch.suppressesOnboarding(arguments: []))
+    }
+
+    /// The three ways a UI test says what it wants from the first run: a Demo Mode launch
+    /// is not a first run, the explicit skip flag hides the flow without starting a
+    /// session, and `--ui-test-onboarding` asks for it — and outranks both, so it can never
+    /// be the argument that hides what it asked to see.
+    func testTheFirstRunFlagsSayWhatTheLaunchWants() {
+        let skip = UITestLaunch.skipOnboardingArgument
+        let requested = UITestLaunch.onboardingArgument
+
+        XCTAssertTrue(UITestLaunch.suppressesOnboarding(arguments: [skip]))
+        XCTAssertTrue(UITestLaunch.suppressesOnboarding(arguments: [demoFlag, DemoDeviceOption.temper.id]))
+        XCTAssertTrue(
+            UITestLaunch.suppressesOnboarding(arguments: [demoFlag, "no-such-persona"]),
+            "an unknown persona is still a launch that asked for Demo Mode"
+        )
+
+        XCTAssertTrue(UITestLaunch.onboardingRequested(arguments: [requested]))
+        XCTAssertFalse(UITestLaunch.suppressesOnboarding(arguments: [requested]))
+        XCTAssertFalse(
+            UITestLaunch.suppressesOnboarding(arguments: [requested, skip]),
+            "the request to see the flow outranks the flag that would hide it"
+        )
+    }
 }

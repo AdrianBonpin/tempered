@@ -1,35 +1,92 @@
 <table>
   <tr>
-    <td><img src="assets/icon/tempered-1024.png" alt="Tempered app icon" width="88" height="88"></td>
+    <td width="104"><img src="assets/icon/tempered-1024.png" alt="Tempered" width="88" height="88"></td>
     <td>
       <h1>Tempered</h1>
-      <p>A native macOS client for ZMK keyboards. No WebView.</p>
+      <p><strong>A native macOS client for ZMK keyboards.</strong><br>
+      Edit keymaps, combos and runtime behaviours over Bluetooth LE or USB — a real Mac
+      app, no WebView, no account, no telemetry.</p>
     </td>
   </tr>
 </table>
 
-**Tempered** edits ZMK keyboards over BLE or USB: keymaps, combos, and runtime
-behaviours, drawn against the keyboard's real Physical Layout, with
-quick-assign, plain-English behaviour tooltips, Export / Import / Reset of the
-full editable state as diffable JSON, **Profiles** that keep a named snapshot in
-the app, **battery** and a **Keyboard Test** read from channels the platform
-exposes but the protocol has no word for, and a **Demo Mode** that runs the whole
-editor against a synthetic Temper with no hardware attached.
+<img width="49%" alt="Connect screen: your keyboard, above a compact Demo Mode card" src="docs/screenshots/01-connect.png"> <img width="49%" alt="The editor: keymap canvas with layer-switch markers" src="docs/screenshots/02-editor-keymap.png">
 
-It is written in Swift 6 / SwiftUI with AppKit interop where the platform
-demands it (menus, the key canvas' accessibility escape hatch). There is no
-WebView and no web UI. The ZMK Studio wire protocol is unchanged — Tempered is a
-client, not a firmware change.
+Tempered edits a ZMK keyboard over **Bluetooth LE** or **USB serial**: the keymap on the
+keyboard's own Physical Layout, the combo pool, and runtime behaviours, with quick-assign,
+plain-English labels, whole-document validation before anything is written, and Export /
+Import / Reset of the entire editable state as diffable JSON. On top of that it keeps
+**Profiles** — named snapshots stored by the app, never on the keyboard — reads **battery**
+during a session, offers a **Keyboard Test** that lights up the canvas as you type, and runs
+the whole editor against a synthetic keyboard in **Demo Mode** with no hardware attached.
 
-Tempered is under active development and has no public release yet. The
-governing design documents are [the v1 spec](docs/superpowers/specs/2026-12-01-tempered-native-client.md)
-and [the v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md); the
-vocabulary is in [GLOSSARY.md](GLOSSARY.md).
+It is Swift 6 / SwiftUI with AppKit where the platform demands it. The ZMK Studio wire
+protocol is unchanged: Tempered is a client, not a firmware change, so the same keyboard
+works here and in the web client.
 
----
+**[Download the latest release »](https://github.com/AdrianBonpin/tempered/releases/latest)** ·
+[Build from source](#build-from-source) ·
+[Why another ZMK client](#why-another-zmk-client)
+
+## Install
+
+Tempered needs **macOS 14 or later**. Download the `.dmg` from
+[Releases](https://github.com/AdrianBonpin/tempered/releases), open it, and drag **Tempered**
+into Applications. Release builds are Developer-ID signed, notarized and stapled, so they
+open without a Gatekeeper detour.
+
+To run from source instead, see [Build from source](#build-from-source).
+
+## First run, and the two permissions
+
+Tempered asks for nothing it does not use, and **both permissions are optional** — every
+surface except the ones named below works without them. The first run walks through them once
+and you can come back any time from **Settings → Permissions** (⌘,). Nothing is requested at
+launch by the app itself, and there is no entitlement behind either: they are macOS consents you
+can revoke in System Settings.
+
+| Permission | What it powers | Without it |
+| --- | --- | --- |
+| **Input Monitoring** | the **Keyboard Test** — macOS delivers the keystrokes of the keyboard you are testing, and the matching keycap lights up | everything else works; the test says the permission is off instead of watching nothing |
+| **Accessibility** | **capture** in the Keyboard Test — while capture is on, keystrokes are held back before they reach the app behind the window | the test still lights every key you press, but the keys also type into whatever is behind the window |
+
+Two things worth knowing before you grant the second one. Capture is **global for as long as it
+is on**, because macOS reports no per-keyboard attribution for an event tap: it holds keys back
+from every keyboard on the Mac, not only the one being tested. And it is **on only while the
+Keyboard Test is in front** — it ends when you click away, close the test, or press
+⌃⌥⌘⎋, which is always passed through. Tempered never seizes a device.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| <img alt="Key Selector: grouped squares with an explanation line" src="docs/screenshots/03-key-selector-grid.png"> <br>**Key Selector** — every keycode ZMK defines as grouped squares; hover or move onto one and the line beneath says what it does | <img alt="Key Selector keyboard view" src="docs/screenshots/04-key-selector-keyboard.png"> <br>**…or a drawn keyboard** — a reference HID layout authored for the picker, not the keyboard's physical layout |
+| <img alt="Behaviour options sheet for a Bluetooth command" src="docs/screenshots/05-behaviour-options.png"> <br>**Behaviour options** — a behaviour's fixed commands as squares, with its arguments when it has them | <img alt="Profiles section with a saved profile" src="docs/screenshots/06-profiles.png"> <br>**Profiles** — named snapshots kept by the app, applied through the same validated path as Import |
+| <img alt="Settings: modifier display and permissions" src="docs/screenshots/07-settings.png"> <br>**Settings** — one preference, and the live state of both consents | <img alt="Onboarding, ready step" src="docs/screenshots/08-onboarding.png"> <br>**First run** — what it is, the two permissions, and what to do next |
+
+Everything above is captured in **Demo Mode**, against a synthetic keyboard: the same screens,
+no hardware. Demo Mode is always banner-marked, so a synthetic keyboard can never be mistaken
+for yours. [The caption for every image](docs/screenshots/README.md) says which launch mode
+produced it.
+
+## What it will not do
+
+Worth stating plainly, because a keyboard app deserves a straight answer:
+
+- **No telemetry, no accounts, no analytics, no update pings.** Nothing leaves your Mac.
+- **The keyboard remains the only authority.** Profiles are input, never live state; nothing is
+  written to NVS without you pressing Save.
+- **No firmware changes.** The Studio protocol is untouched; no battery RPC, no key events.
+- **The Keyboard Test is usage-level**, not per-key matrix testing — the protocol carries no
+  position events. Layers shown there are **inferred** from the keys you press, and the surface
+  says so.
 
 ## Contents
 
+- [Install](#install)
+- [First run, and the two permissions](#first-run-and-the-two-permissions)
+- [Screenshots](#screenshots)
+- [What it will not do](#what-it-will-not-do)
 - [Why another ZMK client](#why-another-zmk-client)
 - [What Tempered does](#what-tempered-does)
 - [Profiles](#profiles)
@@ -282,7 +339,26 @@ peripheral on the desk, so **every** Bluetooth node is confirmed by a press:
 keystroke becoming the one the test follows. A device held by another app is
 reported as seized, a keyboard with no HID presence here says so, and a capture
 that cannot start says that too — the surface is never blank. Tempered never
-seizes a keyboard and has no global, device-blind capture.
+seizes a keyboard: capture is a Core Graphics event tap in front of the focused
+application, never exclusive access to a HID device.
+
+**Capture, while the test is open — and only then.** Testing a key used to type
+it into whatever was behind the window, which changed the thing being tested
+around. The surface now offers **capture**: a modifying event tap that holds
+keystrokes back from the focused app, so pressing a key only lights its keycap.
+It needs **Accessibility** (`kTCCServiceAccessibility`) — a second user consent,
+distinct from Input Monitoring and never an entitlement — pre-flighted silently
+and asked in context, with the exact System Settings pane when the answer is
+already no. Capture is off by default and off whenever the test is not open.
+macOS reports no per-device attribution for an event tap, so **while capture is
+on it holds keys back from every keyboard on this Mac, not only the one being
+tested**; the surface says that plainly instead of implying the capture is
+scoped to the tested keyboard. The canvas still lights every press, because the
+HID observer reads upstream of the tap. The escape cannot be swallowed: the
+visible **Stop capture** control, switching away from Tempered, closing the test,
+ending the session, quitting the app, macOS disabling the tap, and the documented
+chord **⌃⌥⌘⎋** all release it. Without Accessibility the test keeps working
+observer-only and says why capture is unavailable.
 
 **Usage-level, and honest about it.** A press glows every keycap on the visible
 layer whose binding produces that HID *usage*; when two keys share a binding both
@@ -297,12 +373,18 @@ surface's own copy rather than left as keys that never light.
 
 **What has been verified, and what has not.** Every decision above is a value
 proven by unit tests with the HID driver absent, and the driver decides nothing.
-Real capture has *not* yet been confirmed on hardware: the Bluetooth
-peripheral→virtual-HID-node mapping is still an open question in the
+Capture's state machine, every escape from it, the frontmost guard, and the fact
+that the observer keeps lighting the canvas while a tap is swallowing keys are
+unit tests behind the injectable event-tap and Accessibility seams; no test
+installs a real tap or touches TCC. Real HID capture has *not* yet been confirmed
+on hardware: the Bluetooth peripheral→virtual-HID-node mapping is still an open
+question in the
 [v2 spec](docs/superpowers/specs/2026-12-02-tempered-v2.md#open-questions), which
 is exactly why every Bluetooth node is confirmed by a press and why an
 unrecognised transport string degrades to "no Bluetooth HID node" instead of a
 guess. A reliable mapping would buy a shorter path, not a different verdict.
+Capture is offered only with Accessibility already granted — it is a user
+consent, and Tempered never prompts for it at launch or at connect.
 
 ## Choosing a keycode
 
@@ -472,7 +554,7 @@ The suite is organised around one public interface per significant module:
 | Keycode catalogue | Completeness against ZMK's published keycode list, modifier-wrapped decoding, page-aware bare ids, the unknown-usage fallback, and the search aliases |
 | Battery decisions | Every Battery Service instance kept distinct, the two honest absences, the `0%` ambiguity, and the gate that no read exists outside a live Bluetooth session |
 | Keyboard Test decisions | Consent, scoping, capture, glow, inferred layers and unobservable bindings — every verdict driven with the HID driver absent |
-| XCUITest on Demo Mode | The joined-up UI: the nine flows in `Tests/TemperedUITests/CriticalFlows.swift` (see [AGENTS.md](AGENTS.md#xcuitest-needs-a-gui-login-session)) |
+| XCUITest | The joined-up UI: the eleven flows in `Tests/TemperedUITests/CriticalFlows.swift` (see [AGENTS.md](AGENTS.md#xcuitest-needs-a-gui-login-session)) |
 
 Expected values are derived independently — golden frames from the documented
 grammar, persona scripts, round-tripped documents — rather than from mocks of
@@ -487,10 +569,11 @@ but not a hosted-runner assumption. See [AGENTS.md](AGENTS.md).
 generated data against its source (the bundled Physical Layout, and the app
 icon's macOS slots against the committed master), lints, generates the project,
 builds and runs the unit tests, failing on the first red stage. The lint stage is
-six source guards, not a style pass: the Frame codec imports nothing, no test
+seven source guards, not a style pass: the Frame codec imports nothing, no test
 reads the checkout, the critical flows resolve, the Key Selector's drawn keyboard
-stays authored data, no test class declares one test name twice, and the Keyboard
-Test never seizes a device or imports IOKit into a decision. [AGENTS.md](AGENTS.md)
+stays authored data, no test class declares one test name twice, the Keyboard
+Test never seizes a device or imports IOKit/Core Graphics into a decision, and
+exactly one production file creates the keyboard event tap. [AGENTS.md](AGENTS.md)
 keeps the list with the reasons.
 
 ## Release

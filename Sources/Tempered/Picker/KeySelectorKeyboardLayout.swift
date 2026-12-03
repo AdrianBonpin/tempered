@@ -181,6 +181,85 @@ enum KeySelectorKeyboardLayout {
     static let allKeys: [Key] = mediaStrip.keys + blocks.flatMap { $0.rows.flatMap(\.keys) }
 }
 
+/// The drawn board's **size**, derived from the authored table above and from nothing else.
+///
+/// The board used to be a fixed 648 × 220 (its unit was a constant), so the sheet it was drawn in
+/// was mostly empty: the owner's note was a board huddled in the upper-left of a 900-point sheet.
+/// It is now a function of the room it is given — the sheet scales it to fill that room, keeping
+/// the aspect ratio the table was authored at — and the sheet's own size is a function of the
+/// board (`KeySelectorGridMetrics.sheetSize(for:)`), so neither can leave a hole for the other.
+///
+/// Every number here is read off the table: a key added to a row, a row added to a block or a
+/// block's width changing all move these values without anyone editing a scale factor by hand.
+/// The *provenance* of the table is unchanged and is the point: this is authored data for the
+/// selector, scaled — never firmware geometry, and never presented as it.
+enum KeySelectorKeyboardMetrics {
+    /// One key unit at scale 1: the design the table was authored at.
+    static let designUnit: Double = 24
+
+    /// The gap between neighbouring keys at scale 1.
+    static let designGap: Double = 3
+
+    /// The gap between the media strip and the blocks below it, and between a block's rows, at
+    /// scale 1.
+    static let rowGap: Double = 10
+
+    /// The gap between the blocks side by side at scale 1.
+    static let blockGap: Double = 12
+
+    /// The band the provenance note needs under the board: one line of micro copy and the gap
+    /// above it. The note is a caption, not geometry — it does not scale with the board, which is
+    /// why the room the board is fitted into is the sheet's less this.
+    static let noteBand: Double = 24
+
+    /// The board's size in points at `scale`: its width and height are linear in it, so a scale
+    /// multiplies the whole drawing — keys, gaps and spacing together — and no part of the board
+    /// is stretched relative to another.
+    static func size(atScale scale: Double) -> CGSize {
+        let unit = designUnit * scale
+        let gap = designGap * scale
+
+        func keyWidth(_ key: KeySelectorKeyboardLayout.Key) -> Double {
+            max(key.width * unit + (key.width - 1) * gap, unit)
+        }
+
+        func rowWidth(_ row: KeySelectorKeyboardLayout.Row) -> Double {
+            let keys = row.keys.reduce(0) { $0 + keyWidth($1) }
+            // A row with a leading gap draws one extra item, so it also has one extra gap.
+            let gaps = Double(row.keys.count - 1 + (row.leadingGap > 0 ? 1 : 0))
+            return row.leadingGap * unit + keys + gaps * gap
+        }
+
+        let stripWidth = rowWidth(KeySelectorKeyboardLayout.mediaStrip)
+        let blockWidths = KeySelectorKeyboardLayout.blocks.map { block in
+            block.rows.map(rowWidth).max() ?? 0
+        }
+        let blockHeights = KeySelectorKeyboardLayout.blocks.map { block -> Double in
+            Double(block.rows.count) * unit + Double(max(0, block.rows.count - 1)) * gap
+        }
+
+        let blocksWidth = blockWidths.reduce(0, +)
+            + blockGap * scale * Double(max(0, KeySelectorKeyboardLayout.blocks.count - 1))
+        let height = unit + rowGap * scale + (blockHeights.max() ?? 0)
+
+        return CGSize(width: max(stripWidth, blocksWidth), height: height)
+    }
+
+    /// The board's own size at the design scale: what the sheet is sized against.
+    static let naturalSize: CGSize = size(atScale: 1)
+
+    /// The scale at which the board fills `room` without cropping or stretching: the smaller of
+    /// the two ratios, so the board is as large as the room allows and keeps its aspect ratio.
+    static func scale(fitting room: CGSize) -> Double {
+        guard naturalSize.width > 0, naturalSize.height > 0 else { return 1 }
+        let byWidth = room.width / naturalSize.width
+        let byHeight = room.height / naturalSize.height
+        let scale = min(byWidth, byHeight)
+        guard scale.isFinite, scale > 0 else { return 1 }
+        return scale
+    }
+}
+
 /// What the drawn board can do with one key on this keyboard, in this search.
 ///
 /// The board's whole rule, as one value: a key is drawable because the layout names

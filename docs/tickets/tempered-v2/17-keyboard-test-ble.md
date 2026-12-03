@@ -27,3 +27,25 @@ mapping buys a shorter path, not a different verdict. What hardware would settle
 accept-set — `Bluetooth` and `BluetoothLowEnergy` are the ones `HIDDeviceDescription.isBluetooth`
 recognises, and any other transport string (including none) degrades to the honest
 "no Bluetooth HID node" state rather than to a guess.
+
+## Addendum — verified on hardware, and the mapping verdict
+
+Two things were unverified when this ticket merged. Both are now settled on the real Temper.
+
+**The transport spelling.** macOS states the HID node's transport as **"Bluetooth Low Energy"**
+(with spaces). `isBluetooth` accepted only `"Bluetooth"` and `"BluetoothLowEnergy"`, so a real
+wireless keyboard was never a candidate and the surface told the owner the Mac could not see a
+Bluetooth HID keyboard — while `ioreg` showed the node, `PrimaryUsagePage = 1`,
+`PrimaryUsage = 6`, `VendorID = 7504`. The rule is now a normalised exact match
+(`bluetooth` / `bluetoothlowenergy`), still narrow enough that `"Virtual Bluetooth"` and a missing
+transport are not candidates.
+
+**The mapping verdict (spec open question 1).** The virtual HID node macOS publishes for this
+keyboard carries **no peripheral identity** — nothing in the node tree names the BLE device, and
+product names are ambiguous between two identical keyboards — so the mapping can never *vouch* for
+the device on this hardware. The design already assumed exactly that: Bluetooth is always
+`.needsConfirmation`, and the surface shows the "press a key to confirm this is the keyboard being
+tested" prompt before it observes anything. **Observed on hardware:** the prompt appears, one
+keypress confirms the node, and the canvas then lights the keys that are pressed. The fallback is
+therefore not a safety net that might be needed — it is the path, and open question 1 closes with
+that verdict rather than a promise of a mapping that would work.

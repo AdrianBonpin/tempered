@@ -275,11 +275,12 @@ struct BehaviourPickerPanel: View {
         .help(behaviourTip(entry))
     }
 
-    /// How many cells the behaviour takes, in the keyboard's own names, so a row
-    /// says why it needs a parameter rather than just its name.
+    /// The cells the behaviour will ask for, named the way its parameter rows are —
+    /// so a row says why it needs a parameter rather than just its name.
     private func parameterSummary(_ entry: BehaviourCatalog.Entry) -> String {
-        entry.metadata.parameters
-            .map { $0.name }
+        let shape = entry.metadata.defaultShape
+        return shape.indices
+            .map { entry.metadata.parameterName(at: $0, in: shape) }
             .filter { !$0.isEmpty }
             .joined(separator: " + ")
     }
@@ -314,7 +315,8 @@ struct BehaviourPickerPanel: View {
             if let draft = model.selectedDraft, !draft.visibleParameters.isEmpty {
                 ForEach(draft.visibleParameters) { parameter in
                     parameterControl(
-                        name: parameterName(draft, index: parameter.index),
+                        name: draft.parameterName(at: parameter.index),
+                        behaviourName: draft.metadata.displayName,
                         index: parameter.index,
                         editor: parameter.editor,
                         value: parameter.value,
@@ -344,16 +346,10 @@ struct BehaviourPickerPanel: View {
         }
     }
 
-    private func parameterName(_ draft: BehaviourDraft, index: Int) -> String {
-        let name = draft.metadata.parameters.indices.contains(index)
-            ? draft.metadata.parameters[index].name
-            : ""
-        return name.isEmpty ? "Value \(index + 1)" : name
-    }
-
     @ViewBuilder
     private func parameterControl(
         name: String,
+        behaviourName: String,
         index: Int,
         editor: BehaviourParameterEditor,
         value: UInt32,
@@ -388,7 +384,10 @@ struct BehaviourPickerPanel: View {
                     .foregroundStyle(theme.color(.textMuted))
             }
 
-        case .enumeration, .layer:
+        case .layer:
+            // A layer is a list of the names the keymap reported, not a closed set of
+            // commands: it keeps its menu whatever its length, because a square that says
+            // `NAV` explains nothing a menu row does not (`BehaviourChoiceLayout`).
             let options = editor.options(
                 layerIDs: document.layers.map(\.id),
                 layerNames: document.layerNames,
@@ -415,6 +414,21 @@ struct BehaviourPickerPanel: View {
                 .accessibilityLabel(Text(name))
 
                 Spacer(minLength: 0)
+            }
+
+        case .enumeration:
+            // A closed set of fixed values: a menu for a short one, and the Key Selector's
+            // squares for a long one (`BehaviourChoiceLayout`). The pick comes back through
+            // `writeParameter`, so it is the same immediate, undoable write, with no
+            // auto-advance, that the flat menu made.
+            if let choice = editor.choice(behaviourName: behaviourName, parameterName: name) {
+                BehaviourChoiceControl(
+                    name: name,
+                    identifier: "picker.parameter.\(index)",
+                    choice: choice,
+                    value: value,
+                    onPick: { writeParameter(index: index, value: $0) }
+                )
             }
 
         case .hidUsage:

@@ -33,13 +33,14 @@ struct HIDDeviceDescription: Equatable, Sendable, Identifiable {
     let locationID: UInt32?
 
     /// `Transport`: the transport the registry says this interface is on — `USB` for a
-    /// cabled keyboard, `Bluetooth` (or `BluetoothLowEnergy`) for the virtual HID node macOS
-    /// publishes for a Bluetooth peripheral, `Virtual` for another app's synthetic keyboard.
+    /// cabled keyboard, a Bluetooth spelling (`Bluetooth`, `BluetoothLowEnergy`, or macOS's
+    /// `Bluetooth Low Energy`) for the virtual HID node macOS publishes for a Bluetooth
+    /// peripheral, `Virtual` for another app's synthetic keyboard.
     ///
     /// Carried as the raw string because that is what the registry states, and because the
-    /// two spellings macOS uses for a Bluetooth HID device are a decision (`isBluetooth`),
-    /// not a fact this type may flatten. `nil` when the node states no transport at all,
-    /// which is never read as "Bluetooth".
+    /// spellings macOS uses for a Bluetooth HID device are a decision (`isBluetooth`), not a
+    /// fact this type may flatten. `nil` when the node states no transport at all, which is
+    /// never read as "Bluetooth".
     let transport: String?
 
     /// `PrimaryUsagePage` of the interface: `0x01` generic desktop for a keyboard,
@@ -92,16 +93,34 @@ struct HIDDeviceDescription: Equatable, Sendable, Identifiable {
 
     /// Whether this node is the HID interface macOS publishes for a Bluetooth peripheral.
     ///
-    /// The registry states `Transport` as `Bluetooth` for a BR/EDR HID device and
-    /// `BluetoothLowEnergy` for one speaking HID over GATT; both are the Bluetooth half of
-    /// the Keyboard Test, and a node that states neither is not. A node that states no
-    /// transport is *not* assumed to be Bluetooth: guessing would put another app's virtual
-    /// keyboard into the candidate set, and the honest failure ("this Mac publishes no
-    /// Bluetooth HID node for it") is a state the surface has words for.
+    /// The registry states `Transport` three ways for a Bluetooth HID device: `Bluetooth` for
+    /// a BR/EDR keyboard, `BluetoothLowEnergy` for one speaking HID over GATT, and — what a
+    /// real RanTemper over BLE actually reports — `Bluetooth Low Energy`, with spaces. All
+    /// three are the Bluetooth half of the Keyboard Test.
+    ///
+    /// The comparison is the transport's **whole normalised name** (lowercased, with anything
+    /// that is not a letter or digit removed) against the two names the registry uses. Not a
+    /// substring match: a virtual keyboard that states `Virtual Bluetooth`, or a hypothetical
+    /// `Bluetooth Bridge`, merely mentions Bluetooth and must not enter the candidate set. And
+    /// a node that states no transport is *not* assumed to be Bluetooth: guessing would put
+    /// another app's virtual keyboard into the candidate set, and the honest failure ("this
+    /// Mac publishes no Bluetooth HID node for it") is a state the surface has words for.
     var isBluetooth: Bool {
         guard let transport else { return false }
-        return transport.caseInsensitiveCompare("Bluetooth") == .orderedSame
-            || transport.caseInsensitiveCompare("BluetoothLowEnergy") == .orderedSame
+        return Self.bluetoothTransportNames.contains(Self.normalisedTransportName(transport))
+    }
+
+    /// The registry's names for a Bluetooth transport, normalised — the only two a node may
+    /// state and still be this join's transport.
+    private static let bluetoothTransportNames: Set<String> = [
+        "bluetooth",
+        "bluetoothlowenergy",
+    ]
+
+    /// A transport name reduced to case and letters: `Bluetooth Low Energy`, `bluetooth-low-energy`
+    /// and `BluetoothLowEnergy` all become `bluetoothlowenergy`.
+    private static func normalisedTransportName(_ transport: String) -> String {
+        transport.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 }
 

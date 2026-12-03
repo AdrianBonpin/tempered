@@ -19,3 +19,20 @@
 - [x] No code path opens or wakes a connection to poll battery — a state-machine test pins that reads exist only within a live session.
 - [ ] On hardware with the flipped Temper firmware (ticket 05), both halves' levels display; on stock firmware, the honest absence shows.
 - [x] All battery verdict logic is pure and unit-tested; the radio never appears in tests.
+
+## Addendum — half the hardware criterion, observed
+
+The owner tested this on the real Temper over Bluetooth, with the battery-flipped firmware
+from ticket 05, and the Session section drew **both halves**: two rows, "This keyboard 87%"
+and "Other half 85%". That is the first half of the unticked criterion above — the proxy
+characteristic enumerated as its own row, rather than the first characteristic winning or
+the central half standing in for both.
+
+The second half has **not** been tested. No stock-ZMK keyboard has been connected since, so
+a firmware that serves no Battery Service and the "Battery not reported by this firmware"
+row have not been seen on hardware. The copy and the verdict behind it are pinned by unit
+tests; what is missing is the reading off a screen.
+
+So the box stays unticked, and says why: what was observed is one session against one
+keyboard on one firmware build, and what is not is the contrast the criterion is made of.
+Neither `Status` nor the tracker state changes — a partial observation is not a delivery.

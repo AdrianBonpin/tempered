@@ -5,7 +5,8 @@ import SwiftUI
 ///
 /// The sidebar is **Session → Editor → Profiles** (`EditorSidebarSection`), the
 /// route's canvas is the detail pane, and the document's rail is the last column —
-/// collapsible behind one toolbar toggle so the canvas can take the whole width.
+/// collapsed behind one toolbar toggle, because the canvas is what the editor is
+/// for and the rail is one click away.
 /// Lock state is stated in the Session section, the route header and the lock modal;
 /// the v1 toolbar read-out is deliberately gone. The toolbar's other control is the
 /// session's exit — **Disconnect**, or **Leave Demo Mode** on a synthetic device —
@@ -154,12 +155,24 @@ struct EditorShellView: View {
             // A section with nothing to draw yet is left out (`isPopulated`).
             ForEach(EditorSidebarSection.allCases.filter(\.isPopulated)) { section in
                 Section {
+                    // A section whose prose is behind an ⓘ draws its heading as the section's
+                    // **first row**, because a `List` section header is flattened into one
+                    // accessibility element with no children — which would put the ⓘ out of
+                    // VoiceOver's reach (`SidebarSectionHeader`). The row carries no tag, so it
+                    // is not a place the selection can land.
+                    if section.info != nil {
+                        SidebarSectionHeader(section: section)
+                            .listRowSeparator(.hidden)
+                    }
+
                     rows(in: section)
                 } header: {
-                    Text(section.title)
-                        .temperMicro()
-                        .tracking(0.8)
-                        .accessibilityIdentifier("sidebar.section.\(section.rawValue)")
+                    if section.info == nil {
+                        Text(section.title)
+                            .temperMicro()
+                            .tracking(0.8)
+                            .accessibilityIdentifier("sidebar.section.\(section.rawValue)")
+                    }
                 }
             }
         }

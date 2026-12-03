@@ -376,18 +376,24 @@ extension PhysicalLayoutShape {
 }
 
 extension BehaviourDescriptor {
-    /// The label's two facts, taken from the picker's description of the same
+    /// The label's facts, taken from the picker's description of the same
     /// behaviour.
     ///
     /// The parameter kinds are `BehaviourMetadata`'s, summarised: the picker reads
     /// the same metadata at full resolution, and deriving the label's one-word
     /// kinds from it (rather than from a second pass over the protos) is what keeps
     /// a keycap and the picker from disagreeing about what a parameter is.
+    ///
+    /// The alternatives travel with them, unresolved. A keycap holds one binding and
+    /// needs the shape that admits *it*, which only the metadata can answer — so the
+    /// sets go to the label and the resolution stays the keyboard's own
+    /// (`parameterKinds(matching:)`).
     init(_ metadata: BehaviourMetadata) {
         self.init(
             id: metadata.id,
             displayName: metadata.displayName,
-            parameterKinds: metadata.parameterKinds
+            parameterKinds: metadata.parameterKinds,
+            parameterSets: metadata.parameterSets
         )
     }
 }

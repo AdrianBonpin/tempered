@@ -107,16 +107,44 @@ final class SyntheticDeviceSessionTests: XCTestCase {
         )
         XCTAssertEqual(layerTapParameters.param2.first?.name, "Key")
 
-        // A bounded range: the Bluetooth command parameter.
+        // `&bt`: **two** alternative sets, exactly as `behavior_bt.c` registers them, with the
+        // firmware's own numbering and per-value names. A synthetic device that flattened
+        // these into one set (or renumbered them) would make the alternatives untestable.
         let bluetooth = try await harness.client.getBehaviorDetails(
             id: TemperBehaviour.bluetooth.localID
         )
-        let bluetoothParameters = try XCTUnwrap(bluetooth.metadata.first)
-        guard case .range(let command)? = bluetoothParameters.param1.first?.valueType else {
-            return XCTFail("&bt's command parameter is a range")
+        XCTAssertEqual(bluetooth.metadata.count, 2, "no_args_set, then profile_index_metadata_set")
+
+        let noArguments = bluetooth.metadata[0]
+        XCTAssertEqual(
+            noArguments.param1.map(\.constant),
+            [
+                BluetoothCommand.clear.rawValue,
+                BluetoothCommand.next.rawValue,
+                BluetoothCommand.previous.rawValue,
+                BluetoothCommand.clearAll.rawValue,
+            ],
+            "bt.h's numbering: BT_CLR 0, BT_NXT 1, BT_PRV 2, BT_CLR_ALL 4"
+        )
+        XCTAssertEqual(
+            noArguments.param1.map(\.name),
+            ["Clear Selected Profile", "Next Profile", "Previous Profile", "Clear All Profiles"],
+            "the display_names behavior_bt.c sends with each value"
+        )
+        XCTAssertTrue(noArguments.param2.isEmpty, "a no-argument command takes no profile")
+
+        let withProfile = bluetooth.metadata[1]
+        XCTAssertEqual(
+            withProfile.param1.map(\.constant),
+            [BluetoothCommand.select.rawValue, BluetoothCommand.disconnect.rawValue],
+            "BT_SEL 3 and BT_DISC 5"
+        )
+        guard case .range(let profile)? = withProfile.param2.first?.valueType else {
+            return XCTFail("&bt's profile parameter is a range")
         }
-        XCTAssertEqual(command.min, Int32(BluetoothCommand.clearAll.rawValue))
-        XCTAssertEqual(command.max, Int32(BluetoothCommand.select.rawValue))
+        XCTAssertEqual(withProfile.param2.first?.name, "Profile")
+        XCTAssertEqual(profile.min, 0)
+        XCTAssertEqual(profile.max, Int32(BluetoothCommand.profileCount), "0…ZMK_BLE_PROFILE_COUNT, as the firmware reports it")
     }
 
     func testAnEditIsWrittenAndReadBackFromTheLayer() async throws {

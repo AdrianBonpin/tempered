@@ -96,7 +96,7 @@ final class BehaviourChoiceGridLayoutTests: XCTestCase {
 
         // One row fits the width, gaps included: a grid, not a column that scrolls sideways.
         XCTAssertLessThanOrEqual(
-            Double(columns) * side + Double(columns - 1) * BehaviourChoiceGridMetrics.gap,
+            Double(columns) * side + Double(columns - 1) * ChoiceGridMetrics.gap,
             Self.content + Self.slack
         )
 
@@ -119,7 +119,7 @@ final class BehaviourChoiceGridLayoutTests: XCTestCase {
         func rows(_ count: Int) -> Int { Int((Double(count) / Double(columns)).rounded(.up)) }
         func gridHeight(_ count: Int) -> Double {
             let rows = Double(rows(count))
-            return rows * side + max(0, rows - 1) * BehaviourChoiceGridMetrics.gap
+            return rows * side + max(0, rows - 1) * ChoiceGridMetrics.gap
         }
 
         // `&bt`'s six commands: one row, and the shortest sheet.
@@ -160,13 +160,14 @@ final class BehaviourChoiceGridLayoutTests: XCTestCase {
 
     // MARK: - Measuring the real square
 
-    /// A choice whose options carry `labels`, as squares — authored names for these, because
-    /// that is what the real sets draw and what the measuring is about.
+    /// A choice whose options are drawn as `labels`, as squares — the words come from the
+    /// device for these, because that is what a labelled key sits on and what the measuring
+    /// is about (a square has to hold the longest name a keyboard really sends).
     private static func choice(labels: [String]) -> BehaviourChoice {
         let options = labels.enumerated().map { index, label in
             BehaviourChoiceOption(
                 value: UInt32(index),
-                deviceLabel: "\(index)",
+                deviceName: label,
                 behaviourName: "Synthetic Widget",
                 authored: BehaviourChoiceNotes.Option(label: label, note: "what this option does")
             )

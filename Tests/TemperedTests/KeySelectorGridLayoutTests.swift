@@ -120,7 +120,7 @@ final class KeySelectorGridLayoutTests: XCTestCase {
 
         // One row of squares fits the width the sheet gives it, gaps included: the grid is a
         // grid, not a column that scrolls sideways.
-        XCTAssertLessThanOrEqual(Double(columns) * side + Double(columns - 1) * KeySelectorGridMetrics.gap, content + Self.slack)
+        XCTAssertLessThanOrEqual(Double(columns) * side + Double(columns - 1) * ChoiceGridMetrics.gap, content + Self.slack)
 
         let measured = measure(try XCTUnwrap(Self.option("Play/Pause")), side: side)
         XCTAssertEqual(measured.square, CGSize(width: side, height: side))

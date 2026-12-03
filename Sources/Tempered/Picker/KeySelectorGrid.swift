@@ -91,9 +91,6 @@ typealias KeySelectorGridDirection = ChoiceGridDirection
 /// smallest screen the app supports (1280 × 800), with room for the menu bar, the dock and
 /// the window's own chrome.
 enum KeySelectorGridMetrics {
-    /// The gap between neighbouring squares, and between rows.
-    static let gap: Double = 6
-
     /// The smallest and largest square, in points. A square is a keycap: too small and its
     /// short spelling is unreadable, too large and the grid is a wall of one word per row.
     static let minimumSquare: Double = 56
@@ -129,6 +126,7 @@ enum KeySelectorGridMetrics {
     /// never so few that a square grows past the largest.
     static func columns(fitting width: Double) -> Int {
         guard width > 0, width.isFinite else { return 1 }
+        let gap = ChoiceGridMetrics.gap
         let atSmallest = Int((width + gap) / (minimumSquare + gap))
         let atLargest = Int(((width + gap) / (maximumSquare + gap)).rounded(.up))
         return max(1, max(atSmallest, atLargest))
@@ -139,6 +137,6 @@ enum KeySelectorGridMetrics {
     /// is what lets the label be measured at exactly the width it is drawn at.
     static func squareSide(fitting width: Double, columns: Int) -> Double {
         let columns = max(1, columns)
-        return max(0, (width - gap * Double(columns - 1)) / Double(columns))
+        return max(0, (width - ChoiceGridMetrics.gap * Double(columns - 1)) / Double(columns))
     }
 }

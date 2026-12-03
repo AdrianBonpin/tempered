@@ -29,10 +29,10 @@ struct BehaviourCatalog: Equatable, Sendable {
         var id: UInt32 { metadata.id }
         var displayName: String { metadata.displayName }
 
-        /// One editor per parameter, in binding order. Derived on demand from the
-        /// metadata, so nothing here can go stale against it.
+        /// One editor per parameter, in binding order, for the shape a fresh assign takes.
+        /// Derived on demand from the metadata, so nothing here can go stale against it.
         var editors: [BehaviourParameterEditor] {
-            metadata.parameters.map(BehaviourParameterEditor.init)
+            metadata.defaultEditors
         }
     }
 
@@ -84,8 +84,12 @@ struct BehaviourCatalog: Equatable, Sendable {
         let matched = entries.filter { entry in
             guard !needle.isEmpty else { return true }
             if entry.displayName.localizedCaseInsensitiveContains(needle) { return true }
-            return entry.metadata.parameters.contains {
-                !$0.name.isEmpty && $0.name.localizedCaseInsensitiveContains(needle)
+            // The cells' names as the parameter rows read them — the keyboard's own word
+            // where it gave one, and this app's word for a command set it knows beside it.
+            let shape = entry.metadata.defaultShape
+            return shape.indices.contains { index in
+                let name = entry.metadata.parameterName(at: index, in: shape)
+                return !name.isEmpty && name.localizedCaseInsensitiveContains(needle)
             }
         }
 
@@ -119,18 +123,16 @@ struct BehaviourCatalog: Equatable, Sendable {
         metadata.mapValues(BehaviourDescriptor.init)
     }
 
-    /// The heading a behaviour is listed under: the keyboard's own name for its
-    /// first parameter, or a word derived from that parameter's domain when the
-    /// keyboard named it nothing.
+    /// The heading a behaviour is listed under: the name the keyboard gave its first
+    /// parameter, this app's word for a command set it knows, or a word derived from that
+    /// parameter's domain — the same derivation `BehaviourParameter.derivedName` makes, so
+    /// a behaviour listed under "Key" also reads "Key = …".
     static func groupTitle(for metadata: BehaviourMetadata) -> String {
         guard let first = metadata.parameters.first else { return noParametersGroup }
-        if !first.name.isEmpty { return first.name }
-        switch BehaviourParameterEditor(first) {
-        case .hidden: return noParametersGroup
-        case .range: return "Number"
-        case .enumeration: return "Choice"
-        case .layer: return "Layer"
-        case .hidUsage: return "Key"
-        }
+        let name = metadata.parameterName(at: 0, in: metadata.parameters)
+        guard !name.isEmpty else { return noParametersGroup }
+        // A behaviour grouped by a name derived from a hidden cell (`&none`) belongs with the
+        // behaviours that take nothing, not under an empty heading.
+        return first.admittedDomains.isEmpty ? noParametersGroup : name
     }
 }

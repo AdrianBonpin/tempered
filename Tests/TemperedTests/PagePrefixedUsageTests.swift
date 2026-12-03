@@ -182,8 +182,11 @@ final class PagePrefixedUsageTests: XCTestCase {
         fixture.model.select(key: 0)
         XCTAssertEqual(
             fixture.model.selectedDraft?.parameters,
-            [0x70014],
-            "the draft is the binding it started from, not that value clamped into another page"
+            [0x70014, 0],
+            """
+            the draft is the binding it started from, not that value clamped into another page \
+            (the second cell is the one a binding always carries and this behaviour does not take)
+            """
         )
 
         await fixture.model.assign(behaviourID: 0, using: fixture.client) // already `&kp`

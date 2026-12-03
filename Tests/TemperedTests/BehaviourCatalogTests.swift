@@ -121,18 +121,32 @@ final class BehaviourCatalogTests: XCTestCase {
 
     // MARK: - One behaviour's full description
 
-    func testTheTemperSBluetoothAndOutputAreBoundedNumbersFromTheMetadata() async throws {
+    func testTheTempersBluetoothAndOutputAreDescribedFromTheMetadata() async throws {
         let catalog = try await deviceCatalog()
 
         let bluetooth = try XCTUnwrap(catalog.entry(id: 10))
         XCTAssertEqual(bluetooth.displayName, "Bluetooth")
         XCTAssertEqual(
+            bluetooth.metadata.parameterSets.count, 2,
+            "the firmware registers two alternatives: with and without a profile index"
+        )
+        XCTAssertEqual(
             bluetooth.editors,
             [
-                .range(minimum: 0, maximum: 4),
-                .range(minimum: 0, maximum: 4),
+                .enumeration(options: [
+                    BehaviourParameterOption(value: 0, label: "Clear Selected Profile", deviceName: "Clear Selected Profile"),
+                    BehaviourParameterOption(value: 1, label: "Next Profile", deviceName: "Next Profile"),
+                    BehaviourParameterOption(value: 2, label: "Previous Profile", deviceName: "Previous Profile"),
+                    BehaviourParameterOption(value: 3, label: "Select Profile", deviceName: "Select Profile"),
+                    BehaviourParameterOption(value: 4, label: "Clear All Profiles", deviceName: "Clear All Profiles"),
+                    BehaviourParameterOption(value: 5, label: "Disconnect Profile", deviceName: "Disconnect Profile"),
+                ]),
             ],
-            "Command and Profile, both bounded as `&bt` declares them"
+            """
+            the no-argument command set is the shape a fresh `&bt` takes, and its one cell offers \
+            every command either alternative reports — so Select Profile and Disconnect Profile \
+            are reachable, which is what reading only the first set made impossible
+            """
         )
 
         let output = try XCTUnwrap(catalog.entry(id: 11))

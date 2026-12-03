@@ -23,13 +23,19 @@ import Foundation
 ///
 /// | Behaviour | The device reports | Control |
 /// | --- | --- | --- |
-/// | `&bt` | four commands (ZMK's first metadata set) | menu |
-/// | `&out` | three commands | menu |
+/// | `&bt` | **two sets**: four commands, then two commands + a profile index (six values in all) | **grid** |
+/// | `&out` | four commands | menu |
 /// | `&rgb_ug` | thirteen commands | **grid** |
 /// | every behaviour of the Temper's own table | ranges, layers and usages only | unchanged |
 ///
-/// A keyboard that reports six Bluetooth commands gets a grid, because the rule is the
-/// count and not the behaviour: this type knows no behaviour by name.
+/// `&bt` is a grid because the *alternatives are read together*: a command cell that lists
+/// four values in one set and two in another offers six, and six is past the threshold. A
+/// keyboard that reports six Bluetooth commands gets a grid, because the rule is the count
+/// and not the behaviour: this type knows no behaviour by name.
+///
+/// The two alternatives also mean the grid **cannot** be the whole editor for `&bt`: picking
+/// Select Profile reveals the profile cell, whose value is not a command at all
+/// (`BehaviourDraft.visibleParameters`).
 enum BehaviourChoiceLayout: Equatable, Sendable {
     /// A `Picker` menu, the control these parameters had before the grid existed.
     case menu
@@ -50,21 +56,26 @@ enum BehaviourChoiceLayout: Equatable, Sendable {
 ///
 /// The device's half and this app's half are kept apart on purpose:
 ///
-/// - `deviceLabel` is what the keyboard called the option — in practice the **number** it is,
-///   because the pinned proto carries no per-value name. It is always announced, so a
-///   screen-reader user always has the value a pick writes, even where this app knows a
-///   better word for it.
+/// - `deviceName` is what the keyboard called the option — the `display_name` the firmware
+///   puts on a `constant` description ("Next Profile", "Toggle Outputs"). It is preferred as
+///   the **label** wherever a value is named, because a name the device sent beats one this
+///   app made up; and the value it writes is always announced, so a screen-reader user always
+///   has the number too.
 /// - `authored` is what `BehaviourChoiceNotes` knows about that value, and `nil` for a set
-///   this app cannot know. When it is `nil` the square draws the number, the detail line
-///   says the behaviour it belongs to and **nothing about what it does**, and that refusal
-///   is the point: a guessed sentence here is the same class of lie as a hex keycap.
+///   this app cannot know. It supplies the word when the device named nothing, and the
+///   explanation always.
+///
+/// When both are `nil` — an unnamed value of an unknown set — the square draws the number,
+/// the detail line says the behaviour it belongs to and **nothing about what it does**, and
+/// that refusal is the point: a guessed sentence here is the same class of lie as a hex
+/// keycap. When the device *did* name it, the line says the device's name rather than
+/// claiming the keyboard was silent.
 struct BehaviourChoiceOption: ChoiceGridItem {
     /// The value a pick writes.
     let value: UInt32
 
-    /// The device's own word for the option. Its `constant`'s number, unless the metadata
-    /// ever grows names.
-    let deviceLabel: String
+    /// The keyboard's own name for the option, or `nil` when it sent none.
+    let deviceName: String?
 
     /// The behaviour whose parameter this is, as the device named it: the detail line names
     /// it, because "Next" says nothing about *what* is next.
@@ -73,38 +84,43 @@ struct BehaviourChoiceOption: ChoiceGridItem {
     /// What this app knows about the value, when it knows the set.
     let authored: BehaviourChoiceNotes.Option?
 
-    /// What the square draws, and what a menu row says: the authored command name where
-    /// there is one, and the device's number where there is not.
-    var short: String { authored?.label ?? deviceLabel }
+    /// What the square draws, and what a menu row says: **the device's name** where it sent
+    /// one, then the authored command name, and the number only when neither exists.
+    var short: String { deviceName ?? authored?.label ?? "\(value)" }
 
     /// The authored sentence, when there is one.
     var note: String? { authored?.note }
 
     /// The line under the grid when this square is the one being explained.
     ///
-    /// - **A known command**: `Next · Bluetooth — switch to the next paired Bluetooth profile`.
-    /// - **An unknown value of an unknown set**: `3 · Bluetooth · the keyboard names this
-    ///   option only by its number`. The line names what the device said and stops there: it
-    ///   does not guess, and it does not look empty.
-    /// - **An option the device named but this app cannot explain** (a proto with names, or a
-    ///   behaviour this app has not met): the device's own name, and the same refusal.
+    /// - **A known command**: `Clear Selected Profile · Bluetooth — clear the pairing of the
+    ///   active Bluetooth profile`.
+    /// - **A value the device never named, of a set this app cannot explain**: `3 · Bluetooth ·
+    ///   the keyboard names this option only by its number`. The line names what the device
+    ///   said and stops there: it does not guess, and it does not look empty. This sentence is
+    ///   said **only when the name really is empty** — a device that named its commands must
+    ///   never be reported as having sent numbers.
+    /// - **A value the device named but this app cannot explain**: the device's own name, and
+    ///   the refusal to invent a meaning beside it.
     var explanation: String {
         let identity = "\(short) · \(behaviourName)"
         if let note { return "\(identity) — \(note)" }
-        if short == "\(value)" {
+        if deviceName == nil {
             return "\(identity) · the keyboard names this option only by its number"
         }
         return "\(identity) · the keyboard names this option and says nothing about what it does"
     }
 
-    /// What VoiceOver announces: the device's value always, and the authored name beside it
-    /// where there is one, so the square's label is never a word the device did not say.
+    /// What VoiceOver announces: the device's own word for the option and the value it writes,
+    /// so the square's label is never a word the device did not say.
     var voiceOverName: String {
-        authored == nil ? "Option \(deviceLabel)" : "\(short), option \(deviceLabel)"
+        deviceName == nil && authored == nil
+            ? "Option \(value)"
+            : "\(short), option \(value)"
     }
 
     /// What activating the square does, named for the parameter it writes: `Sets Command to
-    /// Next — switch to the next paired Bluetooth profile`.
+    /// Next Profile — switch to the next paired Bluetooth profile`.
     func actionHint(parameter: String) -> String {
         guard let note else { return "Sets \(parameter) to \(short)" }
         return "Sets \(parameter) to \(short) — \(note)"
@@ -121,8 +137,8 @@ struct BehaviourChoice: Equatable, Sendable {
     /// The behaviour's display name, as the device reported it.
     let behaviourName: String
 
-    /// The parameter's name, as the device reported it (`Command`, `Output`). Empty names
-    /// are the caller's business: the picker already falls back to `Value 2`.
+    /// The parameter's name, as the keyboard reported it (`Command`, `Output`), already
+    /// resolved by the caller's `Value 2` fallback.
     let parameterName: String
 
     /// Every option the device reported, in the metadata's order (its values, sorted).
@@ -163,7 +179,9 @@ extension BehaviourParameterEditor {
     ///
     /// This is the **only** place an enumeration becomes a choice grid, so the two surfaces
     /// that render one cannot diverge, and neither can offer a value the write path would
-    /// refuse: the options are the metadata's own, unchanged.
+    /// refuse: the options are the metadata's own, unchanged — the union of every alternative
+    /// set's account of this cell, so a value that belongs to the other alternative is still
+    /// reachable here.
     func choice(behaviourName: String, parameterName: String) -> BehaviourChoice? {
         guard case let .enumeration(options) = self else { return nil }
         return BehaviourChoice(
@@ -172,7 +190,7 @@ extension BehaviourParameterEditor {
             options: options.map { option in
                 BehaviourChoiceOption(
                     value: option.value,
-                    deviceLabel: option.label,
+                    deviceName: option.deviceName,
                     behaviourName: behaviourName,
                     authored: BehaviourChoiceNotes.option(
                         behaviour: behaviourName,
@@ -192,9 +210,6 @@ extension BehaviourParameterEditor {
 /// rather than two or three letters, and the sheet is narrower than the Key Selector's
 /// because a closed set is a dozen items rather than a catalogue of three hundred.
 enum BehaviourChoiceGridMetrics {
-    /// The gap between neighbouring squares, and between rows — `ChoiceGridView`'s own.
-    static let gap: Double = 6
-
     /// The smallest and largest square, in points. A word like `Disconnect` needs about 60
     /// points of text at the caption size, which the 92-point minimum leaves room for inside
     /// the square's three-point inset without shrinking; past 120 the squares are a wall.
@@ -233,7 +248,7 @@ enum BehaviourChoiceGridMetrics {
         let columns = columns(fitting: content)
         let side = squareSide(fitting: content, columns: columns)
         let rows = max(1, Int((Double(optionCount) / Double(columns)).rounded(.up)))
-        let grid = Double(rows) * side + Double(max(0, rows - 1)) * gap
+        let grid = Double(rows) * side + Double(max(0, rows - 1)) * ChoiceGridMetrics.gap
         let height = min(maximumHeight, max(minimumHeight, (chromeHeight + grid).rounded(.up)))
         return CGSize(width: width, height: height)
     }
@@ -243,6 +258,7 @@ enum BehaviourChoiceGridMetrics {
     /// `KeySelectorGridMetrics.columns(fitting:)`, with the wider square.
     static func columns(fitting width: Double) -> Int {
         guard width > 0, width.isFinite else { return 1 }
+        let gap = ChoiceGridMetrics.gap
         let atSmallest = Int((width + gap) / (minimumSquare + gap))
         let atLargest = Int(((width + gap) / (maximumSquare + gap)).rounded(.up))
         return max(1, max(atSmallest, atLargest))
@@ -252,6 +268,6 @@ enum BehaviourChoiceGridMetrics {
     /// gaps, shared evenly — the number SwiftUI's flexible columns compute.
     static func squareSide(fitting width: Double, columns: Int) -> Double {
         let columns = max(1, columns)
-        return max(0, (width - gap * Double(columns - 1)) / Double(columns))
+        return max(0, (width - ChoiceGridMetrics.gap * Double(columns - 1)) / Double(columns))
     }
 }

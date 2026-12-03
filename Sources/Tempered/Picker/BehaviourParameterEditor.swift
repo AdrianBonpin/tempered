@@ -7,8 +7,17 @@ struct BehaviourParameterOption: Equatable, Sendable, Identifiable {
     let value: UInt32
 
     /// What the option is called — a HID usage's key name, a layer's display
-    /// name, or a number the keyboard never named.
+    /// name, the keyboard's own name for a fixed value, or a number the keyboard
+    /// never named.
     let label: String
+
+    /// The keyboard's own name for a fixed value, or `nil` when it sent none.
+    ///
+    /// Kept beside `label` because the two are different claims: `label` is what a
+    /// control draws, while this is what the *device* said — and the "the keyboard
+    /// names this option only by its number" line must be said only when this is
+    /// `nil`, never when a control fell back for some other reason.
+    var deviceName: String? = nil
 
     var id: UInt32 { value }
 }
@@ -39,9 +48,9 @@ enum BehaviourParameterEditor: Equatable, Sendable {
     /// editor) and clamped into what a binding cell can hold (`UInt32`).
     case range(minimum: Int32, maximum: Int32)
 
-    /// A closed set of values. The behaviour metadata carries no option names,
-    /// only values, so labels are the values; the type carries labels because a
-    /// schema-driven source can name its options.
+    /// A closed set of values. The editor carries a label per value: the keyboard's
+    /// own name where it sent one (`BehaviorParameterValueDescription.name` on a
+    /// `constant`), and the value's number where it did not.
     case enumeration(options: [BehaviourParameterOption])
 
     /// A layer id, offered by the layer display names the keymap reported.
@@ -87,7 +96,14 @@ extension BehaviourParameterEditor {
 
         let constants = domains.compactMap(\.constantValue)
         self = .enumeration(
-            options: constants.sorted().map { BehaviourParameterOption(value: $0, label: "\($0)") }
+            options: constants.sorted().map { value in
+                let name = parameter.valueName(value)
+                return BehaviourParameterOption(
+                    value: value,
+                    label: name ?? "\(value)",
+                    deviceName: name
+                )
+            }
         )
     }
 

@@ -874,7 +874,7 @@ private struct ComboBindingPicker: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(draft.visibleParameters) { parameter in
                     parameterControl(
-                        name: parameterName(draft, index: parameter.index),
+                        name: draft.parameterName(at: parameter.index),
                         behaviourName: draft.metadata.displayName,
                         parameter: parameter,
                         usageEncoding: draft.usageEncoding
@@ -893,13 +893,6 @@ private struct ComboBindingPicker: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("combos.draft.parameters.none")
         }
-    }
-
-    private func parameterName(_ draft: BehaviourDraft, index: Int) -> String {
-        let name = draft.metadata.parameters.indices.contains(index)
-            ? draft.metadata.parameters[index].name
-            : ""
-        return name.isEmpty ? "Value \(index + 1)" : name
     }
 
     @ViewBuilder

@@ -4,9 +4,17 @@ import SwiftUI
 /// the keyboard, or from a file), and the ones each row offers.
 ///
 /// It renders `ProfilesModel`'s four states, `ProfileApplyModel`'s report and
-/// `ProfileFileReport` — an empty list explains itself and points at "Save current state as
-/// Profile…", a store that could not be read says so by name, a save in flight is visible, and a
-/// row shows the profile's colour, its icon and its title beside its **Apply** verb.
+/// `ProfileFileReport` — an empty list explains itself in one line and points at "Save current
+/// state as Profile…", a store that could not be read says so by name, a save in flight is
+/// visible, and a row shows the profile's colour, its icon and its title beside its **Apply** verb.
+///
+/// ## What is *not* drawn here
+///
+/// The section's prose — what a Profile is, and the sentence about what an imported settings file
+/// was checked against — is beside the section's name in the sidebar's heading, behind the ⓘ
+/// (`EditorSidebarSection.info`, `SidebarSectionHeader`). The words are unchanged and still on
+/// screen with the actions they qualify; they are one click away rather than a paragraph in the
+/// list, because the list is where the rows go.
 ///
 /// ## What a row's Apply does
 ///
@@ -29,9 +37,10 @@ import SwiftUI
 /// They live here because this is where the list is, and the list exists only inside a session
 /// (spec, [Amendment 1](../../../docs/superpowers/specs/2026-12-02-tempered-v2.md#amendments)):
 /// importing a file with no keyboard connected was the original promise, and it was amended
-/// rather than built. Under the import action sits the sentence that keeps the structural
-/// check honest (`ProfileSectionCopy.importNote`): the file was checked against itself, and the
-/// check against a keyboard happens when the Profile is applied.
+/// rather than built. The sentence that keeps the structural check honest
+/// (`ProfileSectionCopy.importNote`) — the file was checked against itself, and the check against
+/// a keyboard happens when the Profile is applied — is one of the two paragraphs behind this
+/// section's ⓘ, so it is still on screen with the action it qualifies without sitting in the list.
 ///
 /// So the view itself implements none of the verbs: applying is `ProfileApplyModel`'s, managing
 /// is the popover's, and the file verbs are `ProfilesModel`'s. A row's actions are composed rather
@@ -93,18 +102,15 @@ struct ProfilesSection: View {
             .accessibilityIdentifier("sidebar.profiles.reading")
 
         case .empty:
+            // The empty state is a line, not a paragraph: what a Profile *is* lives behind the
+            // ⓘ in this section's heading (`EditorSidebarSection.info`), with the sentence the
+            // import action owes, so the section shows its rows and nothing else.
             Text(ProfileSectionCopy.emptyHeadline)
                 .temperBody()
                 .accessibilityIdentifier("sidebar.profiles.empty.headline")
 
-            Text(ProfileSectionCopy.emptyDetail)
-                .temperMicro()
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("sidebar.profiles.empty.detail")
-
             saveRow
             importRow
-            importNoteRow
 
             // A refusal can happen on a list that is still empty — that is the first-run case
             // this ticket exists for — so the report is drawn here too, not only under a list
@@ -120,7 +126,6 @@ struct ProfilesSection: View {
 
             saveRow
             importRow
-            importNoteRow
 
             if let failure = profiles.saveFailure {
                 failureRow(failure)
@@ -274,19 +279,6 @@ struct ProfilesSection: View {
         .disabled(!isAvailable)
         .accessibilityIdentifier("sidebar.profiles.import")
         .help(ProfileSectionCopy.importHelp(storeIsUnreadable: isUnreadable) ?? "")
-    }
-
-    /// **The sentence this ticket cannot leave unsaid**, under the action it qualifies: an
-    /// imported file has been checked against itself, and the check against a keyboard is the
-    /// apply. It is always on screen with the action, not only in a tooltip, because a tooltip
-    /// is not where a person decides whether to trust a file.
-    private var importNoteRow: some View {
-        Text(ProfileSectionCopy.importNote)
-            .temperMicro()
-            .foregroundStyle(theme.color(.textMuted))
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, 1)
-            .accessibilityIdentifier("sidebar.profiles.import.note")
     }
 
     /// What the last file verb did, under the list it changed or did not change: the headline,

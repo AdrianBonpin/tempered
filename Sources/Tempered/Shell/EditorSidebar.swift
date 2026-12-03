@@ -79,6 +79,59 @@ enum EditorSidebarSection: String, CaseIterable, Identifiable, Sendable {
         case .session, .editor, .profiles: true
         }
     }
+
+    /// The prose this section keeps behind the ⓘ in its heading, or `nil` for a section whose
+    /// heading is only a heading.
+    ///
+    /// The owner's layout note: two paragraphs of explanation sat under **Profiles** and ate the
+    /// rows' room, so the section's prose moved beside the section's name — verbatim, behind a
+    /// button, never into a tooltip. The words are `ProfileSectionCopy`'s own (this type only says
+    /// *where* they are drawn), which is what keeps the copy and the surface from drifting apart:
+    /// `ProfileSectionCopyTests` reads the strings, `EditorShellTests` reads this value and holds
+    /// it to them verbatim, and the lint stage refuses a copy of either drawn back into the list.
+    var info: SidebarSectionInfo? {
+        switch self {
+        case .session, .editor:
+            // Session is facts and Editor is four rows with their own badges and tooltips: a
+            // paragraph about either would be a paragraph about nothing.
+            return nil
+
+        case .profiles:
+            return SidebarSectionInfo(
+                title: "About Profiles",
+                paragraphs: [
+                    SidebarSectionInfo.Paragraph(
+                        id: "sidebar.profiles.empty.detail",
+                        text: ProfileSectionCopy.emptyDetail
+                    ),
+                    SidebarSectionInfo.Paragraph(
+                        id: "sidebar.profiles.import.note",
+                        text: ProfileSectionCopy.importNote
+                    ),
+                ]
+            )
+        }
+    }
+}
+
+/// A sidebar section's explanatory prose: the words that used to sit in the list, and what the ⓘ
+/// that now holds them is called.
+///
+/// A value rather than four view parameters, so the section's copy can be read — and held to the
+/// copy it moved from — by a test with no window (`EditorShellTests`).
+struct SidebarSectionInfo: Equatable, Sendable {
+    /// One paragraph of the popover, with the element identifier it carried where it was drawn
+    /// before, so a test that asserts the sentence can still find it.
+    struct Paragraph: Equatable, Sendable, Identifiable {
+        let id: String
+        let text: String
+    }
+
+    /// The popover's title, and what the ⓘ is announced as the subject of.
+    let title: String
+
+    /// The paragraphs, in order, verbatim.
+    let paragraphs: [Paragraph]
 }
 
 /// What the sidebar draws for one session, and where a selection may land — one value,

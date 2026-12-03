@@ -154,12 +154,24 @@ struct EditorShellView: View {
             // A section with nothing to draw yet is left out (`isPopulated`).
             ForEach(EditorSidebarSection.allCases.filter(\.isPopulated)) { section in
                 Section {
+                    // A section whose prose is behind an ⓘ draws its heading as the section's
+                    // **first row**, because a `List` section header is flattened into one
+                    // accessibility element with no children — which would put the ⓘ out of
+                    // VoiceOver's reach (`SidebarSectionHeader`). The row carries no tag, so it
+                    // is not a place the selection can land.
+                    if section.info != nil {
+                        SidebarSectionHeader(section: section)
+                            .listRowSeparator(.hidden)
+                    }
+
                     rows(in: section)
                 } header: {
-                    Text(section.title)
-                        .temperMicro()
-                        .tracking(0.8)
-                        .accessibilityIdentifier("sidebar.section.\(section.rawValue)")
+                    if section.info == nil {
+                        Text(section.title)
+                            .temperMicro()
+                            .tracking(0.8)
+                            .accessibilityIdentifier("sidebar.section.\(section.rawValue)")
+                    }
                 }
             }
         }

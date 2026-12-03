@@ -67,6 +67,48 @@ final class EditorShellTests: XCTestCase {
         XCTAssertTrue(EditorSidebarSection.profiles.routes.isEmpty)
     }
 
+    // MARK: - A section's prose lives behind its ⓘ
+
+    /// The owner's layout note: two paragraphs explained Profiles *in the list*, where they ate
+    /// the rows' room. They are the section's now — same words, behind the ⓘ in its heading —
+    /// and this pins both halves: the copy is the copy the rest of the app reads
+    /// (`ProfileSectionCopy`), and it is the section's `info` value, not something a view wrote
+    /// for itself. The lint stage refuses a copy of either constant drawn back into the list.
+    func testTheProfilesProseIsTheSectionsOwnAndItIsVerbatim() throws {
+        let info = try XCTUnwrap(
+            EditorSidebarSection.profiles.info,
+            "Profiles carries the ⓘ the owner asked for: what a Profile is, and what an import checks"
+        )
+
+        XCTAssertEqual(info.title, "About Profiles")
+        XCTAssertEqual(
+            info.paragraphs.map(\.text),
+            [ProfileSectionCopy.emptyDetail, ProfileSectionCopy.importNote],
+            "the words are the ones the app already reads, not a summary of them"
+        )
+        XCTAssertEqual(
+            info.paragraphs.map(\.id),
+            ["sidebar.profiles.empty.detail", "sidebar.profiles.import.note"],
+            "each paragraph keeps the identifier it was drawn under in the list, so VoiceOver and the UI tests reach it"
+        )
+
+        // The one-line empty state stays in the list beside the rows: it is short, and it names
+        // what is missing rather than explaining what a Profile is.
+        XCTAssertEqual(ProfileSectionCopy.emptyHeadline, "No Profiles yet")
+        XCTAssertFalse(
+            info.paragraphs.contains { $0.text == ProfileSectionCopy.emptyHeadline },
+            "the headline is not what the ⓘ is for"
+        )
+    }
+
+    /// …and no section whose heading is only a heading grows one: an ⓘ over nothing is a promise
+    /// the app has not kept.
+    func testOnlyASectionWithProseCarriesAnInfoValue() {
+        XCTAssertNil(EditorSidebarSection.session.info)
+        XCTAssertNil(EditorSidebarSection.editor.info)
+        XCTAssertNotNil(EditorSidebarSection.profiles.info)
+    }
+
     // MARK: - "Routes" is retired from user-facing copy
 
     /// The glossary's flagged ambiguity, resolved by the v2 spec: the section is

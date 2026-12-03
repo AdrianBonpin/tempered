@@ -21,3 +21,17 @@
 - [x] The HID observer is an injectable seam; all decision logic is pure and unit-tested; the device is never seized.
 - [x] The surface carries a full accessibility representation — the test is operable and readable through VoiceOver, including the inferred-layer and consent states.
 - [ ] Manual verification on real hardware is recorded in the run state.
+
+## Addendum — verified on hardware, after the composite-device fix
+
+The owner ran the USB path on the real Temper. Before the fix in
+`Sources/Tempered/Transport/Serial/SerialAncestry.swift`, the surface reported "This port does
+not say which USB device it is": the walk recognised a USB device only by its `IOClass`, and on
+macOS 27.3 the device node of this CDC-composite keyboard states `IOClass =
+AppleUSBCDCCompositeDevice` (and a plain `IOUSBHostDevice` node states neither `IOClass` nor
+`IOProviderClass`). Recognising the device by its registry class, then by `IOProviderClass`, and
+excluding interfaces under both rules, made the join succeed.
+
+**Observed on hardware:** the test opens over USB serial, joins the port's USB device to its HID
+interface, and lights keycaps as keys are pressed. The hardware box stays ticked on that evidence;
+nothing in this addendum changes what the ticket claimed.

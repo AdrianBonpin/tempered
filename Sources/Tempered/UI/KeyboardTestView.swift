@@ -2,28 +2,37 @@ import SwiftUI
 
 /// The **Keyboard Test**: the canvas, lit by the keys a person actually presses.
 ///
-/// The surface is a status card and a canvas, and the card is never blank. Whatever is
-/// happening — checking consent, needing it, refused, no HID interface, two candidates,
-/// seized, failed, observing — the headline and the paragraph say which, because a test
-/// that shows nothing is indistinguishable from a test that is broken.
+/// The surface is a header and a canvas. The header says the state in a headline, two pills and
+/// the capture control; **About this test**, behind the ⓘ beside them, carries the prose that
+/// explains it. The canvas is what the page is for, and it gets everything left over.
+///
+/// The header is never blank. Whatever is happening — checking consent, needing it, refused, no
+/// HID interface, two candidates, seized, failed, observing — the headline says which, because a
+/// test that shows nothing is indistinguishable from a test that is broken. A state a person has
+/// to *act* on keeps one more line: its reason, and the button that answers it.
 ///
 /// The keymap is drawn whenever it has been read, **even when nothing is being observed**: it
-/// is then unlit — no glow, no inferred layer, no "held open by" claim — and the card says
+/// is then unlit — no glow, no inferred layer, no "held open by" claim — and the header says
 /// why. Only a keymap that could not be read at all (a locked session's refused read) leaves
 /// the pane without one, because then there is genuinely nothing to draw.
 ///
 /// Three limits are stated on the surface itself rather than left to be discovered
-/// (ADR 0004: the honest degraded state, not a silent claim):
+/// (ADR 0004: the honest degraded state, not a silent claim). Each is now in two places — a
+/// glance and a sentence — because a limit nobody reads is the same as an unstated one:
 ///
-/// - the layer on screen is **inferred** from the presses, and labelled so — the protocol
-///   carries no active-layer notification;
-/// - `&trans`, `&none` and layer keys emit nothing a HID observer can see, named in the
-///   footer with what each one does;
-/// - two keys that share a binding both glow, and the shared-binding sentence says why.
+/// - the layer on screen is **inferred** from the presses: the `Inferred layers` pill on the
+///   header, the strip's own badge, and the press that forced it in **About this test**. The
+///   protocol carries no active-layer notification;
+/// - `&trans`, `&none` and layer keys emit nothing a HID observer can see: the footer's count of
+///   them, the rule and this layer's own keys in **About this test**, and the whole rule in the
+///   canvas's spoken value;
+/// - two keys that share a binding both glow: the footer's count, the sentences in **About this
+///   test**, and the spoken value of the count.
 ///
-/// It is drawn only where a session offers it (`KeyboardTestOffer`): absent in Demo Mode,
-/// and offered over a cable and over Bluetooth — where the scoping it can prove differs, so
-/// the card says how sure it is, which is why nothing here asks whether the session is a demo.
+/// It is drawn only where a session offers it (`KeyboardTestOffer`): absent in Demo Mode, and
+/// offered over a cable and over Bluetooth — where the scoping it can prove differs, so the
+/// header's reason says how sure it is, which is why nothing here asks whether the session is a
+/// demo.
 ///
 /// This type owns the model and the freshness of what the pane draws; the pane itself
 /// (`KeyboardTestPane`) is a function of values, so the layout that this surface must never
@@ -118,18 +127,34 @@ struct KeyboardTestView: View {
 /// for Input Monitoring — go out through closures, so the whole surface can be laid out from a
 /// presentation a test built by hand.
 ///
+/// ## The chrome is a header, a strip and one line of facts
+///
+/// The owner's complaint was density, not dishonesty: six blocks of prose sat above and below the
+/// canvas, and the canvas got the remainder. So the prose moved rather than disappeared
+/// (`KeyTestChrome`):
+///
+/// - **the header** — one bar, in a reserved box: the headline, the two state pills, the capture
+///   control and the ⓘ. A state a person must act on adds one note line (two caption lines) under
+///   the headline: its reason. While the test is watching a keymap that note line is empty;
+/// - **the layer strip and the canvas** — unchanged;
+/// - **the footer** — the dynamic facts in one line: how many keys share a binding, and how many
+///   this layer hides. Nothing to say, nothing drawn;
+/// - **About this test** — the ⓘ's popover, which carries every sentence the surface used to
+///   print, whole: the inference, the unobservable rule with this layer's own keys, capture's
+///   scope and every escape, the shared-binding sentences, and why the keymap could not be read.
+///
 /// ## The canvas never moves while a person watches it
 ///
-/// The keymap is drawn fitted to the room the column gives it, so **any** change in the height
-/// of the rows above or below re-fits it: the keyboard jumps and rescales under the pointer
-/// while a person presses keys. Both variable regions are therefore reserved at a fixed height
-/// rather than sized to their copy (`KeyboardTestLayout`):
+/// The keymap is drawn fitted to the room the column gives it, so **any** change in the height of
+/// the rows above or below re-fits it: the keyboard jumps and rescales under the pointer while a
+/// person presses keys. Both variable regions are therefore reserved at a fixed height rather than
+/// sized to their copy (`KeyboardTestLayout`):
 ///
-/// - the **status card** keeps one height whatever its headline, paragraph or button says, so
-///   watching, confirming and seized all hand the canvas the same room;
-/// - the **footer** keeps one height whatever the number of shared-binding notes, with the
-///   sentences scrolling inside it and a count beside them, so the notes are never silently
-///   dropped and the standing rule stays visible without scrolling in the ordinary case.
+/// - the **header** keeps one height whatever its headline, pills, reason or controls say, so
+///   watching, confirming, seizing and failing all hand the canvas the same room;
+/// - the **footer** keeps one height whatever the number of shared-binding notes, so the first
+///   note a press produces cannot move the keyboard that produced it. Its text is the count, so
+///   the strip stays one line however many sentences stand behind it.
 struct KeyboardTestPane: View {
     let presentation: KeyTestPresentation
     let document: KeymapDocument?
@@ -138,11 +163,11 @@ struct KeyboardTestPane: View {
     /// Show a layer, or return to the keymap's own first one (`nil`).
     let pinLayer: (UInt32?) -> Void
 
-    /// Ask macOS for Input Monitoring — the model's call, offered by the consent card's button
+    /// Ask macOS for Input Monitoring — the model's call, offered by the consent state's button
     /// and by nothing else in the app.
     let requestConsent: () -> Void
 
-    /// What the capture bar says and offers.
+    /// What the header's capture pill and control say and offer.
     ///
     /// Defaulted to the machine's resting state so the layout tests that host this pane can
     /// draw it without a model; the app always passes the model's current value.
@@ -151,7 +176,7 @@ struct KeyboardTestPane: View {
         deviceName: nil
     )
 
-    /// Carries out the capture bar's one action. The view decides *who* may be asked; the
+    /// Carries out the header's one capture action. The view decides *who* may be asked; the
     /// model decides what that means.
     var performCapture: (KeyTestCaptureAction) -> Void = { _ in }
 
@@ -164,19 +189,26 @@ struct KeyboardTestPane: View {
     /// `HIDObserverDriving` lets the real state machine be driven from a test.
     var onCanvasFrame: ((CGRect) -> Void)?
 
-    /// How tall the footer's copy really is, inside the strip that reserves room for it — so a
-    /// test can prove the ordinary case needs no scrolling, rather than only that the strip's
-    /// height never changes. Also `nil` in the app, for the same reason.
+    /// How tall the footer's copy really is — so a test can prove the strip stays one line, and
+    /// therefore that the canvas's room cannot depend on how many notes there are. Also `nil` in
+    /// the app, for the same reason.
     var onFooterContentHeight: ((CGFloat) -> Void)?
 
     @Environment(\.temperTheme) private var theme
 
-    /// The narrowest this route is measured at. Below it the card's and the footer's
-    /// sentences wrap so hard that the column's *minimum* height runs into thousands of
-    /// points — and `NavigationSplitView` takes its detail column's minimum height as gospel,
-    /// so a measurement at a hundred points wide inflates the window exactly as an unbounded
-    /// height does. 360 is where the copy still reads a phrase to a line, and a keyboard
-    /// canvas narrower than that is not worth drawing.
+    /// Whether **About this test** is open. The header's ⓘ owns it; nothing else opens it.
+    @State private var isShowingAbout = false
+
+    /// Anything here that animates — the pills changing state — must not, when the person has
+    /// asked the system for less motion.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The narrowest this route is measured at. Below it the header and its note wrap so hard
+    /// that the column's *minimum* height runs into thousands of points — and
+    /// `NavigationSplitView` takes its detail column's minimum height as gospel, so a measurement
+    /// at a hundred points wide inflates the window exactly as an unbounded height does. 360 is
+    /// where the copy still reads a phrase to a line, and a keyboard canvas narrower than that is
+    /// not worth drawing.
     private static let minimumWidth: Double = 360
 
     /// The coordinate space the canvas reports its frame in — the column `BoundedHeight`
@@ -187,32 +219,26 @@ struct KeyboardTestPane: View {
     var body: some View {
         BoundedHeight(minimumWidth: Self.minimumWidth) {
             VStack(alignment: .leading, spacing: 0) {
-                statusCard(presentation)
-
-                TemperRule()
-
-                captureBar(presentation.capture)
+                header(presentation)
 
                 TemperRule()
 
                 // The keymap is drawn whenever it was read — even while nothing is being
-                // watched, unlit, with the card above saying why. A canvas-less pane under a
-                // card that explains its own absence is the thing this surface must not be.
-                if let document,
-                   let canvas = presentation.canvas,
-                   let layer = document.layer(id: canvas.layer.layerID) {
-                    layerStrip(canvas: canvas)
+                // watched, unlit, with the header saying why. A canvas-less pane under a header
+                // that explains its own absence is the thing this surface must not be.
+                if let drawn = drawnCanvas {
+                    layerStrip(canvas: drawn.canvas)
 
                     TemperRule()
 
-                    keymapCanvas(document: document, layer: layer, canvas: canvas)
+                    keymapCanvas(document: drawn.document, layer: drawn.layer, canvas: drawn.canvas)
+
+                    TemperRule()
+
+                    footer(presentation)
                 } else {
                     Spacer(minLength: 0)
                 }
-
-                TemperRule()
-
-                footer(canvas: presentation.canvas)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .coordinateSpace(name: Self.paneSpace)
@@ -220,69 +246,163 @@ struct KeyboardTestPane: View {
         .background(theme.color(.canvas))
     }
 
-    // MARK: - The status card
-
-    /// The card, in a box whose height does not depend on what it says.
+    /// What there is to draw, or `nil` when there is nothing to draw it from.
     ///
-    /// The headline is a row of the card and the paragraph scrolls under it, so the state is
-    /// always the first thing on screen; the stage's button, when it has one, is *outside* the
-    /// scroll at the bottom of the box, where a long paragraph cannot push it out of reach. What
-    /// the box guarantees is the thing that matters to the canvas below it: the same height while
-    /// watching, confirming and seized (`KeyboardTestLayout.statusCardHeight`).
-    private func statusCard(_ presentation: KeyTestPresentation) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: symbol(for: presentation.stage))
-                    .font(.system(size: TemperTypeScale.body))
-                    .foregroundStyle(theme.color(.accentMuted))
-                    .accessibilityHidden(true)
+    /// The canvas, the layer strip and the footer are one block: a layer that the keymap does not
+    /// have is not drawn, and a footer under no canvas would be counting keys nobody can see.
+    private var drawnCanvas: (document: KeymapDocument, layer: KeymapLayer, canvas: KeyTestCanvas)? {
+        guard let document,
+              let canvas = presentation.canvas,
+              let layer = document.layer(id: canvas.layer.layerID)
+        else { return nil }
+        return (document, layer, canvas)
+    }
 
-                Text(presentation.headline)
-                    .temperBody()
-                    .foregroundStyle(theme.color(.text))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("keytest.headline")
+    // MARK: - The header
 
-                Spacer(minLength: 8)
+    /// One bar: what is happening, in a headline, two pills and a control — plus, for a state a
+    /// person has to act on, one note line of reason under it.
+    ///
+    /// The whole bar is a fixed box (`KeyboardTestLayout.headerHeight`), so the canvas below
+    /// starts at the same y whether the test is watching, confirming or seized. The note line's
+    /// two lines are reserved inside that box while the state has nothing to say, which is the
+    /// price of the canvas never moving — and it is a caption line's worth of blank, not a
+    /// paragraph's.
+    private func header(_ presentation: KeyTestPresentation) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: symbol(for: presentation.stage))
+                        .font(.system(size: TemperTypeScale.body))
+                        .foregroundStyle(theme.color(.accentMuted))
+                        .accessibilityHidden(true)
 
-                if let code = presentation.code {
-                    Text(code)
-                        .temperTechnical(size: TemperTypeScale.micro)
-                        .foregroundStyle(theme.color(.textMuted))
-                        .accessibilityIdentifier("keytest.code")
+                    Text(presentation.headline)
+                        .temperBody()
+                        .foregroundStyle(theme.color(.text))
+                        // One line, whatever it says: the header's height is the canvas's
+                        // stability, and the whole sentence is the spoken value below and the
+                        // situation paragraph in **About this test**.
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .accessibilityIdentifier("keytest.headline")
+
+                    ForEach(presentation.pills) { pill in
+                        pillView(pill)
+                    }
+
+                    if let clause = presentation.captureClause {
+                        Text(clause)
+                            .temperMicro()
+                            .foregroundStyle(theme.color(.accentMuted))
+                            .fixedSize()
+                            .accessibilityIdentifier("keytest.capture.clause")
+                    }
                 }
 
-                stageBadge(presentation)
+                noteLine(presentation)
             }
 
-            // The paragraph, scrolling rather than truncated: a stage whose words run past the
-            // box is still readable in full, which is the point of saying them at all.
-            ScrollView(.vertical) {
-                Text(presentation.detail)
-                    .temperCaption()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("keytest.detail")
+            Spacer(minLength: 8)
+
+            if let code = presentation.code {
+                Text(code)
+                    .temperTechnical(size: TemperTypeScale.micro)
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize()
+                    .accessibilityIdentifier("keytest.code")
             }
 
+            // At most one of these is ever on screen: the route's own action belongs to a state
+            // that is not watching anything, and the capture control only exists once a keyboard
+            // is watched (`KeyTestCaptureMachine.modeForAccess`).
             if let action = presentation.action {
                 actionButton(action)
             }
+
+            if let captureAction = presentation.capture.action {
+                captureButton(captureAction)
+            }
+
+            aboutButton(presentation)
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.vertical, 8)
         // The reserved box: the canvas below starts at the same y whatever this says.
-        .frame(height: KeyboardTestLayout.statusCardHeight, alignment: .top)
-        // The whole card is one stop for VoiceOver: the state, then the paragraph, then
-        // (when there is one) the button, which stays its own element.
+        .frame(height: KeyboardTestLayout.headerHeight, alignment: .leading)
+        // The whole bar is one stop for VoiceOver: the state and the whole reason, then the
+        // pills, the controls and the ⓘ in their own order.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(presentation.accessibilityIdentifier)
         .accessibilityLabel(Text(presentation.headline))
         .accessibilityValue(Text(presentation.detail))
     }
 
-    /// The one button a consent state offers. Requesting is the prompt; refusing earlier
-    /// leaves System Settings, which is opened by URL so the pane is a click away.
+    /// The reason the state is what it is: two caption lines inside the header's reserved box,
+    /// and nothing at all while the test is watching a keymap it can draw.
+    ///
+    /// It is the first two lines of `presentation.detail` here, cut with an ellipsis at the
+    /// column's width, and the whole paragraph — untruncated — is the situation section of
+    /// **About this test** and the header's spoken value. Nothing that matters to acting on the
+    /// state is *only* in the popover: a state with an action shows its reason and its button
+    /// together, which is the whole point of the note line.
+    private func noteLine(_ presentation: KeyTestPresentation) -> some View {
+        let note = presentation.headerNote
+        return Text(note ?? " ")
+            .temperCaption()
+            .foregroundStyle(theme.color(.textMuted))
+            .lineLimit(2)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: KeyboardTestLayout.headerNoteHeight, alignment: .top)
+            .accessibilityIdentifier("keytest.detail")
+            .accessibilityHidden(note == nil)
+            .help(note ?? presentation.headline)
+    }
+
+    /// One state pill: two or three words, and the whole sentence it stands for as its spoken
+    /// value.
+    private func pillView(_ pill: KeyTestPill) -> some View {
+        let text = theme.color(pill.tone == .accent ? .accentMuted : .textMuted)
+        let border = theme.color(pill.tone == .accent ? .accentMuted : .border)
+
+        return Text(pill.text)
+            .temperMicro()
+            .foregroundStyle(text)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background { Capsule().fill(theme.color(pill.tone == .accent ? .surfaceRaised : .canvas)) }
+            .overlay { Capsule().strokeBorder(border, lineWidth: TemperBorder.width) }
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier(pill.identifier)
+            .accessibilityLabel(Text(pill.text))
+            .accessibilityValue(Text(pill.spoken))
+            .help(pill.help ?? pill.text)
+            .animation(reduceMotion ? nil : TemperMotion.curve(), value: pill.text)
+    }
+
+    /// The ⓘ: every sentence the surface used to print, one click away and never summarised.
+    private func aboutButton(_ presentation: KeyTestPresentation) -> some View {
+        Button {
+            isShowingAbout.toggle()
+        } label: {
+            Image(systemName: "info.circle")
+                .font(.system(size: TemperTypeScale.body))
+                .foregroundStyle(theme.color(.textMuted))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("keytest.about")
+        .accessibilityLabel(Text(KeyTestAbout.title))
+        .accessibilityHint(Text("Opens what this test reads, what it cannot see, and what capture does."))
+        .help(KeyTestAbout.title)
+        .popover(isPresented: $isShowingAbout, arrowEdge: .bottom) {
+            KeyTestAboutView(about: presentation.about(keymapFailure: keymapFailure))
+        }
+    }
+
+    /// The one button a consent or failure state offers. Requesting is the prompt; refusing
+    /// earlier leaves System Settings, which is opened by URL so the pane is a click away.
     private func actionButton(_ action: KeyTestAction) -> some View {
         Button {
             switch action {
@@ -298,63 +418,14 @@ struct KeyboardTestPane: View {
             Text(action.label)
         }
         .buttonStyle(TemperPrimaryButtonStyle())
+        .fixedSize()
         .accessibilityIdentifier("keytest.action")
-        .padding(.top, 2)
-    }
-    // MARK: - The capture bar
-
-    /// The capture bar: the optional half of the test, and every escape from it.
-    ///
-    /// It is a **fixed** region like the status card and the footer, so turning capture on
-    /// cannot move the canvas a person is watching. Its two facts are stated in the same
-    /// paragraph and never conflated: which keyboard is being tested, and that capture is
-    /// global — every keyboard on this Mac — because an event tap has no per-device
-    /// attribution (ADR 0007).
-    private func captureBar(_ capture: KeyTestCaptureSurface) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: capture.isCapturing ? "keyboard.badge.ellipsis" : "hand.raised")
-                .font(.system(size: TemperTypeScale.body))
-                .foregroundStyle(theme.color(.accentMuted))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(capture.headline)
-                    .temperBody()
-                    .foregroundStyle(theme.color(.text))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("keytest.capture.headline")
-
-                ScrollView(.vertical) {
-                    Text(capture.detail)
-                        .temperCaption()
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("keytest.capture.detail")
-                }
-            }
-
-            Spacer(minLength: 8)
-
-            if let action = capture.action {
-                captureActionButton(action)
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 10)
-        // The reserved box: the canvas below starts at the same y whether capture is off, on
-        // or refused.
-        .frame(height: KeyboardTestLayout.captureBarHeight, alignment: .top)
-        .background(theme.color(capture.isCapturing ? .surfaceRaised : .canvas))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("keytest.capture")
-        .accessibilityLabel(Text("Keyboard Test capture"))
-        .accessibilityValue(Text(capture.accessibilityValue))
     }
 
-    /// The bar's one button. Stop is the prominent style, because the way out must be the most
-    /// obvious control on the surface while keys are being held back.
+    /// The header's capture control. Stop is the prominent style, because the way out must be the
+    /// most obvious control on the surface while keys are being held back.
     @ViewBuilder
-    private func captureActionButton(_ action: KeyTestCaptureAction) -> some View {
+    private func captureButton(_ action: KeyTestCaptureAction) -> some View {
         if action == .stopCapture {
             Button { performCapture(action) } label: { Text(action.label) }
                 .buttonStyle(TemperPrimaryButtonStyle())
@@ -367,30 +438,6 @@ struct KeyboardTestPane: View {
                 .fixedSize()
                 .accessibilityIdentifier("keytest.capture.action")
                 .help("Stop keys from typing into the app behind this window")
-        }
-    }
-
-    /// One word for which stage is on screen, so a screenshot says it without reading.
-    private func stageBadge(_ presentation: KeyTestPresentation) -> some View {        Text(badge(for: presentation.stage))
-            .temperMicro()
-            .foregroundStyle(theme.color(.textMuted))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .overlay {
-                Capsule().strokeBorder(theme.color(.border), lineWidth: TemperBorder.width)
-            }
-            .accessibilityHidden(true)
-    }
-
-    private func badge(for stage: KeyTestPresentation.Stage) -> String {
-        switch stage {
-        case .observing: "Watching"
-        case .checkingConsent, .needsConsent: "Permission"
-        case .scoping: "Finding it"
-        case .cannotIdentifyPort, .noHIDInterface, .noBluetoothHIDNode: "No device"
-        case .needsConfirmation: "Confirm"
-        case .seized: "Seized"
-        case .notPermitted, .captureFailed: "Stopped"
         }
     }
 
@@ -423,8 +470,9 @@ struct KeyboardTestPane: View {
             .padding(.vertical, 8)
         }
         .accessibilityIdentifier("keytest.layers")
-        // The inference, in words, beside the strip that says "inferred" in a badge: a
-        // badge alone would leave the *reason* unsaid.
+        // The inference, in words, beside the strip that says "inferred" in a badge: a badge alone
+        // would leave the *reason* unsaid. The header's pill says the same thing, and the press
+        // that forced the layer is the tooltip here and a sentence in **About this test**.
         .overlay(alignment: .trailing) {
             if let reason = canvas.layer.reason {
                 Text("Layer shown by inference")
@@ -529,162 +577,157 @@ struct KeyboardTestPane: View {
         .accessibilityIdentifier("keytest.canvas.layer.\(layer.id)")
         .accessibilityLabel(Text("Keyboard Test canvas, \(document.layoutName), \(canvas.layer.label) layer"))
         // What a VoiceOver user hears for the whole canvas: the layer (saying inferred),
-        // every glow, and what is unobservable — or that nothing is being watched, so the
-        // absence of a glow is never read as a keymap with nothing bound. The keycaps below
-        // carry their own binding and whether they are lit, so the two readings agree.
+        // every glow, the unobservable rule and this layer's own hidden keys — or that nothing
+        // is being watched, so the absence of a glow is never read as a keymap with nothing
+        // bound. The keycaps below carry their own binding and whether they are lit, so the two
+        // readings agree.
         .accessibilityValue(Text(canvas.accessibilityValue))
     }
 
-    // MARK: - The footer: the limits, stated
+    // MARK: - The footer: the dynamic facts, one line
 
-    /// The limits, in a box whose height does not depend on how much they say.
+    /// The one line under the canvas: how many keys share a binding, and how many this layer
+    /// hides. `nil` is a line with nothing in it.
     ///
-    /// The shared-binding sentences are the one thing here whose **count** changes with what a
-    /// person presses, so the whole strip is a reserved box: the count of them, then the
-    /// sentences, then the standing rule and this layer's unobservable keys, all inside one scroll
-    /// view. One key held, or eight, the canvas above keeps the same room and the fitted keyboard
-    /// neither moves nor rescales. In the ordinary case — a handful of ambiguous keys — that copy
-    /// fits the reserved height, so the standing rule is readable without scrolling anything
-    /// (`KeyboardTestLayout.footerHeight`); a genuinely large number of held keys scrolls the
-    /// strip rather than dropping what it says.
-    private func footer(canvas: KeyTestCanvas?) -> some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: KeyboardTestLayout.footerRowGap) {
-                if let canvas {
-                    if let ambiguityNote = canvas.ambiguityNote {
-                        Text(ambiguityNote)
-                            .temperCaption()
-                            .foregroundStyle(theme.color(.textMuted))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("keytest.ambiguity")
-                    }
+    /// It is a reserved box even when it says nothing, because the counts appear as a person
+    /// presses keys: a strip that grew on the first ambiguous press would re-fit the keyboard
+    /// under the hand that pressed it. The sentences behind the counts — which keys, and why —
+    /// are in **About this test**, and the spoken value of each count here.
+    private func footer(_ presentation: KeyTestPresentation) -> some View {
+        let facts = presentation.footer
 
-                    if !canvas.ambiguityNotes.isEmpty {
-                        // The count, so the strip says how much it holds before anything scrolls
-                        // out of sight. The sentences below it are the explanation; this is only
-                        // how many of them there are.
-                        Text(Self.sharedBindingCount(canvas.ambiguityNotes.count))
-                            .temperMicro()
-                            .foregroundStyle(theme.color(.accentMuted))
-                            .accessibilityIdentifier("keytest.shared-binding.count")
-                    }
-
-                    ForEach(canvas.ambiguityNotes, id: \.self) { note in
-                        Text(note)
-                            .temperCaption()
-                            .foregroundStyle(theme.color(.textMuted))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("keytest.shared-binding")
-                    }
-                }
-
-                Text(KeyTestUnobservable.standing)
-                    .temperCaption()
-                    .foregroundStyle(theme.color(.textMuted))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("keytest.unobservable.standing")
-
-                // Capture's own limit, in the footer where the standing rules live: a person
-                // reads what capture does before they turn it on, and without scrolling the
-                // bar above.
-                Text(KeyTestCaptureSurface.standing)
-                    .temperCaption()
-                    .foregroundStyle(theme.color(.textMuted))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("keytest.capture.standing")
-
-                if let summary = canvas?.unobservable.summary {
-                    Text(summary)
-                        .temperCaption()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("keytest.unobservable.keys")
-                }
-
-                if let failure = keymapFailure {
-                    Text(failure)
-                        .temperCaption()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("keytest.keymap.failed")
-                }
+        return HStack(spacing: KeyboardTestLayout.footerRowGap) {
+            if let shared = facts?.sharedBindings {
+                Text(shared)
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.accentMuted))
+                    .accessibilityIdentifier("keytest.shared-binding.count")
+                    .accessibilityLabel(Text(shared))
+                    .accessibilityValue(Text(facts?.spoken ?? ""))
             }
-            // The strip's own width, so every sentence still wraps at the column's width rather
-            // than unfolding into one line the scroll view would pan across.
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // What the copy wants, against the room the strip reserves: the one measurement that
-            // says whether a person has to scroll to read the standing rule.
-            .background {
-                GeometryReader { proxy in
-                    Color.clear.onAppear { onFooterContentHeight?(proxy.size.height) }
-                }
+
+            if facts?.sharedBindings != nil, facts?.unobservable != nil {
+                Text("·")
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .accessibilityHidden(true)
+            }
+
+            if let hidden = facts?.unobservable {
+                Text(hidden)
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .accessibilityIdentifier("keytest.unobservable.keys")
+                    .accessibilityLabel(Text(hidden))
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        // What the copy wants, against the room the strip reserves: the measurement that says
+        // the strip is one line, and therefore that the canvas cannot depend on the notes.
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { onFooterContentHeight?(proxy.size.height) }
+                    .onChange(of: proxy.size) { _, size in onFooterContentHeight?(size.height) }
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
         // The reserved box: the canvas above ends at the same y however many notes there are.
-        .frame(height: KeyboardTestLayout.footerHeight, alignment: .topLeading)
+        .frame(height: KeyboardTestLayout.footerHeight, alignment: .leading)
     }
+}
 
-    /// `1 shared binding`, `3 shared bindings` — the count of sentences in the strip.
-    private static func sharedBindingCount(_ count: Int) -> String {
-        count == 1 ? "1 shared binding" : "\(count) shared bindings"
+/// **About this test**: the sentences the surface used to print around the canvas, in full.
+///
+/// A fixed frame around a scrolling column, because the content is honestly long — the
+/// unobservable rule, the keys this layer hides, capture's scope and every escape are several
+/// paragraphs, and none of them may be shortened to fit. A person opens it when they want to
+/// know, and closes it to look at the keyboard again.
+private struct KeyTestAboutView: View {
+    let about: KeyTestAbout
+    @Environment(\.temperTheme) private var theme
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(KeyTestAbout.title)
+                    .temperBody()
+                    .fontWeight(.semibold)
+                    .foregroundStyle(theme.color(.text))
+
+                Text(KeyTestAbout.route)
+                    .temperTechnical(size: TemperTypeScale.micro)
+                    .foregroundStyle(theme.color(.textMuted))
+                    .accessibilityIdentifier("keytest.about.route")
+
+                ForEach(about.sections) { section in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(section.title)
+                            .temperMicro()
+                            .foregroundStyle(theme.color(.accentMuted))
+
+                        Text(section.prose)
+                            .temperCaption()
+                            .foregroundStyle(theme.color(.textMuted))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier(section.id)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+        }
+        .frame(width: 420, height: 480)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("keytest.about.content")
     }
 }
 
 /// The room the Keyboard Test reserves for the two regions whose copy changes while a person
-/// watches the canvas — the status card above it and the footer below it.
+/// watches the canvas — the header above it and the one line of facts below it.
 ///
 /// The canvas is drawn **fitted** to whatever room the column gives it
 /// (`KeymapCanvasFraming.framing(…, zoom: .fit)`), so a region that sizes itself to its own text
 /// hands the canvas a different height per state and the keyboard jumps and rescales under the
-/// person pressing keys. Both regions are therefore fixed boxes: their content scrolls inside
-/// them when it does not fit, and the canvas keeps the remainder — which is the same remainder
-/// for a given window, whatever is being said.
+/// person pressing keys. Both regions are therefore fixed boxes: their content is clipped or
+/// scrolled inside them, and the canvas keeps the remainder — which is the same remainder for a
+/// given window, whatever is being said.
 ///
 /// The numbers are measured from the surface itself, in the units the copy is set in
 /// (`TemperTypeScale`, one caption line = 15 points at the interface font's default leading).
 enum KeyboardTestLayout {
-    /// The gap the footer's rows are stacked with, and the height one row of caption copy adds
-    /// with its gap.
-    static let footerRowGap: Double = 6
+    /// The gap between the footer's facts.
+    static let footerRowGap: Double = 8
+
+    /// One caption line — the unit the note line and the footer are measured in.
     private static let captionLine: Double = 15
 
-    /// The footer's reserved height: its own vertical padding, the standing unobservable rule
-    /// (three caption lines at 1200 points wide), capture's own standing rule (three more),
-    /// this layer's unobservable keys, the shared-binding count, and **up to three**
-    /// shared-binding sentences — twelve lines of copy and six gaps.
+    /// The header's reserved height: its own vertical padding, one row (the headline, the pills,
+    /// the code and the controls — the tallest of which is a 28-point button) and the note line's
+    /// **two** caption lines.
     ///
-    /// Three shared-binding sentences is the ordinary case, not an arbitrary bound: the owner's
-    /// own keymap binds U, I and O on two layers each, so holding those three shows three
-    /// sentences. The extra line is slack for a window narrow enough to wrap a standing rule
-    /// onto a fourth line, so the ordinary case still reads without scrolling anything at 1000
-    /// points wide; a fourth sentence, or a window narrower still, scrolls this strip and
-    /// nothing else.
-    static let footerHeight: Double = 24 + 12 * captionLine + 6 * footerRowGap
+    /// Two lines and not one because the note is a *reason*: a consent state, a seized device and
+    /// a platform failure all say why they are what they are, and one ellipsised line would make
+    /// the reason unreadable at the width the column is actually drawn at. The blank two lines are
+    /// what a state with nothing to explain costs, and it is a caption line's worth of room — not
+    /// the paragraph it replaced (`KeyboardTestLayoutTests` pins the canvas's frame across states
+    /// because of it).
+    static let headerHeight: Double = 72
 
-    /// The room the footer's **copy** has inside that reserved height — the strip less its own
-    /// vertical padding. The ordinary case fits this without scrolling, which is what
-    /// `KeyboardTestLayoutTests` measures the real copy against.
-    static let footerContentHeight: Double = footerHeight - 24
+    /// The note line's reserved height inside the header: two caption lines (30). Outside the
+    /// header's own padding because `noteLine` sets it directly.
+    static let headerNoteHeight: Double = 2 * captionLine
 
-    /// The status card's reserved height: the tallest card that can be on screen **while the
-    /// keymap is drawn** — watching, confirming the keyboard, seized, the Bluetooth absence — plus
-    /// a caption line of slack for a wrapped headline.
-    ///
-    /// Measured at 1200 points wide, those stages are 70 to 85 points tall; a consent stage's much
-    /// longer paragraph, and its button, do not fit and are not meant to — the paragraph scrolls
-    /// inside the card and the button sits outside the scroll, so the one control a refused
-    /// consent state offers is never scrolled out of reach. What matters here is that no state the
-    /// surface can be in while a person is watching the canvas can change this height.
-    static let statusCardHeight: Double = 100
+    /// The footer's reserved height: one line of micro copy and its breathing room. One line,
+    /// because the footer carries counts rather than sentences now — and the same line whether
+    /// there is one note or eight.
+    static let footerHeight: Double = 26
 
-    /// The capture bar's reserved height: its own vertical padding, the headline, and two
-    /// caption lines of detail. The bar sits between the status card and the canvas, so it is
-    /// fixed for the same reason they are — a region that grew when capture started would move
-    /// the keyboard under the person turning it on. A paragraph longer than the box scrolls
-    /// inside it, and the button sits outside that scroll, always reachable.
-    static let captureBarHeight: Double = 74
+    /// The room the footer's copy has inside that reserved height. One line is what the strip is
+    /// for; `KeyboardTestLayoutTests` measures the real copy against this to prove it.
+    static let footerContentHeight: Double = footerHeight - 10
 }
 
 /// One keycap of the test: the binding it holds, and whether it is lit.

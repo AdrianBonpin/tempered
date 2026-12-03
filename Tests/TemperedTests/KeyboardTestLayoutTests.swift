@@ -99,6 +99,9 @@ final class KeyboardTestLayoutTests: XCTestCase {
 
     /// The defect in one test: the footer grows a sentence per ambiguous glow, and the canvas
     /// must be drawn in the same rectangle whether nothing is glowing or three keys are.
+    ///
+    /// The footer carries a count now rather than the sentences, but the guarantee is the same one
+    /// and it is the reason the strip's height is reserved when there is nothing to say.
     func testTheCanvasKeepsItsFrameAsSharedBindingNotesAppear() throws {
         let document = Self.temperDocument()
         // The keymap was read, so the surface has a canvas whether or not anything is pressed.
@@ -108,9 +111,11 @@ final class KeyboardTestLayoutTests: XCTestCase {
             index: document.keyTestBindings
         )
 
-        // The two states really are the two the owner saw: nothing to say beyond the standing
-        // rule, and one shared-binding sentence per ambiguous key under it.
+        // The two states really are the two the owner saw: a count of nothing shared, and a count
+        // of three keys whose bindings a press cannot tell apart.
         XCTAssertEqual(resting.canvas?.ambiguityNotes.count, 0, resting.canvas?.accessibilityValue ?? "no canvas")
+        XCTAssertNil(resting.footer?.sharedBindings, "nothing is shared with no key held")
+        XCTAssertEqual(glowing.footer?.sharedBindings, "3 keys share bindings")
         XCTAssertEqual(
             glowing.canvas?.ambiguityNotes.count,
             Self.ordinaryKeys.count,
@@ -135,13 +140,19 @@ final class KeyboardTestLayoutTests: XCTestCase {
         )
     }
 
-    /// A genuinely large number of held keys scrolls the footer's strip rather than shrinking the
-    /// canvas: the reserved height is the ordinary case, not a bound nobody reaches.
-    func testManySharedBindingsScrollTheFooterInsteadOfMovingTheCanvas() throws {
+    /// A genuinely large number of held keys adds a **count**, not chrome: the strip stays one
+    /// line, the sentences behind the count are in **About this test**, and the canvas keeps the
+    /// room it had.
+    ///
+    /// The rule this replaced — the strip scrolling eight sentences inside a twelve-line box — is
+    /// gone with the density pass, and the guarantee it protected is not: the canvas's frame is the
+    /// same however many keys share a binding.
+    func testManySharedBindingsAddACountInsteadOfMovingTheCanvas() throws {
         let document = Self.temperDocument(shared: Self.eightKeys)
         let pressed = Self.eightKeys
         let glowing = KeyTestReporter.present(state: Self.observing(pressed: pressed), index: document.keyTestBindings)
         XCTAssertEqual(glowing.canvas?.ambiguityNotes.count, pressed.count)
+        XCTAssertEqual(glowing.footer?.sharedBindings, "8 keys share bindings")
 
         let resting = KeyTestReporter.present(state: Self.observing(pressed: []), index: document.keyTestBindings)
         let measured = measure(glowing, document: document)
@@ -151,17 +162,16 @@ final class KeyboardTestLayoutTests: XCTestCase {
             try XCTUnwrap(measure(resting, document: document).canvas),
             "eight held keys moved the canvas"
         )
-        XCTAssertGreaterThan(
+        XCTAssertLessThanOrEqual(
             try XCTUnwrap(measured.footerContent, "the footer never reported the height of its copy"),
             KeyboardTestLayout.footerContentHeight,
-            "eight sentences fit the strip, so this test is not exercising the scroll it means to"
+            "the footer is a count now, so it must stay one line whatever the count says"
         )
     }
 
-    /// The ordinary case — the owner's own three ambiguous keys — reads **in full without
-    /// scrolling**, standing rule included. The budget in `KeyboardTestLayout` is only right as
-    /// long as that holds for the copy that is actually there.
-    func testTheOrdinaryCaseReadsWithoutScrollingTheFooter() throws {
+    /// The ordinary case — the owner's own three ambiguous keys — draws one line of facts under
+    /// the canvas and gives the canvas everything else.
+    func testTheOrdinaryCaseDrawsOneLineOfFacts() throws {
         let document = Self.temperDocument()
         let glowing = KeyTestReporter.present(
             state: Self.observing(pressed: Self.ordinaryKeys),
@@ -177,15 +187,56 @@ final class KeyboardTestLayoutTests: XCTestCase {
             KeyboardTestLayout.footerContentHeight,
             """
             the footer's copy wants \(content) points inside a strip that reserves \
-            \(KeyboardTestLayout.footerContentHeight), so the standing unobservable rule is below \
-            the fold in the ordinary case — three ambiguous keys is the case a person actually sees
+            \(KeyboardTestLayout.footerContentHeight): it is a count of shared bindings and \
+            unobservable keys, so it fits one line and the canvas keeps the rest
             """
         )
     }
 
-    /// The same guarantee at the top: the status card keeps one height whatever its copy says, so
-    /// a stage change while the test is open cannot move the canvas either.
-    func testTheCanvasKeepsItsFrameAsTheStatusCardChanges() throws {
+    /// The density pass, measured: the chrome above and below the canvas is a header and one line,
+    /// not two cards and two paragraphs. This is the owner's complaint in arithmetic — the canvas
+    /// gets the page.
+    func testTheChromeAroundTheCanvasLeavesThePageToTheCanvas() throws {
+        let document = Self.temperDocument()
+        let presentation = KeyTestReporter.present(
+            state: Self.observing(pressed: []),
+            index: document.keyTestBindings
+        )
+        let canvas = try XCTUnwrap(
+            measure(presentation, document: document).canvas,
+            "the canvas never reported the room it was given"
+        )
+
+        let chrome = Self.pane.height - canvas.height
+        XCTAssertLessThanOrEqual(
+            chrome,
+            Self.pane.height * 0.25,
+            """
+            the header, the layer strip and the footer take \(chrome) of \(Self.pane.height) points — \
+            the six blocks of prose this surface used to draw took a third of it, and the canvas is \
+            what the page is for
+            """
+        )
+        XCTAssertLessThanOrEqual(
+            canvas.minY,
+            KeyboardTestLayout.headerHeight + 48,
+            """
+            the canvas starts at \(canvas.minY): it should begin under the header's reserved box, \
+            the layer strip and their two hairlines — nothing else sits between the headline and \
+            the keyboard
+            """
+        )
+        XCTAssertLessThanOrEqual(
+            Self.pane.height - canvas.maxY,
+            KeyboardTestLayout.footerHeight + TemperBorder.width,
+            "below the canvas there is one line of facts and its hairline, and nothing else"
+        )
+    }
+
+    /// The same guarantee at the top: the header keeps one height whatever its copy says, so
+    /// a stage change while the test is open cannot move the canvas either — including the
+    /// change the owner makes when a consent is granted and the note line empties.
+    func testTheCanvasKeepsItsFrameAsTheHeaderChanges() throws {
         let document = Self.temperDocument()
         let watching = KeyTestReporter.present(
             state: Self.observing(pressed: []),
@@ -195,8 +246,11 @@ final class KeyboardTestLayoutTests: XCTestCase {
         let seized = KeyTestReporter.present(state: Self.seized(), index: document.keyTestBindings)
 
         XCTAssertEqual(watching.stage, .observing)
+        XCTAssertNil(watching.headerNote, "nothing to explain while the test is watching a keymap")
         XCTAssertEqual(confirming.stage, .needsConfirmation)
+        XCTAssertNotNil(confirming.headerNote, "a card state keeps its reason on screen")
         XCTAssertEqual(seized.stage, .seized)
+        XCTAssertNotNil(seized.headerNote, "a seized device keeps its reason on screen")
 
         let watchingFrame = try XCTUnwrap(measure(watching, document: document).canvas)
         for (name, presentation) in [("confirming", confirming), ("seized", seized)] {

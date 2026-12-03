@@ -95,10 +95,16 @@ struct RouteDetailView: View {
                 .temperTitle()
                 .accessibilityIdentifier("detail.title")
 
-            Text(probeDescription)
-                .temperTechnical(size: TemperTypeScale.micro)
-                .foregroundStyle(theme.color(.textMuted))
-                .accessibilityIdentifier("detail.probe-request")
+            // Absent for the one route that is not a protocol surface at all: the Keyboard Test's
+            // `IOHIDManager · observer only` line is developer-facing, and the header above the
+            // canvas is the wrong place for it since the density pass. It lives in that route's
+            // **About this test** popover, where someone can look for it (`KeyTestAbout.route`).
+            if let probeDescription {
+                Text(probeDescription)
+                    .temperTechnical(size: TemperTypeScale.micro)
+                    .foregroundStyle(theme.color(.textMuted))
+                    .accessibilityIdentifier("detail.probe-request")
+            }
 
             Spacer(minLength: 8)
 
@@ -127,15 +133,18 @@ struct RouteDetailView: View {
         .padding(.vertical, 14)
     }
 
-    /// The request that decides this route, named as the protocol names it.
-    private var probeDescription: String {
+    /// The request that decides this route, named as the protocol names it — or `nil` for the one
+    /// route no request decides.
+    private var probeDescription: String? {
         switch route {
         case .keymap: "keymap.get_keymap"
         case .combos: "combos.get_combos"
         case .behaviours: "behaviors.get_custom_behaviors"
-        // No request: this route is deliberately outside the wire. The line says what it
-        // reads instead, so the header never implies an RPC that does not exist.
-        case .keyboardTest: "IOHIDManager · observer only"
+        // No request: this route is deliberately outside the wire. It used to say what it reads
+        // instead (`IOHIDManager · observer only`); that line is for whoever wonders how the test
+        // reads a keyboard at all, so it moved into the route's own **About this test** popover
+        // rather than sitting above a canvas nobody opened the page to read.
+        case .keyboardTest: nil
         }
     }
 

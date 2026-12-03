@@ -480,7 +480,14 @@ final class KeyboardTestModelTests: XCTestCase {
         await expectEventually("the layer to settle") { model.presentation.observation?.glowingPositions == [] }
         XCTAssertEqual(model.presentation.observation?.unobservable.transparent, [2])
         XCTAssertEqual(model.presentation.observation?.unobservable.layerSwitchPositions, [1])
+        // The inference is said where the surface still says it: the header's spoken value (which
+        // is the whole paragraph) and **About this test** — where the sentence is now drawn rather
+        // than printed under the canvas (`KeyTestChromeTests` pins the canvas's own value too).
         XCTAssertTrue(model.presentation.detail.contains("shown by inference"), model.presentation.detail)
+        XCTAssertTrue(
+            model.presentation.about().sections.contains { $0.prose.contains("shown by inference") },
+            "\(model.presentation.about().sections.map(\.prose))"
+        )
     }
 
     /// A keyboard macOS publishes no HID node for — paired with another Mac, or absent — is

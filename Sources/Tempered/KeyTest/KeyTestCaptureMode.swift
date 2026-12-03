@@ -266,40 +266,68 @@ enum KeyTestCaptureChord {
     static let spoken = "Control-Option-Command-Escape"
 }
 
-/// What the capture bar says and offers, built from the machine.
+/// What capture is doing and offers, built from the machine.
 ///
 /// Two facts are stated together and never conflated: **which keyboard is being tested**, and
 /// that capture is **global while it is on** — every keyboard on this Mac, not only that one.
 /// The copy is here rather than in the view so a unit test reads exactly what a person will.
+///
+/// Each state carries three lengths of the same answer, because the surface shows all three:
+///
+/// - `statusLabel` is the header's pill — two or three words (`Capture off`, `Capturing`);
+/// - `headline` and `detail` are the state in a sentence, in **About this test**;
+/// - `scope` is the limit that is true in every state, and never dropped: what capture does to
+///   every keyboard on this Mac, and the escapes that need no click.
 struct KeyTestCaptureSurface: Equatable, Sendable {
-    /// What the state is, for a test and for the bar's accessibility identifier.
+    /// What the state is, for a test and for the surface's accessibility identifier.
     let mode: KeyTestCaptureMode
 
-    /// The bar's headline.
+    /// The header's pill: the state in two or three words.
+    let statusLabel: String
+
+    /// The state's headline sentence, for **About this test**.
     let headline: String
 
-    /// The paragraph under it.
+    /// The state's own paragraph, under the headline.
     let detail: String
+
+    /// The one limit that holds in every state, naming the keyboard being tested: capture is
+    /// global while it is on, and `⌃⌥⌘⎋` is never swallowed.
+    let scope: String
 
     /// The one action this state offers, when it offers one.
     let action: KeyTestCaptureAction?
 
-    /// Whether the tap is swallowing keys right now, for the surface's badge and value.
+    /// Whether the tap is swallowing keys right now, for the surface's pill and value.
     let isCapturing: Bool
 
-    /// The surface for a machine, with the keyboard being tested named in the capturing copy.
+    /// Whether this is a consent state at all — the pill is then the thing to notice, not a
+    /// neutral "off".
+    var needsConsent: Bool {
+        if case .needsConsent = mode { return true }
+        return false
+    }
+
+    /// The surface for a machine, with the keyboard being tested named in the scope sentence.
     static func make(machine: KeyTestCaptureMachine, deviceName: String?) -> KeyTestCaptureSurface {
         let tested = deviceName ?? "this keyboard"
+        let scope = """
+        Capture, while it is on, holds keystrokes back from every app on this Mac — for every keyboard, not \
+        only \(tested), because macOS reports no per-keyboard attribution for an event tap. \
+        \(KeyTestCaptureChord.display) is never swallowed, and capture stops when you leave this window.
+        """
 
         switch machine.mode {
         case .unavailable(let reason):
             return KeyTestCaptureSurface(
                 mode: machine.mode,
+                statusLabel: "Capture off",
                 headline: "Capture is unavailable",
                 detail: """
                 \(reason) Capture holds keystrokes back from the app behind this window, so it is only offered \
                 while the test is watching a keyboard. Keys still reach that app until it is.
                 """,
+                scope: scope,
                 action: nil,
                 isCapturing: false
             )
@@ -308,8 +336,10 @@ struct KeyTestCaptureSurface: Equatable, Sendable {
             guard machine.hasCheckedAccess else {
                 return KeyTestCaptureSurface(
                     mode: machine.mode,
+                    statusLabel: "Checking Accessibility",
                     headline: "Checking Accessibility",
                     detail: "Tempered is asking macOS whether it may hold keys back. Nothing is captured until you allow it.",
+                    scope: scope,
                     action: nil,
                     isCapturing: false
                 )
@@ -318,10 +348,12 @@ struct KeyTestCaptureSurface: Equatable, Sendable {
             let asked = machine.hasRequestedAccess
             return KeyTestCaptureSurface(
                 mode: machine.mode,
+                statusLabel: asked ? "Waiting for macOS" : "Needs Accessibility",
                 headline: asked ? "Waiting for macOS" : "Keys still reach the app behind this window",
                 detail: asked
                     ? "Answer the Accessibility prompt macOS showed. Capture can start once Tempered is allowed. Keys still reach the app behind this window until then."
                     : consent.detail,
+                scope: scope,
                 action: asked ? .openAccessibilitySettings : .requestAccessibility,
                 isCapturing: false
             )
@@ -329,8 +361,10 @@ struct KeyTestCaptureSurface: Equatable, Sendable {
         case .ready where machine.isInstalling:
             return KeyTestCaptureSurface(
                 mode: machine.mode,
+                statusLabel: "Starting capture",
                 headline: "Starting capture",
                 detail: "macOS is installing the event tap that holds keys back. Nothing is swallowed until it is in place.",
+                scope: scope,
                 action: nil,
                 isCapturing: false
             )
@@ -338,12 +372,10 @@ struct KeyTestCaptureSurface: Equatable, Sendable {
         case .ready:
             return KeyTestCaptureSurface(
                 mode: machine.mode,
+                statusLabel: "Capture off",
                 headline: "Capture is off",
-                detail: """
-                Keys still type into the app behind this window. Capture stops them before they get there — for \
-                every keyboard on this Mac, not only \(tested), because macOS reports no per-keyboard attribution \
-                for an event tap. \(KeyTestCaptureChord.display) is never swallowed.
-                """,
+                detail: "Keys still type into the app behind this window. Capture stops them before they get there.",
+                scope: scope,
                 action: .startCapture,
                 isCapturing: false
             )
@@ -351,13 +383,13 @@ struct KeyTestCaptureSurface: Equatable, Sendable {
         case .capturing:
             return KeyTestCaptureSurface(
                 mode: machine.mode,
+                statusLabel: "Capturing",
                 headline: "Capturing keys — every keyboard on this Mac",
                 detail: """
-                Tempered is testing \(tested). While capture is on, no keystroke from any keyboard on this Mac — \
-                not only \(tested) — reaches the app behind this window. The canvas above still lights every press, \
-                because the observer reads upstream of the tap. Stop capture, switch to another app, or press \
-                \(KeyTestCaptureChord.display) to let keys through again.
+                Tempered is testing \(tested). The canvas above still lights every press, because the observer \
+                reads upstream of the tap. Stop capture, or switch to another app, and keys reach it again.
                 """,
+                scope: scope,
                 action: .stopCapture,
                 isCapturing: true
             )
@@ -365,12 +397,14 @@ struct KeyTestCaptureSurface: Equatable, Sendable {
         case .refused(let reason):
             return KeyTestCaptureSurface(
                 mode: machine.mode,
+                statusLabel: "Accessibility off",
                 headline: AccessibilityConsent(stage: .denied).headline,
                 detail: """
                 \(reason) Asking macOS again will not re-prompt, so turn Tempered on in \
                 \(AccessibilityConsent.settingsPath), then start capture again. Keys still reach the app behind \
                 this window until then.
                 """,
+                scope: scope,
                 action: .openAccessibilitySettings,
                 isCapturing: false
             )
@@ -378,27 +412,21 @@ struct KeyTestCaptureSurface: Equatable, Sendable {
         case .failed(let reason):
             return KeyTestCaptureSurface(
                 mode: machine.mode,
+                statusLabel: "Capture failed",
                 headline: "Capture could not start",
                 detail: """
                 macOS did not install the event tap: \(reason) Keys still reach the app behind this window. If \
                 Accessibility is on for Tempered, try again; otherwise open System Settings and allow it.
                 """,
+                scope: scope,
                 action: .startCapture,
                 isCapturing: false
             )
         }
     }
 
-    /// The bar as one spoken value.
+    /// The state and its excuse as one spoken value.
     var accessibilityValue: String { "\(headline). \(detail)" }
-
-    /// The limit capture adds to the footer's standing rules: the one a person must be able to
-    /// read without turning anything on.
-    static let standing = """
-    Capture, while it is on, holds keystrokes back from every app on this Mac — for every keyboard, not only \
-    the one being tested. \(KeyTestCaptureChord.display) is never swallowed, and capture stops when you leave \
-    this window.
-    """
 }
 
 /// The one thing the capture bar offers, when it offers anything.

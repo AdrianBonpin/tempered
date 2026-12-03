@@ -16,6 +16,25 @@ import SwiftUI
 /// It never blocks anything (ADR 0006): Skip and Escape end it from any step, and neither
 /// grants nor denies anything. It is a screen a person opens, not a gate.
 ///
+/// ## The sheet's surface
+///
+/// The flow paints the canvas token — the same `canvas` the editor's canvas and the connect
+/// screen use — twice over: the container's background, and `presentationBackground` for the
+/// sheet *window* itself, so no system material or chrome inset can sit behind or around the
+/// painted area. Measured from window captures rather than by eye: in the dark appearance the
+/// sheet's pixels are `#0A0A0B` at its centre, three points inside each edge, and six points
+/// inside a rounded corner — the canvas token, edge to edge, and the same value the app's own
+/// canvas has with no sheet open.
+///
+/// One consequence is worth writing down, because it looks like a bug and is not one: while
+/// any sheet is attached, macOS lifts the *presenting* window by about 4% white, so the app
+/// behind the flow reads `#141417` in the dark appearance (`#151517` while the app is not
+/// key) instead of `#0A0A0B`. That is the platform's sheet presentation, not this view's
+/// paint: a blank AppKit window with a plain `beginSheet` — no SwiftUI, no Tempered code —
+/// measures the same lift, `#151517` against its own `#0A0A0B`. No sheet can change it, so
+/// the sheet keeps the canvas token, and the difference a person sees at its edge is the
+/// window behind it being lifted.
+///
 /// ## Accessibility
 ///
 /// Each step's title carries the heading trait, the dots announce "Step N of 3", the
@@ -52,7 +71,13 @@ struct OnboardingFlowView: View {
             navigationBar
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .background(theme.color(.canvas))
+        // The sheet's own surface, stated rather than inherited, in two places: the container
+        // paints the canvas token, and `presentationBackground` gives the sheet *window* that
+        // same fill — so there is no system material or chrome inset behind or around the
+        // painted area. The fill is allowed past the safe area so it reaches the sheet's
+        // rounded edge; see the type's doc comment for the measurements behind this.
+        .background(theme.color(.canvas).ignoresSafeArea())
+        .presentationBackground(theme.color(.canvas))
         // A sheet closes by its own controls, not by a stray click on the connect
         // screen behind it: Skip is the visible way out and Escape is the keyboard one.
         //

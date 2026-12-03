@@ -90,11 +90,31 @@ _Avoid_: "keycode palette" (QMK's flat model); "key picker" when the
 behaviour panel is meant (the Behaviour Picker is the bottom panel).
 
 **Keyboard Test**:
-The editor surface that lights up keycaps from keystrokes captured on the
-session's own keyboard — usage-level, device-scoped, with layers shown by
-inference.
+The editor surface that lights up keycaps from keystrokes pressed on the
+session's own keyboard — usage-level, device-scoped observation, with layers
+shown by inference — and that can optionally **capture** those keys so they do
+not type into the app behind the window.
 _Avoid_: "test matrix" (VIA's firmware-RPC feature, deliberately not
 built); "key tester" for anything that is not this surface.
+
+**Capture**:
+The Keyboard Test's optional mode: a modifying event tap in front of the focused
+application that holds keystrokes back, so testing a key no longer types into
+whatever is behind the window. It is scoped **in time** — only while the test is
+open — because macOS reports no per-device attribution for an event tap, so while
+it is on it holds back every keyboard on the Mac. Nothing is seized, and the
+canvas still lights every press.
+_Avoid_: "seize" / "take over the keyboard" (Tempered never does); "key logging"
+(nothing is recorded or sent); "global capture" without saying it is scoped to
+the open test; "capture" for the HID observer, which *reads* and is what the
+canvas draws.
+
+**Accessibility**:
+The macOS consent (`kTCCServiceAccessibility`) that lets **capture** hold a
+keystroke back from the focused app. The second user consent the Keyboard Test
+needs, distinct from **Input Monitoring**, and never an entitlement.
+_Avoid_: the UI's own accessibility work (that is "accessibility is part of
+correctness", not this permission); "automation permission".
 
 **Disconnect**:
 The verb that ends a session, offered in the toolbar and the app menu; with
@@ -152,7 +172,9 @@ Keymap so Studio can create layers at runtime. _Avoid_: "empty layer",
   sentence beside it and the pickers' option lists all read that one choice.
 - The **Keyboard Test** observes the session's own keyboard through the
   platform's HID side, never through the protocol; the layer it shows is
-  inferred from the bindings, never read from the firmware.
+  inferred from the bindings, never read from the firmware. Its **Capture** mode
+  is scoped to the open test, not to a device, and every escape from it is
+  stated on the surface.
 
 ## Flagged ambiguities
 

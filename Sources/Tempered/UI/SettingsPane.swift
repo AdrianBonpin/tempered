@@ -97,9 +97,15 @@ struct SettingsPane: View {
         // The live state, read as the pane opens and again when the person comes back
         // from System Settings. Nothing is polled here: Settings is not the flow's
         // permission step, and a one-shot read plus the activation re-check is enough.
-        .task { permissions.refreshAccess() }
+        .task {
+            permissions.refreshAccess()
+            permissions.refreshAccessibility()
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { permissions.refreshAccess() }
+            if phase == .active {
+                permissions.refreshAccess()
+                permissions.refreshAccessibility()
+            }
         }
         .sheet(isPresented: $permissions.isPresented, onDismiss: { permissions.dismissed() }) {
             OnboardingFlowView(model: permissions, session: session)
@@ -110,58 +116,99 @@ struct SettingsPane: View {
 
     /// Status and action, never a setting: the state is read from macOS, and the button
     /// reopens the same flow the first run showed.
+    ///
+    /// Both consents are here, each with what it powers and what happens without it, because
+    /// they gate different things and one is not the other (ADR 0007): Input Monitoring lights
+    /// the canvas, Accessibility holds keys back from the app behind it.
     private var permissionsSection: some View {
-        let consent = permissions.consent
+        let monitoring = permissions.consent
+        let accessibility = permissions.accessibilityConsent
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 10) {
             Text(Self.permissionsTitle)
                 .font(theme.font(.interface, size: TemperTypeScale.body, weight: .semibold))
                 .foregroundStyle(theme.color(.text))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("settings.permissions.header")
 
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Input Monitoring")
-                        .temperBody()
-                        .foregroundStyle(theme.color(.text))
+            permissionRow(
+                title: monitoring.cardTitle,
+                consent: monitoring,
+                statusIdentifier: "settings.permissions.status",
+                actionIdentifier: "settings.permissions.open",
+                help: "Reopen the first-run setup and its Input Monitoring step"
+            )
 
-                    Text(consent.powers)
-                        .temperMicro()
-                        .foregroundStyle(theme.color(.textMuted))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            permissionRow(
+                title: accessibility.cardTitle,
+                consent: accessibility,
+                statusIdentifier: "settings.permissions.accessibility.status",
+                actionIdentifier: "settings.permissions.accessibility.open",
+                help: "Reopen the first-run setup and its Accessibility step"
+            )
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings.permissions")
+    }
 
-                Spacer(minLength: 8)
+    /// One permission's row: what it is, what it powers, what happens without it, the live
+    /// status and the way back into the flow. The sentences come from the consent type, so
+    /// Settings and the Keyboard Test cannot say one state two things.
+    private func permissionRow(
+        title: String,
+        consent: some PermissionConsentCopy,
+        statusIdentifier: String,
+        actionIdentifier: String,
+        help: String
+    ) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .temperBody()
+                    .foregroundStyle(theme.color(.text))
 
+                Text(consent.powers)
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(consent.withoutIt)
+                    .temperMicro()
+                    .foregroundStyle(theme.color(.textMuted))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            VStack(alignment: .trailing, spacing: 6) {
                 Text(consent.statusLabel)
                     .temperMicro()
-                    .foregroundStyle(consent.stage == .granted ? theme.color(.onAccent) : theme.color(.textMuted))
+                    .foregroundStyle(consent.isGranted ? theme.color(.onAccent) : theme.color(.textMuted))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background {
-                        Capsule().fill(consent.stage == .granted ? theme.color(.accent) : theme.color(.surfaceRaised))
+                        Capsule().fill(consent.isGranted ? theme.color(.accent) : theme.color(.surfaceRaised))
                     }
                     .overlay {
                         Capsule().strokeBorder(
-                            consent.stage == .granted ? theme.color(.accent) : theme.color(.border),
+                            consent.isGranted ? theme.color(.accent) : theme.color(.border),
                             lineWidth: TemperBorder.width
                         )
                     }
-                    .accessibilityLabel(Text("Input Monitoring status"))
+                    .accessibilityLabel(Text("\(title) status"))
                     .accessibilityValue(Text(consent.statusLabel))
-                    .accessibilityIdentifier("settings.permissions.status")
+                    .accessibilityIdentifier(statusIdentifier)
 
                 Button("Open Setup") {
                     permissions.present()
                 }
                 .buttonStyle(TemperSecondaryButtonStyle())
-                .accessibilityIdentifier("settings.permissions.open")
-                .help("Reopen the first-run setup and its Input Monitoring step")
+                .accessibilityIdentifier(actionIdentifier)
+                .help(help)
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings.permissions")
+        .accessibilityIdentifier("settings.permissions.\(title.lowercased())")
     }
 }
 

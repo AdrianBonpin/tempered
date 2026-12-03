@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The first-run flow: Welcome → Input Monitoring → Ready, over the connect screen.
+/// The first-run flow: Welcome → Input Monitoring → Accessibility → Ready, over the connect screen.
 ///
 /// The shape is deliberate, and it is Vorssaint's because each part earned it:
 ///
@@ -64,7 +64,10 @@ struct OnboardingFlowView: View {
         // a grant made in System Settings shows up on return.
         .task { await model.watchAccess() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.refreshAccess() }
+            if phase == .active {
+                model.refreshAccess()
+                model.refreshAccessibility()
+            }
         }
     }
 
@@ -121,6 +124,7 @@ struct OnboardingFlowView: View {
         switch model.step {
         case .welcome: welcomeContent
         case .inputMonitoring: permissionContent
+        case .accessibility: accessibilityContent
         case .ready: readyContent
         }
     }
@@ -171,14 +175,40 @@ struct OnboardingFlowView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The one permission: a card with the live state, what it powers, what happens
+    /// The first permission: a card with the live state, what it powers, what happens
     /// without it, and the one action that still does anything in that state.
     private var permissionContent: some View {
-        let consent = model.consent
+        permissionCard(consent: model.consent) {
+            if model.consent.needsSettings {
+                if let url = model.settingsURL { NSWorkspace.shared.open(url) }
+            } else {
+                model.grant()
+            }
+        }
+    }
 
-        return VStack(alignment: .leading, spacing: 10) {
+    /// The second permission, in the same card: capture's consent, its own consequences, and
+    /// its own request. The two steps are separate because the two decisions are (ADR 0007).
+    private var accessibilityContent: some View {
+        permissionCard(consent: model.accessibilityConsent) {
+            if model.accessibilityConsent.needsSettings {
+                if let url = model.accessibilitySettingsURL { NSWorkspace.shared.open(url) }
+            } else {
+                model.grantAccessibility()
+            }
+        }
+    }
+
+    /// One permission card, drawn for either consent. `PermissionConsentCopy` is what makes
+    /// this one card instead of two that drift: the sentences stay in the consent types, and
+    /// the flow only decides where the button leads.
+    private func permissionCard(
+        consent: some PermissionConsentCopy,
+        perform: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
-                Text("INPUT MONITORING")
+                Text(consent.cardTitle.uppercased())
                     .temperMicro()
                     .tracking(0.8)
                     .foregroundStyle(theme.color(.accentMuted))
@@ -199,7 +229,7 @@ struct OnboardingFlowView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if let label = consent.onboardingActionLabel {
-                actionButton(consent: consent, label: label)
+                actionButton(consent: consent, label: label, perform: perform)
                     .padding(.top, 2)
             }
 
@@ -215,12 +245,12 @@ struct OnboardingFlowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: theme.radius(.panel), style: .continuous)
-                .fill(consent.stage == .granted ? theme.color(.accent).opacity(0.10) : theme.color(.surface))
+                .fill(consent.isGranted ? theme.color(.accent).opacity(0.10) : theme.color(.surface))
         }
         .overlay {
             RoundedRectangle(cornerRadius: theme.radius(.panel), style: .continuous)
                 .strokeBorder(
-                    consent.stage == .granted ? theme.color(.accentMuted) : theme.color(.border),
+                    consent.isGranted ? theme.color(.accentMuted) : theme.color(.border),
                     lineWidth: TemperBorder.width
                 )
         }
@@ -228,41 +258,41 @@ struct OnboardingFlowView: View {
         // control (the same shape the Keyboard Test's consent card uses).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.card")
-        .accessibilityLabel(Text("Input Monitoring"))
+        .accessibilityLabel(Text(consent.cardTitle))
         .accessibilityValue(Text(consent.cardAccessibilityValue))
     }
 
     /// The live status pill. It is spoken as well as drawn: a colour alone is never the
     /// only carrier of the state.
-    private func statusPill(_ consent: InputMonitoringConsent) -> some View {
+    private func statusPill(_ consent: some PermissionConsentCopy) -> some View {
         Text(consent.statusLabel)
             .temperMicro()
-            .foregroundStyle(consent.stage == .granted ? theme.color(.onAccent) : theme.color(.textMuted))
+            .foregroundStyle(consent.isGranted ? theme.color(.onAccent) : theme.color(.textMuted))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background {
-                Capsule().fill(consent.stage == .granted ? theme.color(.accent) : theme.color(.surfaceRaised))
+                Capsule().fill(consent.isGranted ? theme.color(.accent) : theme.color(.surfaceRaised))
             }
             .overlay {
                 Capsule().strokeBorder(
-                    consent.stage == .granted ? theme.color(.accent) : theme.color(.border),
+                    consent.isGranted ? theme.color(.accent) : theme.color(.border),
                     lineWidth: TemperBorder.width
                 )
             }
-            .accessibilityLabel(Text("Input Monitoring status"))
+            .accessibilityLabel(Text("\(consent.cardTitle) status"))
             .accessibilityValue(Text(consent.statusLabel))
             .accessibilityIdentifier("onboarding.status")
     }
 
     /// Grant is the request; a recorded denial leaves only System Settings, which is opened
     /// by the pane's URL so the person does not have to hunt for it.
-    private func actionButton(consent: InputMonitoringConsent, label: String) -> some View {
+    private func actionButton(
+        consent: some PermissionConsentCopy,
+        label: String,
+        perform: @escaping () -> Void
+    ) -> some View {
         Button {
-            if consent.needsSettings {
-                if let url = model.settingsURL { NSWorkspace.shared.open(url) }
-            } else {
-                model.grant()
-            }
+            perform()
         } label: {
             Text(label)
         }

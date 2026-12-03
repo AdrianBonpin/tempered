@@ -39,7 +39,7 @@ final class OnboardingUITests: XCTestCase {
 
         let steps = app.descendants(matching: .any)["onboarding.steps"]
         XCTAssertTrue(waitUntilExists(steps, timeout: 10), "the page dots are on the sheet")
-        XCTAssertEqual(string(steps), "Step 1 of 3", "the dots announce where the flow is")
+        XCTAssertEqual(string(steps), "Step 1 of 4", "the dots announce where the flow is")
 
         let back = app.buttons["onboarding.back"]
         XCTAssertTrue(back.exists, "Back is on the first step")
@@ -53,7 +53,7 @@ final class OnboardingUITests: XCTestCase {
             waitUntil(timeout: 10) { string(app.staticTexts["onboarding.title"]) == "Input Monitoring" },
             "Continue should move to the Input Monitoring step"
         )
-        XCTAssertEqual(string(steps), "Step 2 of 3")
+        XCTAssertEqual(string(steps), "Step 2 of 4")
 
         let card = app.descendants(matching: .any)["onboarding.card"]
         XCTAssertTrue(waitUntilExists(card, timeout: 10), "the permission card is on the step")

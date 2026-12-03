@@ -47,6 +47,7 @@ final class OnboardingModel {
 
     private let store: any PreferenceStore
     private let accessChecker: any InputMonitoringAccessChecking
+    private let accessibilityChecker: any AccessibilityAccessChecking
 
     /// The step on screen.
     private(set) var step: OnboardingStep
@@ -63,12 +64,18 @@ final class OnboardingModel {
     /// the flow appears, while it is visible, and when the app becomes active again.
     private(set) var access: InputMonitoringAccess = .notDetermined
 
+    /// macOS's last answer about Accessibility — the second consent, and a separate decision
+    /// from Input Monitoring (ADR 0007). Read and refreshed exactly the same way.
+    private(set) var accessibility: AccessibilityAccess = .notDetermined
+
     init(
         store: any PreferenceStore = UserDefaultsPreferenceStore(defaults: .standard),
-        accessChecker: any InputMonitoringAccessChecking = SystemInputMonitoringAccess()
+        accessChecker: any InputMonitoringAccessChecking = SystemInputMonitoringAccess(),
+        accessibilityChecker: any AccessibilityAccessChecking = SystemAccessibilityAccess()
     ) {
         self.store = store
         self.accessChecker = accessChecker
+        self.accessibilityChecker = accessibilityChecker
         step = OnboardingStep(persisted: store.string(forKey: Self.stepKey))
         hasCompleted = store.string(forKey: Self.completedKey) == Self.completedValue
     }
@@ -81,9 +88,19 @@ final class OnboardingModel {
         InputMonitoringConsent(stage: InputMonitoringConsent.Stage(access))
     }
 
-    /// The System Settings pane, for the card's "Open System Settings" action.
+    /// The second consent's card, in the same shape and with its own sentences.
+    var accessibilityConsent: AccessibilityConsent {
+        AccessibilityConsent(stage: AccessibilityConsent.Stage(accessibility))
+    }
+
+    /// The System Settings pane, for the Input Monitoring card's action.
     var settingsURL: URL? {
         URL(string: InputMonitoringConsent.settingsURLString)
+    }
+
+    /// The System Settings pane, for the Accessibility card's action.
+    var accessibilitySettingsURL: URL? {
+        URL(string: AccessibilityConsent.settingsURLString)
     }
 
     /// Re-reads the platform's answer without prompting. Called on appearance, by the poll
@@ -93,14 +110,21 @@ final class OnboardingModel {
         access = accessChecker.currentAccess()
     }
 
+    /// Re-reads Accessibility without prompting, alongside Input Monitoring.
+    func refreshAccessibility() {
+        accessibility = accessibilityChecker.currentAccess()
+    }
+
     /// Polls while the flow is visible, so a change made in System Settings shows up within
     /// about two seconds. Cancelled with the view's `.task` when the flow goes away.
     func watchAccess(interval: Duration = .milliseconds(1500)) async {
         refreshAccess()
+        refreshAccessibility()
         while !Task.isCancelled {
             try? await Task.sleep(for: interval)
             if Task.isCancelled { break }
             refreshAccess()
+            refreshAccessibility()
         }
     }
 
@@ -112,6 +136,13 @@ final class OnboardingModel {
     func grant() {
         guard consent.needsRequest else { return }
         access = accessChecker.requestAccess()
+    }
+
+    /// The Accessibility card's one action: ask macOS, when asking is still the thing that
+    /// works. Guarded for the same reasons as `grant()`; it starts no capture.
+    func grantAccessibility() {
+        guard accessibilityConsent.needsRequest else { return }
+        accessibility = accessibilityChecker.requestAccess()
     }
 
     // MARK: - Moving through the flow

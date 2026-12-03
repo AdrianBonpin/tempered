@@ -38,9 +38,10 @@ final class OnboardingTests: XCTestCase {
 
     private func model(
         store: InMemoryPreferenceStore = InMemoryPreferenceStore(),
-        access: FakeInputMonitoringAccess = FakeInputMonitoringAccess()
+        access: FakeInputMonitoringAccess = FakeInputMonitoringAccess(),
+        accessibility: FakeAccessibilityAccess = FakeAccessibilityAccess()
     ) -> OnboardingModel {
-        OnboardingModel(store: store, accessChecker: access)
+        OnboardingModel(store: store, accessChecker: access, accessibilityChecker: accessibility)
     }
 
     // MARK: - The step machine
@@ -57,15 +58,19 @@ final class OnboardingTests: XCTestCase {
         XCTAssertFalse(model.isPresented, "the model alone does not present anything")
     }
 
-    /// Continue and Back move one step, in both directions, through the three steps.
+    /// Continue and Back move one step, in both directions, through the four steps.
     func testAdvancingAndGoingBackMoveThroughTheSteps() {
         let model = model()
 
         model.advance()
         XCTAssertEqual(model.step, .inputMonitoring)
         model.advance()
+        XCTAssertEqual(model.step, .accessibility)
+        model.advance()
         XCTAssertEqual(model.step, .ready)
 
+        model.back()
+        XCTAssertEqual(model.step, .accessibility)
         model.back()
         XCTAssertEqual(model.step, .inputMonitoring)
         model.back()
@@ -88,6 +93,7 @@ final class OnboardingTests: XCTestCase {
         let store = InMemoryPreferenceStore()
         let model = model(store: store)
 
+        model.advance()
         model.advance()
         model.advance()
         XCTAssertEqual(model.step, .ready)
@@ -133,11 +139,13 @@ final class OnboardingTests: XCTestCase {
     /// A stored value this build cannot read — a future step, a hand-edited preference —
     /// reads as Welcome, not as a crash or a blank sheet.
     func testAnUnreadableStoredStepReadsAsWelcome() {
-        for stored in [nil, "", "-1", "3", "later", "1.5"] as [String?] {
+        for stored in [nil, "", "-1", "4", "later", "1.5"] as [String?] {
             XCTAssertEqual(OnboardingStep(persisted: stored), .welcome, "stored: \(stored ?? "nil")")
         }
         XCTAssertEqual(OnboardingStep(persisted: "1"), .inputMonitoring)
-        XCTAssertEqual(OnboardingStep(persisted: "2"), .ready)
+        XCTAssertEqual(OnboardingStep(persisted: "2"), .accessibility)
+        XCTAssertEqual(OnboardingStep(persisted: "3"), .ready)
+        XCTAssertEqual(OnboardingStep.count, 4)
     }
 
     /// A completed flow is remembered by whichever route ended it: the next model over the
@@ -248,6 +256,70 @@ final class OnboardingTests: XCTestCase {
 
         XCTAssertEqual(access.requestCalls, 0)
         XCTAssertEqual(model.consent.onboardingActionLabel, "Open System Settings")
+    }
+
+    // MARK: - The second permission
+
+    /// Accessibility is its own card, with its own words: it is not Input Monitoring renamed.
+    func testTheAccessibilityCardIsItsOwnConsent() {
+        let accessibility = FakeAccessibilityAccess(current: .notDetermined)
+        let model = model(accessibility: accessibility)
+
+        model.refreshAccessibility()
+
+        XCTAssertEqual(model.accessibilityConsent.stage, .requestable)
+        XCTAssertEqual(model.accessibilityConsent.cardTitle, "Accessibility")
+        XCTAssertTrue(model.accessibilityConsent.powers.contains("every keyboard on this Mac"))
+        XCTAssertNotEqual(model.accessibilityConsent.powers, model.consent.powers)
+        XCTAssertEqual(model.accessibilitySettingsURL?.absoluteString, AccessibilityConsent.settingsURLString)
+    }
+
+    /// Refreshing reads both consents without prompting either.
+    func testRefreshingReadsAccessibilityWithoutPrompting() {
+        let accessibility = FakeAccessibilityAccess(current: .denied)
+        let model = model(accessibility: accessibility)
+
+        model.refreshAccessibility()
+
+        XCTAssertEqual(model.accessibility, .denied)
+        XCTAssertEqual(model.accessibilityConsent.stage, .denied)
+        XCTAssertEqual(accessibility.currentCallCount, 1)
+        XCTAssertEqual(accessibility.requestCallCount, 0)
+    }
+
+    /// Grant asks once and records the answer; a second click does not re-ask.
+    func testGrantingAccessibilityAsksOnceAndRecordsTheAnswer() {
+        let accessibility = FakeAccessibilityAccess(current: .notDetermined, afterRequest: .granted)
+        let model = model(accessibility: accessibility)
+        model.refreshAccessibility()
+
+        model.grantAccessibility()
+        model.grantAccessibility()
+
+        XCTAssertEqual(accessibility.requestCallCount, 1)
+        XCTAssertEqual(model.accessibility, .granted)
+        XCTAssertNil(model.accessibilityConsent.onboardingActionLabel)
+    }
+
+    /// A recorded refusal is System Settings' business, not a prompt's.
+    func testGrantingAccessibilityDoesNothingWhenDenied() {
+        let accessibility = FakeAccessibilityAccess(current: .denied)
+        let model = model(accessibility: accessibility)
+        model.refreshAccessibility()
+
+        model.grantAccessibility()
+
+        XCTAssertEqual(accessibility.requestCallCount, 0)
+        XCTAssertEqual(model.accessibilityConsent.onboardingActionLabel, "Open System Settings")
+    }
+
+    /// Constructing either model touches neither platform consent.
+    func testConstructingTheModelDoesNotReadAccessibility() {
+        let accessibility = FakeAccessibilityAccess(current: .granted)
+
+        _ = model(accessibility: accessibility)
+
+        XCTAssertEqual(accessibility.currentCallCount, 0)
     }
 
     // MARK: - The launches

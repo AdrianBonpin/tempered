@@ -5,7 +5,8 @@ import SwiftUI
 ///
 /// The sidebar is **Session → Editor → Profiles** (`EditorSidebarSection`), the
 /// route's canvas is the detail pane, and the document's rail is the last column —
-/// collapsible behind one toolbar toggle so the canvas can take the whole width.
+/// collapsed behind one toolbar toggle, because the canvas is what the editor is
+/// for and the rail is one click away.
 /// Lock state is stated in the Session section, the route header and the lock modal;
 /// the v1 toolbar read-out is deliberately gone. The toolbar's other control is the
 /// session's exit — **Disconnect**, or **Leave Demo Mode** on a synthetic device —

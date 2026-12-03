@@ -194,53 +194,59 @@ final class EditorShellTests: XCTestCase {
 
     // MARK: - The document rail
 
-    /// The rail starts open, and the one toggle is the only way it moves.
-    func testTheDocumentRailStartsOpenAndCollapsesOnTheOneToggle() async {
+    /// The rail starts **collapsed**, and the one toggle is the only way it moves.
+    ///
+    /// The owner's layout note: the canvas is what the editor is for, so a session opens
+    /// with the rail away and one toolbar click brings it back. The state is still the
+    /// session's, and the toggle still the only thing that writes it.
+    func testTheDocumentRailStartsCollapsedAndOpensOnTheOneToggle() async {
         let session = EditorSession()
         await session.startDemo(.temper)
 
-        XCTAssertFalse(session.isDocumentRailCollapsed, "a session opens with the rail showing")
-
-        session.toggleDocumentRail()
-        XCTAssertTrue(session.isDocumentRailCollapsed)
+        XCTAssertTrue(session.isDocumentRailCollapsed, "a session opens with the rail put away")
 
         session.toggleDocumentRail()
         XCTAssertFalse(session.isDocumentRailCollapsed)
+
+        session.toggleDocumentRail()
+        XCTAssertTrue(session.isDocumentRailCollapsed)
     }
 
     /// "The collapse state is per session" (spec, Implementation Decisions): a
-    /// route change, a re-read or an unlock must not restore the rail, because the
-    /// person put it away and the shell should not undo that while they work.
-    func testTheCollapseHoldsThroughReadsAndAnUnlock() async {
+    /// route change, a re-read or an unlock must not move the rail, because the
+    /// person set it and the shell should not undo that while they work.
+    func testTheRailHoldsItsStateThroughReadsAndAnUnlock() async {
         let session = EditorSession()
         await session.startDemo(.lockedTemper)
+        // The session opens collapsed; the per-session half is the *opened* rail staying
+        // opened, which is the state a read could restore away.
         session.toggleDocumentRail()
-        XCTAssertTrue(session.isDocumentRailCollapsed)
+        XCTAssertFalse(session.isDocumentRailCollapsed)
 
         // The two facts that re-run every route's load in a live session.
         session.documentStateDidChange()
         await session.runSyntheticUnlock()
 
         XCTAssertEqual(session.lockState, .unlocked)
-        XCTAssertTrue(
+        XCTAssertFalse(
             session.isDocumentRailCollapsed,
             "a read or an unlock is not a reason to undo the person's layout choice"
         )
     }
 
     /// …and it does not outlive the session it belonged to: a different keyboard is
-    /// a different editor, and a rail left collapsed from the last one would be a
-    /// preference nobody chose for this one.
-    func testANewSessionStartsWithTheRailOpen() async {
+    /// a different editor, so the next session starts collapsed whether the last one
+    /// was opened or closed.
+    func testANewSessionStartsWithTheRailCollapsed() async {
         let session = EditorSession()
         await session.startDemo(.temper)
         session.toggleDocumentRail()
-        XCTAssertTrue(session.isDocumentRailCollapsed)
+        XCTAssertFalse(session.isDocumentRailCollapsed)
 
         session.leave()
-        XCTAssertFalse(session.isDocumentRailCollapsed, "leaving the editor puts the rail back")
+        XCTAssertTrue(session.isDocumentRailCollapsed, "leaving the editor puts the rail away")
 
         await session.startDemo(.temper)
-        XCTAssertFalse(session.isDocumentRailCollapsed)
+        XCTAssertTrue(session.isDocumentRailCollapsed)
     }
 }

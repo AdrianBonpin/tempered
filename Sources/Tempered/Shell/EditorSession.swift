@@ -313,8 +313,10 @@ final class EditorSession {
     ///
     /// Session state, not a view's: the spec makes the collapse state **per
     /// session**, so a route change, a re-read or an unlock cannot restore a rail
-    /// the person put away, and a new session starts with it open (`tearDownLink`).
-    private(set) var isDocumentRailCollapsed = false
+    /// the person put away, and a new session starts with it **collapsed**
+    /// (`tearDownLink`) — the canvas is what the editor is for, and the rail is one
+    /// toolbar click away.
+    private(set) var isDocumentRailCollapsed = true
 
     /// The one way the rail moves, so the shell never assigns the flag itself.
     func toggleDocumentRail() {
@@ -550,9 +552,10 @@ final class EditorSession {
         quitDecision = nil
         reply?(false)
         // The rail's collapse belonged to the editor that is over; a different
-        // keyboard is a different editor, and a preference nobody chose for this
-        // one would be inherited silently.
-        isDocumentRailCollapsed = false
+        // keyboard is a different editor, and a layout nobody chose for this one
+        // would be inherited silently. The next session starts collapsed, as every
+        // session does.
+        isDocumentRailCollapsed = true
     }
 
     // MARK: - Watching the link

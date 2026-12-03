@@ -58,6 +58,10 @@ final class DocumentRoundTripUITests: XCTestCase {
             "the Keymap route should draw the keyboard's keys once the session is live"
         )
 
+        // The rail starts collapsed (the canvas gets the page), and its two verbs are what this
+        // flow is about: one toolbar click brings it back.
+        XCTAssertTrue(openDocumentRail(in: app), "the Document Rail opens behind its toolbar toggle")
+
         // 1. One edit, made the way a person makes one (the same click sequence
         // `QuickAssignUITests` and `UnsavedChangesUITests` use, for the same reason:
         // the picker is a lazy list, so the search comes before the click).

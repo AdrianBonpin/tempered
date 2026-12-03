@@ -5,9 +5,11 @@ import XCTest
 /// **Discard Unsaved Changes**.
 ///
 /// Two methods, one screen: the rail's contents (`testTheRailListsThePhysicalLayoutAndTheThreeDocumentVerbsApartFromDiscard`)
-/// and its collapse (`testTheRailCollapsesBehindItsToggleAndTheCanvasTakesTheWidth`). They stay
-/// separate because a collapse would put the rail's controls away in the middle of the
-/// contents assertion, and because a failure should name which of the two questions broke.
+/// and its collapse (`testTheRailStartsAwayAndComesBackBehindItsToggleAndTheCanvasGivesItsWidth`).
+/// They stay separate because a collapse would put the rail's controls away in the middle of the
+/// contents assertion, and because a failure should name which of the two questions broke. The
+/// rail starts put away (the owner's layout), so both open it first — with the toolbar toggle,
+/// which is the only way it opens.
 ///
 /// What this cannot prove, and does not pretend to: the native save and open panels. An
 /// `NSSavePanel` is not drivable from XCUITest, so the two verbs are asserted to be on
@@ -36,6 +38,11 @@ final class RightRailUITests: XCTestCase {
             waitUntilExists(app.buttons["keymap.key.0"], timeout: 30),
             "the Keymap route should draw the keyboard's keys once the session is live"
         )
+
+        // A session starts with the rail put away, so the one click that brings it back is where
+        // every test of the rail's contents starts.
+        XCTAssertTrue(openDocumentRail(in: app), "the rail is one toolbar click away")
+        XCTAssertEqual(app.buttons["shell.rail.toggle"].label, "Hide Document Rail")
 
         // Criterion 1's control, on screen: the layout the keyboard reports, by the
         // keyboard's own display name — the same name the canvas's footer prints.
@@ -128,63 +135,64 @@ final class RightRailUITests: XCTestCase {
 
     // MARK: - Criterion 4: the rail collapses behind its toggle
 
-    /// The rail goes away behind one visible control, the canvas takes the width it
-    /// had, the collapse holds while the person works (a route change does not undo
-    /// it), and the same control brings the rail back.
+    /// The rail starts **put away** (the owner's layout: the canvas gets the page), one visible
+    /// control brings it back, the canvas gives that control's width away, the choice holds while
+    /// the person works (a route change does not undo it), and the same control puts it away
+    /// again.
     ///
-    /// The reflow is asserted as a *relative* width — the canvas is wider with the
-    /// rail away and exactly as wide again when it returns — rather than as absolute
-    /// coordinates, so the assertion does not depend on how large the window happens
-    /// to be on the machine running it.
+    /// The reflow is asserted as a *relative* width — the canvas is wider with the rail away and
+    /// exactly as wide again when it returns — rather than as absolute coordinates, so the
+    /// assertion does not depend on how large the window happens to be on the machine running it.
     ///
-    /// What this cannot prove: that the collapse is session state rather than a
-    /// view's. A second session means a second app launch, and `EditorShellTests`
-    /// pins the state machine (a new session starts open) where it costs
-    /// milliseconds.
+    /// What this cannot prove: that the collapse is session state rather than a view's. A second
+    /// session means a second app launch, and `EditorShellTests` pins the state machine (a new
+    /// session starts collapsed) where it costs milliseconds.
     @MainActor
-    func testTheRailCollapsesBehindItsToggleAndTheCanvasTakesTheWidth() throws {
+    func testTheRailStartsAwayAndComesBackBehindItsToggleAndTheCanvasGivesItsWidth() throws {
         let app = XCUIApplication.demo("temper")
 
         let canvas = app.descendants(matching: .any)["keymap.canvas.layer.0"]
         XCTAssertTrue(waitUntilExists(canvas, timeout: 30), "the Keymap route should draw the keyboard")
-        XCTAssertTrue(waitUntilExists(app.buttons["rail.export"], timeout: 15), "the rail starts open")
-        let expandedWidth = canvas.frame.width
-        XCTAssertGreaterThan(expandedWidth, 0)
+        XCTAssertTrue(waitUntilGone(app.buttons["rail.export"], timeout: 10), "a session opens with the rail away")
+
+        let collapsedWidth = canvas.frame.width
+        XCTAssertGreaterThan(collapsedWidth, 0)
 
         let toggle = app.buttons["shell.rail.toggle"]
         XCTAssertTrue(toggle.exists, "the toggle is visible whether or not the rail is")
-        XCTAssertEqual(toggle.label, "Hide Document Rail", "the label is the action a click performs")
-        toggle.click()
+        XCTAssertEqual(toggle.label, "Show Document Rail", "the label is the action a click performs")
 
-        XCTAssertTrue(waitUntilGone(app.buttons["rail.export"], timeout: 10), "the rail is put away")
-        XCTAssertTrue(waitUntilLabel(toggle, is: "Show Document Rail", timeout: 10))
-
-        let collapsedWidth = canvas.frame.width
-        XCTAssertGreaterThan(
-            collapsedWidth,
-            expandedWidth + 100,
-            "the canvas reflows into the freed width (was \(expandedWidth), now \(collapsedWidth))"
-        )
-
-        // The collapse is not the route's: a trip to another route and back leaves the
-        // rail exactly where the person put it.
-        app.staticTexts["route.combos.title"].click()
-        XCTAssertTrue(waitUntilGone(canvas, timeout: 15), "the Combos route replaced the canvas")
-        XCTAssertFalse(app.buttons["rail.export"].exists, "and the rail is still away")
-
-        app.staticTexts["route.keymap.title"].click()
-        XCTAssertTrue(waitUntilExists(canvas, timeout: 15), "the Keymap route is back")
-        XCTAssertFalse(app.buttons["rail.export"].exists, "a route change does not restore the rail")
-        XCTAssertEqual(toggle.label, "Show Document Rail")
-
-        // The same control restores it, and the canvas gives the width back.
+        // The one control brings the rail back, and the canvas gives the width away.
         toggle.click()
         XCTAssertTrue(waitUntilExists(app.buttons["rail.export"], timeout: 10), "the rail comes back")
         XCTAssertTrue(waitUntilLabel(toggle, is: "Hide Document Rail", timeout: 10))
-        XCTAssertEqual(canvas.frame.width, expandedWidth, accuracy: 2, "the canvas gives the width back exactly")
+
+        let expandedWidth = canvas.frame.width
+        XCTAssertGreaterThan(
+            collapsedWidth,
+            expandedWidth + 100,
+            "the canvas takes the freed width when the rail is away (rail open \(expandedWidth), rail away \(collapsedWidth))"
+        )
+
+        // The layout is not the route's: a trip to another route and back leaves the rail
+        // exactly where the person put it.
+        app.staticTexts["route.combos.title"].click()
+        XCTAssertTrue(waitUntilGone(canvas, timeout: 15), "the Combos route replaced the canvas")
+        XCTAssertTrue(app.buttons["rail.export"].exists, "and the rail is still open")
+
+        app.staticTexts["route.keymap.title"].click()
+        XCTAssertTrue(waitUntilExists(canvas, timeout: 15), "the Keymap route is back")
+        XCTAssertTrue(app.buttons["rail.export"].exists, "a route change does not put the rail away")
+        XCTAssertEqual(toggle.label, "Hide Document Rail")
+
+        // The same control puts it away again, and the canvas takes the width back.
+        toggle.click()
+        XCTAssertTrue(waitUntilGone(app.buttons["rail.export"], timeout: 10), "the rail is put away")
+        XCTAssertTrue(waitUntilLabel(toggle, is: "Show Document Rail", timeout: 10))
+        XCTAssertEqual(canvas.frame.width, collapsedWidth, accuracy: 2, "the canvas takes the width back exactly")
 
         let evidence = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
-        evidence.name = "document rail restored behind its toolbar toggle"
+        evidence.name = "document rail put away behind its toolbar toggle"
         evidence.lifetime = .keepAlways
         add(evidence)
     }

@@ -206,6 +206,26 @@ extension XCTestCase {
         return waitUntil(timeout: timeout) { (picker.value as? String) == title }
     }
 
+    /// Opens the document rail, which every session starts with **collapsed**.
+    ///
+    /// The owner's layout note: the canvas is what the editor is for, so a session opens with
+    /// the rail away and one toolbar click brings it back. Every test that presses a rail verb
+    /// therefore starts here rather than assuming the rail is on screen — and the toggle is
+    /// asserted to be there whether or not the rail is, because it is the only way back.
+    ///
+    /// Returns whether `rail.export` is on screen afterwards, which is the rail's own proof that
+    /// it opened. Nothing is clicked when the rail is already open, so a test can call this to
+    /// say "the rail is open" rather than "toggle it".
+    @discardableResult
+    func openDocumentRail(in app: XCUIApplication, timeout: TimeInterval = 15) -> Bool {
+        let toggle = app.buttons["shell.rail.toggle"]
+        guard waitUntilExists(toggle, timeout: timeout) else { return false }
+        if !app.buttons["rail.export"].exists {
+            toggle.click()
+        }
+        return waitUntilExists(app.buttons["rail.export"], timeout: timeout)
+    }
+
     /// Waits, by polling, for `element` to exist. Returns whether it did.
     ///
     /// Same generous ceiling as `waitForExistence`, up to four times faster to

@@ -153,9 +153,10 @@ extension HIDDeviceDescription {
     /// Mac is using: no location id (it hangs off no USB port), the transport a Bluetooth HID
     /// device states, and the keyboard collection.
     ///
-    /// The transport is a parameter because macOS states two spellings for a Bluetooth HID
-    /// device (`Bluetooth` for a BR/EDR keyboard and `BluetoothLowEnergy` for one over GATT),
-    /// and the join must not depend on which one a given node happens to say.
+    /// The transport is a parameter because macOS does not spell a Bluetooth HID device one way
+    /// (`Bluetooth` for a BR/EDR keyboard, `BluetoothLowEnergy` for one over GATT, and
+    /// `Bluetooth Low Energy` — with spaces — which a real BLE keyboard reports), and the join
+    /// must not depend on which spelling a given node happens to use.
     static func bluetoothKeyboard(
         registryID: UInt64 = 8001,
         name: String = "RanTemper",
@@ -166,6 +167,24 @@ extension HIDDeviceDescription {
             productName: name,
             vendorID: 0x1915,
             productID: 0x52F0,
+            locationID: nil,
+            transport: transport,
+            primaryUsagePage: HIDUsage.genericDesktopPage,
+            primaryUsage: 0x06
+        )
+    }
+
+    /// A keyboard HID node carrying an explicit transport, for the scoping guard cases: a
+    /// keyboard on a cable (`USB`), another app's synthetic keyboard (`Virtual`), or a node that
+    /// states no transport at all (`nil`, which is never guessed to be Bluetooth).
+    static func keyboardNode(
+        registryID: UInt64 = 7001,
+        name: String = "Keyboard",
+        transport: String?
+    ) -> HIDDeviceDescription {
+        HIDDeviceDescription(
+            registryID: registryID,
+            productName: name,
             locationID: nil,
             transport: transport,
             primaryUsagePage: HIDUsage.genericDesktopPage,

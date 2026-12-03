@@ -7,6 +7,11 @@ import SwiftUI
 /// seized, failed, observing — the headline and the paragraph say which, because a test
 /// that shows nothing is indistinguishable from a test that is broken.
 ///
+/// The keymap is drawn whenever it has been read, **even when nothing is being observed**: it
+/// is then unlit — no glow, no inferred layer, no "held open by" claim — and the card says
+/// why. Only a keymap that could not be read at all (a locked session's refused read) leaves
+/// the pane without one, because then there is genuinely nothing to draw.
+///
 /// Three limits are stated on the surface itself rather than left to be discovered
 /// (ADR 0004: the honest degraded state, not a silent claim):
 ///
@@ -49,21 +54,24 @@ struct KeyboardTestView: View {
 
                 TemperRule()
 
+                // The keymap is drawn whenever it was read — even while nothing is being
+                // watched, unlit, with the card above saying why. A canvas-less pane under a
+                // card that explains its own absence is the thing this surface must not be.
                 if let document = model.loadedDocument,
-                   let observation = presentation.observation,
-                   let layer = document.layer(id: observation.layer.layerID) {
-                    layerStrip(observation: observation)
+                   let canvas = presentation.canvas,
+                   let layer = document.layer(id: canvas.layer.layerID) {
+                    layerStrip(canvas: canvas)
 
                     TemperRule()
 
-                    canvas(document: document, layer: layer, observation: observation)
+                    keymapCanvas(document: document, layer: layer, canvas: canvas)
                 } else {
                     Spacer(minLength: 0)
                 }
 
                 TemperRule()
 
-                footer(observation: presentation.observation)
+                footer(canvas: presentation.canvas)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -200,10 +208,10 @@ struct KeyboardTestView: View {
     /// The layers, with the drawn one marked — and the word **inferred** where the layer is
     /// an inference rather than a choice. Pinning a layer is what a person does when the
     /// inference is not what they wanted to look at.
-    private func layerStrip(observation: KeyTestObservation) -> some View {
+    private func layerStrip(canvas: KeyTestCanvas) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(observation.layers) { chip in
+                ForEach(canvas.layers) { chip in
                     layerChip(chip)
                 }
             }
@@ -214,7 +222,7 @@ struct KeyboardTestView: View {
         // The inference, in words, beside the strip that says "inferred" in a badge: a
         // badge alone would leave the *reason* unsaid.
         .overlay(alignment: .trailing) {
-            if let reason = observation.layer.reason {
+            if let reason = canvas.layer.reason {
                 Text("Layer shown by inference")
                     .temperMicro()
                     .foregroundStyle(theme.color(.textMuted))
@@ -269,13 +277,13 @@ struct KeyboardTestView: View {
 
     // MARK: - The canvas
 
-    private func canvas(
+    private func keymapCanvas(
         document: KeymapDocument,
         layer: KeymapLayer,
-        observation: KeyTestObservation
+        canvas: KeyTestCanvas
     ) -> some View {
-        let glowing = Set(observation.glowingPositions)
-        let unobservable = observation.unobservable
+        let glowing = Set(canvas.glowingPositions)
+        let unobservable = canvas.unobservable
 
         return GeometryReader { proxy in
             let framing = KeymapCanvasFraming.framing(
@@ -296,7 +304,7 @@ struct KeyboardTestView: View {
                             drawing: framing.viewport.drawing(of: keycap),
                             label: label,
                             isGlowing: glowing.contains(keycap.position),
-                            glowCount: observation.glows.count { glow in
+                            glowCount: canvas.glows.count { glow in
                                 glow.hits.contains { $0.layerID == layer.id && $0.position == keycap.position }
                             },
                             isUnobservable: unobservable.positions.contains(keycap.position)
@@ -309,19 +317,20 @@ struct KeyboardTestView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("keytest.canvas.layer.\(layer.id)")
-        .accessibilityLabel(Text("Keyboard Test canvas, \(document.layoutName), \(observation.layer.label) layer"))
+        .accessibilityLabel(Text("Keyboard Test canvas, \(document.layoutName), \(canvas.layer.label) layer"))
         // What a VoiceOver user hears for the whole canvas: the layer (saying inferred),
-        // every glow, and what is unobservable. The keycaps below carry their own binding
-        // and whether they are lit, so the two readings agree.
-        .accessibilityValue(Text(observation.accessibilityValue))
+        // every glow, and what is unobservable — or that nothing is being watched, so the
+        // absence of a glow is never read as a keymap with nothing bound. The keycaps below
+        // carry their own binding and whether they are lit, so the two readings agree.
+        .accessibilityValue(Text(canvas.accessibilityValue))
     }
 
     // MARK: - The footer: the limits, stated
 
-    private func footer(observation: KeyTestObservation?) -> some View {
+    private func footer(canvas: KeyTestCanvas?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let observation {
-                if let ambiguityNote = observation.ambiguityNote {
+            if let canvas {
+                if let ambiguityNote = canvas.ambiguityNote {
                     Text(ambiguityNote)
                         .temperCaption()
                         .foregroundStyle(theme.color(.textMuted))
@@ -329,7 +338,7 @@ struct KeyboardTestView: View {
                         .accessibilityIdentifier("keytest.ambiguity")
                 }
 
-                ForEach(observation.ambiguityNotes, id: \.self) { note in
+                ForEach(canvas.ambiguityNotes, id: \.self) { note in
                     Text(note)
                         .temperCaption()
                         .foregroundStyle(theme.color(.textMuted))
@@ -344,7 +353,7 @@ struct KeyboardTestView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("keytest.unobservable.standing")
 
-            if let summary = observation?.unobservable.summary {
+            if let summary = canvas?.unobservable.summary {
                 Text(summary)
                     .temperCaption()
                     .foregroundStyle(theme.color(.textMuted))

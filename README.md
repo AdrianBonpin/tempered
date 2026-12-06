@@ -597,8 +597,8 @@ maintainer's Mac.
 
 ```sh
 git checkout prod && git pull
-git tag v0.2.0             # the marketing version, as in project.yml
-git push origin v0.2.0     # fires the Release workflow
+git tag v0.2.1             # the marketing version, as in project.yml
+git push origin v0.2.1     # fires the Release workflow
 ```
 
 Or run it by hand: **Actions → Release → Run workflow**, with the existing tag as
@@ -628,7 +628,7 @@ when one is missing, and prints only their names.
 No secret is needed to verify a published artifact:
 
 ```sh
-./scripts/verify-release.sh --require-notarized ~/Downloads/Tempered-0.2.0-arm64.dmg
+./scripts/verify-release.sh --require-notarized ~/Downloads/Tempered-0.2.1-arm64.dmg
 ```
 
 It asserts `Authority=Developer ID Application` — never the ad-hoc `-` that also

@@ -37,4 +37,16 @@ final class AppInfoTests: XCTestCase {
         XCTAssertEqual(AppInfo.versionLine(version: "1.2.3", build: nil), "Tempered 1.2.3")
         XCTAssertEqual(AppInfo.versionLine(version: nil, build: "45"), "Tempered (45)")
     }
+
+    /// The support link is data, so it is asserted here rather than by opening a menu:
+    /// one address, over TLS, on the project's own Ko-fi page. A link that drifted to
+    /// `http`, to another host, or to someone else's page would be a silent redirect of
+    /// a person's goodwill, and this test is what stops it.
+    func testTheSupportLinkIsTheProjectsKoFiPageOverTLS() {
+        let url = AppInfo.supportURL
+        XCTAssertNotNil(url, "AppInfo.supportURLString should parse as a URL")
+        XCTAssertEqual(url?.scheme, "https")
+        XCTAssertEqual(url?.host, "ko-fi.com")
+        XCTAssertEqual(url?.path, "/adrianbonpin")
+    }
 }

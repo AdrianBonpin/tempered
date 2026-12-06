@@ -11,11 +11,13 @@ import SwiftUI
 /// App menu (with Quit, ⌘Q), the Edit menu (undo/redo ⌘Z/⇧⌘Z, cut/copy/paste
 /// ⌘X/⌘C/⌘V, select all ⌘A) and the View menu (toggle sidebar), all bound to
 /// the responder chain — re-declaring them by hand is how an app ends up with two
-/// Paste items and one of them disabled. Two items are this app's own:
+/// Paste items and one of them disabled. Three items are this app's own:
 /// `CommandGroup(replacing: .appInfo)` points About at the standard panel with
 /// Tempered's name, version and bundle icon (`AboutPanel`), which the platform's
-/// default About item would not populate the same way, and `SessionCommands` adds
-/// the **Disconnect** item under it (ticket 06).
+/// default About item would not populate the same way; `SessionCommands` adds
+/// the **Disconnect** item under it (ticket 06); and `SupportCommand` adds
+/// **Support Tempered…** to the Help menu, which opens the project's Ko-fi page
+/// and nothing else — a link, never a purchase, and never an ask.
 @main
 struct TemperedApp: App {
     /// The AppKit delegate, for the one thing SwiftUI cannot do: hold a quit until
@@ -67,6 +69,7 @@ struct TemperedApp: App {
                 }
             }
             SessionCommands(session: session)
+            SupportCommand()
         }
 
         // The standard macOS Settings scene: the App menu supplies "Settings…"

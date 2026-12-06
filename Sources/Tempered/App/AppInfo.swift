@@ -14,6 +14,21 @@ enum AppInfo {
     /// Short tagline shown on the first screen.
     static let tagline = "A native macOS client for ZMK Studio."
 
+    /// Where a person who wants to say thank you can go: the project's Ko-fi page.
+    ///
+    /// Written down as a string, like the consent links in `OnboardingModel`, so the
+    /// address is data a test can assert rather than a literal buried in a menu body.
+    ///
+    /// **It is a link and never a purchase.** Tempered has no licence key, no account
+    /// and no in-app payment, and this must not become one: the app hands the default
+    /// browser one URL when a person asks it to, and learns nothing about what happens
+    /// there. Nothing opens on its own, at launch or at connect, and there is no
+    /// telemetry behind the click (AGENTS.md: no telemetry, no accounts).
+    static let supportURLString = "https://ko-fi.com/adrianbonpin"
+
+    /// `supportURLString` as a URL, for the one menu item that opens it.
+    static var supportURL: URL? { URL(string: supportURLString) }
+
     /// "Tempered 0.1.0 (1)" — name, marketing version, build number.
     static func versionLine(for bundle: Bundle = .main) -> String {
         versionLine(

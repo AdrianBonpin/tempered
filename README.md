@@ -872,6 +872,14 @@ that produced it is recorded ticket by ticket under
 | [v2 tickets](docs/tickets/tempered-v2/README.md) | The v2 build order, ticket by ticket |
 | [AGENTS.md](AGENTS.md) | Commands, GUI-session requirement, branching conventions |
 
+## Support
+
+Tempered is free and unlicensed: there is nothing to buy, no account to make and no
+feature held back. If it earns a place in your day, you can
+[buy me a coffee on Ko-fi](https://ko-fi.com/adrianbonpin) — the same page is in the app,
+under **Help → Support Tempered…**. Nothing is sent when you click: the app hands the URL
+to your browser and learns nothing about the answer.
+
 ## License
 
 Tempered is licensed under the [Apache License, Version 2.0](LICENSE).
@@ -892,4 +900,6 @@ Please do not report vulnerabilities in public issues. See
 supported.
 
 Tempered has no telemetry, no accounts, and no network services: it talks to a
-keyboard over a local transport and to nothing else.
+keyboard over a local transport and to nothing else. The one external address it
+can open is the Ko-fi link under **Help → Support Tempered…**, and only when you
+click it.

@@ -25,6 +25,16 @@ and a spec disagree, the spec wins.
 | [v2 tickets](docs/tickets/tempered-v2/README.md) | The v2 build order and per-ticket scope |
 | [Onboarding tickets](docs/tickets/onboarding-permissions/README.md) | The first-run flow, both consents it offers, and the Settings Permissions section |
 
+Beyond those, the user-facing detail lives in `docs/` and is linked from the
+front page: [features](docs/features.md),
+[profiles](docs/profiles.md), [the Key Selector](docs/key-selector.md),
+[permissions](docs/permissions.md),
+[the Keyboard Test](docs/keyboard-test.md), [battery](docs/battery.md),
+[Demo Mode](docs/demo-mode.md), [protocol notes](docs/protocol.md),
+[design](docs/design.md), [building](docs/building.md) and
+[release](docs/release.md). README.md is the front page for someone who has not
+installed the app yet; it should not accumulate again.
+
 Naming: the application is **Tempered**. `zmk-studio-native` is a retired working
 title — do not reintroduce it in code, docs, bundles, or commit messages. The
 glossary's `_Avoid_` lists are binding: say Demo Mode (not "offline mode"),
@@ -367,7 +377,9 @@ quibble.
 - New domain vocabulary goes into [GLOSSARY.md](GLOSSARY.md) with its `_Avoid_`
   list; retired terms stay listed as retired.
 - Keep [README.md](README.md) for the public: what Tempered is, how to build it,
-  how Demo Mode works, where the license and security policy live.
+  how Demo Mode works, where the license and security policy live, and where to
+  download and support it. Detail that a visitor does not need on the first
+  screen belongs in a `docs/` page the README links to.
 - Relative links between documents must resolve in the repository — check them
   before merging.
 
